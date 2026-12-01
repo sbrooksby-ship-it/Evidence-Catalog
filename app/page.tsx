@@ -1150,7 +1150,7 @@ export default function MarketingWorkspace() {
           <div className="rd-portal-content">
             <div className="rd-portal-intro">
               <span className="rd-portal-kicker">Research ingestion</span>
-              <h2>Bring your study<br /><em>into the evidence library.</em></h2>
+              <h2>Bring your study<br /><em>into the evidence catalog.</em></h2>
               <p>Upload an internal study or paste its text. We'll extract the study details, store searchable sections, and add this Academic Studies record to the Evidence Catalog sheet.</p>
               <div className="rd-ingestion-note"><FileCheck2 aria-hidden="true" /><span>Academic Studies submissions are kept separate from claim audits.</span></div>
             </div>
