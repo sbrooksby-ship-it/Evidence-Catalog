@@ -1,0 +1,214 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const ts = require("typescript");
+
+require.extensions[".ts"] = (module, filename) => {
+  const source = fs.readFileSync(filename, "utf8");
+  const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
+  module._compile(compiled.outputText, filename);
+};
+const { buildPrototypeGraph, graphWarnings, isAllowedReviewer, labelImageUrls } = require("../prototype-graph.ts");
+const { handlePrototypeRequest } = require("../prototype-service.ts");
+const worker = require("../worker.ts").default;
+const oauthToken = `header.${Buffer.from(JSON.stringify({ amr: [{ method: "oauth" }] })).toString("base64url")}.signature`;
+const passwordToken = `header.${Buffer.from(JSON.stringify({ amr: [{ method: "password" }] })).toString("base64url")}.signature`;
+
+test("reviewer allowlist uses exact email or exact domain", () => {
+  assert.equal(isAllowedReviewer("Reviewer@BalanceOfNature.com", undefined, undefined), true);
+  assert.equal(isAllowedReviewer("reviewer@balanceofnature.com.evil.test", undefined, undefined), false);
+  assert.equal(isAllowedReviewer("person@gmail.com", undefined, undefined), false);
+  assert.equal(isAllowedReviewer("person@gmail.com", undefined, " Other@example.com, Person@Gmail.com "), true);
+  assert.equal(isAllowedReviewer("person@sub.balanceofnature.com", undefined, undefined), false);
+});
+
+test("label discovery only accepts official HTTPS facts images", () => {
+  const markdown = [
+    "![Supplement Facts](//balanceofnature.com/cdn/shop/facts.jpg?v=1)",
+    "![](https://balanceofnature.com/cdn/shop/Supplement_Facts.webp)",
+    "![Supplement Facts](https://evil.test/image.jpg)",
+    "![Supplement Facts](http://balanceofnature.com/unsafe.jpg)",
+    "![Product](https://balanceofnature.com/product.jpg)",
+  ].join("\n");
+  assert.deepEqual(labelImageUrls(markdown, "https://balanceofnature.com/products/fiber-spice"), [
+    "https://balanceofnature.com/cdn/shop/facts.jpg?v=1",
+    "https://balanceofnature.com/cdn/shop/Supplement_Facts.webp",
+  ]);
+});
+
+function graphInput() {
+  return {
+    runId: crypto.randomUUID(), claim: "Supports digestion", claimOutcomes: ["Digestive comfort"],
+    claimPopulation: "adults", product: "Fiber & Spice", productUrl: "https://balanceofnature.com/products/fiber-spice",
+    panels: [{
+      name: "Fiber & Spice", source_image_url: "https://balanceofnature.com/facts.jpg", serving_size: "2 scoops", blend_total: "10 g", proprietary_blend: true, form: "whole-food powder",
+      ingredients: [{ name: "Ginger", form: "whole-food powder", dose: null }, { name: "Psyllium", form: "whole-food powder", dose: null }],
+    }],
+    studies: [{
+      title: "Ginger study", source_url: "https://example.test/study", evidence_id: "EV-1",
+      design: "animal trial", study_kind: "animal", sample_size: "20", year: "2023", population: "mice",
+      dose: "50 mg", form: "extract", material_kind: "isolated", ingredients: ["Ginger"], outcomes: ["Digestive comfort"],
+    }],
+  };
+}
+
+test("graph joins exact fact names and flags proprietary, form, population and preclinical gaps", () => {
+  const { nodes, edges } = buildPrototypeGraph(graphInput());
+  const warnings = graphWarnings(nodes, edges).join("\n");
+  assert.match(warnings, /Exact sub-ingredient dose undisclosed/);
+  assert.match(warnings, /preclinical/);
+  assert.match(warnings, /populations differ/);
+  assert.match(warnings, /isolated compound/);
+  assert.match(warnings, /forms differ/);
+  assert.match(warnings, /unverified/);
+  assert.doesNotMatch(warnings, /chain is incomplete/);
+  const ingredient = nodes.find((node) => node.node_type === "Ingredient" && node.label === "Ginger");
+  assert.equal(edges.filter((edge) => edge.target_id === ingredient.id).length, 2);
+  assert.equal(edges.find((edge) => edge.relation_type === "HAS_LABEL_INGREDIENT").source_url, "https://balanceofnature.com/facts.jpg");
+});
+
+test("missing and rejected links cannot count as a complete chain", () => {
+  const input = graphInput();
+  input.studies[0].ingredients = ["Ginger extract"];
+  const graph = buildPrototypeGraph(input);
+  assert.match(graphWarnings(graph.nodes, graph.edges).join("\n"), /chain is incomplete/);
+  input.studies[0].ingredients = ["Ginger"];
+  const connected = buildPrototypeGraph(input);
+  connected.edges.find((edge) => edge.relation_type === "MEASURED_OUTCOME").review_status = "rejected";
+  assert.match(graphWarnings(connected.nodes, connected.edges).join("\n"), /chain is incomplete/);
+});
+
+test("non-randomized studies are not treated as human RCTs", () => {
+  const input = graphInput();
+  input.studies[0].study_kind = "human";
+  input.studies[0].design = "non-randomized controlled trial";
+  let graph = buildPrototypeGraph(input);
+  assert.match(graphWarnings(graph.nodes, graph.edges).join("\n"), /human randomized trial is not established/);
+  input.studies[0].design = "randomized controlled trial";
+  graph = buildPrototypeGraph(input);
+  assert.doesNotMatch(graphWarnings(graph.nodes, graph.edges).join("\n"), /human randomized trial is not established/);
+});
+
+test("review API checks Google identity and writes verified email, not user-supplied identity", async () => {
+  const originalFetch = global.fetch;
+  const calls = [];
+  global.fetch = async (url, init) => {
+    calls.push({ url: String(url), init });
+    if (String(url).includes("/auth/v1/user")) return Response.json({
+      email: "Reviewer@balanceofnature.com", email_confirmed_at: "2026-01-01T00:00:00Z",
+      app_metadata: { provider: "google", providers: ["google"] },
+    });
+    return new Response(null, { status: 204 });
+  };
+  try {
+    const runId = crypto.randomUUID();
+    const targetId = crypto.randomUUID();
+    const request = new Request("https://portal.test/api/prototype/review", {
+      method: "POST", headers: { authorization: `Bearer ${oauthToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ runId, targetId, targetType: "edge", decision: "approved", reviewerEmail: "forged@gmail.com" }),
+    });
+    const result = await handlePrototypeRequest(request, {
+      SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test-service-key",
+    }, { searchStudies: async () => [] });
+    assert.equal(result.status, 200);
+    const body = JSON.parse(calls[1].init.body);
+    assert.equal(body.p_reviewer_email, "reviewer@balanceofnature.com");
+    assert.equal(body.p_target_id, targetId);
+  } finally { global.fetch = originalFetch; }
+});
+
+test("review API rejects unauthorized domains and non-Google identities before database access", async () => {
+  const originalFetch = global.fetch;
+  let calls = 0;
+  try {
+    for (const [user, token] of [
+      [{ email: "person@gmail.com", email_confirmed_at: "yes", app_metadata: { provider: "google", providers: ["google"] } }, oauthToken],
+      [{ email: "person@balanceofnature.com", email_confirmed_at: "yes", app_metadata: { provider: "email", providers: ["email"] } }, oauthToken],
+      [{ email: "person@balanceofnature.com", email_confirmed_at: "yes", app_metadata: { provider: "google", providers: ["google", "github"] } }, oauthToken],
+      [{ email: "person@balanceofnature.com", email_confirmed_at: "yes", app_metadata: { provider: "google", providers: ["google"] } }, passwordToken],
+    ]) {
+      global.fetch = async () => { calls += 1; return Response.json(user); };
+      const request = new Request("https://portal.test/api/prototype/review", {
+        method: "POST", headers: { authorization: `Bearer ${token}` }, body: "{}",
+      });
+      const result = await handlePrototypeRequest(request, {
+        SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test-service-key",
+      }, { searchStudies: async () => [] });
+      assert.equal(result.status, 403);
+    }
+    assert.equal(calls, 4);
+  } finally { global.fetch = originalFetch; }
+});
+
+test("mutating browser endpoints require a reviewer session and audit webhooks require their secret", async () => {
+  const env = {
+    SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test-service-key",
+    AUDIT_WEBHOOK_SECRET: "audit-secret",
+  };
+  const ctx = { waitUntil() {} };
+  for (const route of ["/api/rd-upload", "/api/sync-catalog", "/api/chat", "/api/prototype/review"]) {
+    const result = await worker.fetch(new Request(`https://portal.test${route}`, {
+      method: "POST", headers: { origin: "https://portal.test" },
+    }), env, ctx);
+    assert.equal(result.status, 401, route);
+  }
+  const audit = await worker.fetch(new Request("https://portal.test/api/audit", { method: "POST" }), env, ctx);
+  assert.equal(audit.status, 401);
+  const serviceAudit = await worker.fetch(new Request("https://portal.test/api/audit", {
+    method: "POST", headers: { authorization: "Bearer audit-secret" }, body: "{}",
+  }), env, ctx);
+  assert.equal(serviceAudit.status, 200);
+});
+
+test("graph creation scrapes official images and persists unverified facts atomically", async () => {
+  const originalFetch = global.fetch;
+  const calls = [];
+  global.fetch = async (url, init = {}) => {
+    const target = String(url);
+    calls.push({ target, init });
+    if (target.includes("/auth/v1/user")) return Response.json({
+      email: "r@balanceofnature.com", email_confirmed_at: "yes", app_metadata: { provider: "google", providers: ["google"] },
+    });
+    if (target === "https://api.firecrawl.dev/v2/scrape") return Response.json({
+      data: { markdown: "![Supplement Facts](https://balanceofnature.com/cdn/shop/facts.jpg)" },
+    });
+    if (target === "https://balanceofnature.com/cdn/shop/facts.jpg") return new Response(new Uint8Array([1, 2, 3]), {
+      headers: { "content-type": "image/jpeg" },
+    });
+    if (target.includes("generativelanguage.googleapis.com")) {
+      const request = JSON.parse(init.body);
+      const vision = request.contents[0].parts.some((part) => part.inlineData);
+      const extraction = vision ? { panels: [{
+        image_index: 0, name: "Fiber", serving_size: "2 scoops", blend_total: "10 g", proprietary_blend: true, form: "powder",
+        ingredients: [{ name: "Ginger", form: "powder", dose: null }],
+      }] } : {
+        claim_outcomes: ["comfort"], claim_population: null,
+        studies: [{
+          index: 0, design: "animal trial", study_kind: "animal", sample_size: "20", year: "2023",
+          population: "mice", dose: "20 mg", form: "extract", material_kind: "isolated",
+          ingredients: ["Ginger"], outcomes: ["comfort"],
+        }],
+      };
+      return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(extraction) }] } }] });
+    }
+    if (target.includes("/rpc/prototype_create_graph")) return new Response(null, { status: 204 });
+    throw new Error(`Unexpected request: ${target}`);
+  };
+  try {
+    const request = new Request("https://portal.test/api/prototype/graphs", {
+      method: "POST", headers: { authorization: `Bearer ${oauthToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ claim: "Supports comfort", product: "Fiber & Spice" }),
+    });
+    const result = await handlePrototypeRequest(request, {
+      SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test-service-key",
+      FIRECRAWL_API_KEY: "test-firecrawl-key", GEMINI_API_KEY: "test-gemini-key",
+    }, { searchStudies: async () => [{ title: "Study", sourceUrl: "https://example.test/study", evidenceId: "EV-1", content: "study" }] });
+    assert.equal(result.status, 201);
+    const write = calls.find((call) => call.target.includes("/rpc/prototype_create_graph"));
+    const saved = JSON.parse(write.init.body);
+    assert.ok(saved.p_edges.some((edge) => edge.relation_type === "HAS_LABEL_INGREDIENT"));
+    assert.ok(saved.p_edges.some((edge) => edge.relation_type === "TESTED_INGREDIENT"));
+    assert.ok(saved.p_nodes.every((node) => !("review_status" in node)));
+    assert.equal(saved.p_label.image_urls[0], "https://balanceofnature.com/cdn/shop/facts.jpg");
+  } finally { global.fetch = originalFetch; }
+});

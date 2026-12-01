@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import GlassEvidenceFolder from "./components/glass-evidence-folder";
+import GraphPrototype from "./components/graph-prototype";
 
 type ChatMessage = {
   role: "user" | "assistant" | "system";
@@ -73,7 +74,7 @@ type RdCatalogSyncResult = {
 const CLAIM_THREAD_COLUMNS = "id, topic_title, proposed_claim, target_tier, supporting_study, work_email, status, ai_evaluation, created_at";
 const CLAIM_CATEGORIES = ["Clinical Claims", "Substantiated Claims", "Indicative Claims", "Field Claims"] as const;
 const RD_EVIDENCE_TYPES: RdEvidenceType[] = ["Clinical Study", "Ingredient Research", "Product & Lab Testing"];
-const RD_DEFAULT_AUTHOR_SOURCE = "R&D / Internal Research Team";
+const RD_DEFAULT_AUTHOR_SOURCE = "Academic Studies / Internal Research Team";
 const RECENT_THREAD_STORAGE_KEY = "claims-portal:recent-chats";
 const MAX_RECENT_THREADS = 10;
 const INITIAL_CHAT_MESSAGE: ChatMessage = {
@@ -229,6 +230,23 @@ const supabase: SupabaseClient | null = supabaseUrl && supabaseAnonKey
   ? createClient(supabaseUrl, supabaseAnonKey)
   : null;
 
+async function authenticatedHeaders(): Promise<Record<string, string>> {
+  if (!supabase) throw new Error("Supabase is not configured.");
+  const { data, error } = await supabase.auth.getSession();
+  if (error || !data.session) throw new Error("Sign in with an authorized Google account first.");
+  return { "Content-Type": "application/json", Authorization: `Bearer ${data.session.access_token}` };
+}
+
+async function verifiedHeaders(): Promise<Record<string, string>> {
+  const headers = await authenticatedHeaders();
+  const result = await fetch("/api/prototype/identity", { headers });
+  const payload: unknown = await result.json();
+  if (!result.ok || !isRecord(payload) || typeof payload.email !== "string") {
+    throw new Error(isRecord(payload) && typeof payload.error === "string" ? payload.error : "Could not verify your reviewer identity.");
+  }
+  return headers;
+}
+
 export default function MarketingWorkspace() {
   const [search, setSearch] = useState("");
   const [claimFilter, setClaimFilter] = useState("All claims");
@@ -249,6 +267,8 @@ export default function MarketingWorkspace() {
   const [threadInput, setThreadInput] = useState("");
   const [threadSending, setThreadSending] = useState(false);
   const [rdPortalOpen, setRdPortalOpen] = useState(false);
+  const [graphPrototypeOpen, setGraphPrototypeOpen] = useState(false);
+  const [signedInEmail, setSignedInEmail] = useState("");
   const [rdStudyTitle, setRdStudyTitle] = useState("");
   const [rdProductIngredient, setRdProductIngredient] = useState("");
   const [rdEvidenceType, setRdEvidenceType] = useState<RdEvidenceType>("Clinical Study");
@@ -334,7 +354,7 @@ export default function MarketingWorkspace() {
     try {
       const response = await fetch("/api/rd-upload", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: await authenticatedHeaders(),
         body: JSON.stringify({
           studyTitle: rdStudyTitle,
           productIngredient: rdProductIngredient,
@@ -357,7 +377,7 @@ export default function MarketingWorkspace() {
         || typeof payload.webViewLink !== "string") {
         const message = isRecord(payload) && typeof payload.error === "string"
           ? payload.error
-          : "The R&D study could not be uploaded.";
+          : "The Academic Studies study could not be uploaded.";
         throw new Error(message);
       }
       setRdResult({
@@ -370,7 +390,7 @@ export default function MarketingWorkspace() {
           : {}),
       });
     } catch (error) {
-      setRdError(error instanceof Error ? error.message : "The R&D study could not be uploaded.");
+      setRdError(error instanceof Error ? error.message : "The Academic Studies study could not be uploaded.");
     } finally {
       setRdUploading(false);
     }
@@ -381,7 +401,7 @@ export default function MarketingWorkspace() {
     setRdCatalogSyncError("");
     setRdCatalogSyncResult(null);
     try {
-      const response = await fetch("/api/sync-catalog", { method: "POST" });
+      const response = await fetch("/api/sync-catalog", { method: "POST", headers: await authenticatedHeaders() });
       const payload: unknown = await response.json();
       if (!response.ok || !isRecord(payload) || payload.ok !== true
         || typeof payload.syncedRows !== "number"
@@ -409,6 +429,48 @@ export default function MarketingWorkspace() {
       setRdCatalogSyncing(false);
     }
   }
+
+  useEffect(() => {
+    if (!supabase) return;
+    let active = true;
+    void supabase.auth.getSession().then(({ data, error }) => {
+      if (!active) return;
+      if (error) toast.error("Could not read the Google session", { description: error.message });
+      setSignedInEmail(data.session?.user.email || "");
+    });
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => setSignedInEmail(session?.user.email || ""));
+    return () => { active = false; data.subscription.unsubscribe(); };
+  }, []);
+
+  async function toggleGoogleSignIn() {
+    if (!supabase) {
+      toast.error("Supabase is not configured.");
+      return;
+    }
+    if (signedInEmail) {
+      const { error } = await supabase.auth.signOut();
+      if (error) toast.error("Could not sign out", { description: error.message });
+    } else {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: { redirectTo: `${window.location.origin}${window.location.pathname}` },
+      });
+      if (error) toast.error("Could not sign in", { description: error.message });
+    }
+  }
+
+  useEffect(() => {
+    try {
+      if (window.sessionStorage.getItem("prototype-oauth-pending") === "1") {
+        window.sessionStorage.removeItem("prototype-oauth-pending");
+        setGraphPrototypeOpen(true);
+      }
+    } catch (error) {
+      toast.error("Could not restore the evidence review", {
+        description: error instanceof Error ? error.message : "Session storage is unavailable.",
+      });
+    }
+  }, []);
 
   useEffect(() => {
     if (threadsLoading || recentThreadsInitialized) return;
@@ -665,7 +727,7 @@ export default function MarketingWorkspace() {
     try {
       const response = await fetch("/api/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: await authenticatedHeaders(),
         body: JSON.stringify({
           messages: conversation,
         }),
@@ -736,6 +798,7 @@ export default function MarketingWorkspace() {
 
     setClaimStudySearching(true);
     try {
+      await verifiedHeaders();
       const { data, error } = await supabase
         .from("claim_submissions")
         .insert({
@@ -760,7 +823,6 @@ export default function MarketingWorkspace() {
       }
       trackClaimThread(newThread);
       setOpenFolder(claimCategory(newThread.target_tier));
-      selectThread(newThread.id);
       toast.success("Study search started", {
         description: "It is now in Recent Claims as pending and will appear in the Claim Catalog under Substantiated Claims.",
       });
@@ -779,6 +841,13 @@ export default function MarketingWorkspace() {
     const content = threadInput.trim();
     if (!content || !supabase || submissionId === "main" || threadSending) return;
 
+    let headers: Record<string, string>;
+    try {
+      headers = await verifiedHeaders();
+    } catch (error) {
+      toast.error("Could not send your message", { description: error instanceof Error ? error.message : "Sign in first." });
+      return;
+    }
     setThreadInput("");
     setThreadSending(true);
     const { data, error } = await supabase
@@ -811,7 +880,7 @@ export default function MarketingWorkspace() {
         .map(({ role, content: messageContent }) => ({ role, content: messageContent.slice(-1000) }));
       const response = await fetch("/api/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({
           messages: [...previousMessages, { role: "user", content }],
           auditContext: context,
@@ -905,8 +974,14 @@ export default function MarketingWorkspace() {
         <div className="fd-topline">
           <div className="fd-breadcrumb"><span>Campaign workspace</span><b>/</b><strong>01</strong></div>
           <div className="fd-user-area">
+            <button className="rd-portal-trigger" type="button" onClick={() => void toggleGoogleSignIn()} title={signedInEmail || "Sign in with Google"}>
+              {signedInEmail ? "Sign out" : "Google sign in"}
+            </button>
+            <button className="rd-portal-trigger" type="button" onClick={() => setGraphPrototypeOpen(true)}>
+              <Layers3 aria-hidden="true" /><span>Evidence Chain Review</span><i>Prototype</i>
+            </button>
             <button className="rd-portal-trigger" type="button" onClick={() => setRdPortalOpen(true)}>
-              <Beaker aria-hidden="true" /><span>R&amp;D Study Portal</span><i>R&amp;D</i>
+              <Beaker aria-hidden="true" /><span>Academic Studies Portal</span><i>Academic</i>
             </button>
             <div className="fd-team"><i />Marketing team <b>·</b> Ivy Evergreen</div><div className="fd-avatar">AR</div>
           </div>
@@ -1062,21 +1137,22 @@ export default function MarketingWorkspace() {
         </div>
         <footer className="fd-footer"><span>Claims Portal · Ivy Evergreen</span><span>Research informed · Copy ready</span></footer>
       </main>
+      {graphPrototypeOpen && <GraphPrototype supabase={supabase} initialClaim={selectedClaim?.proposed_claim || claim} onClose={() => setGraphPrototypeOpen(false)} />}
       {rdPortalOpen && <div className="rd-portal-overlay">
         <section className="rd-portal-view" role="dialog" aria-modal="true" aria-labelledby="rd-portal-heading">
           <header className="rd-portal-header">
             <button className="rd-back-button" type="button" onClick={() => setRdPortalOpen(false)}>
               <ArrowLeft aria-hidden="true" /> Back to compliance workspace
             </button>
-            <div className="rd-portal-brand"><span><Beaker aria-hidden="true" /></span><div><small>Evidence Catalog · Dedicated intake</small><h1 id="rd-portal-heading">R&amp;D Study Portal</h1></div></div>
-            <button className="rd-close-button" type="button" onClick={() => setRdPortalOpen(false)} aria-label="Close R&D Study Portal"><X aria-hidden="true" /></button>
+            <div className="rd-portal-brand"><span><Beaker aria-hidden="true" /></span><div><small>Evidence Catalog · Dedicated intake</small><h1 id="rd-portal-heading">Academic Studies Portal</h1></div></div>
+            <button className="rd-close-button" type="button" onClick={() => setRdPortalOpen(false)} aria-label="Close Academic Studies Portal"><X aria-hidden="true" /></button>
           </header>
           <div className="rd-portal-content">
             <div className="rd-portal-intro">
               <span className="rd-portal-kicker">Research ingestion</span>
               <h2>Bring your study<br /><em>into the evidence library.</em></h2>
-              <p>Upload an internal study or paste its text. We’ll extract the study details, store searchable sections, and add this R&amp;D record to the Evidence Catalog sheet.</p>
-              <div className="rd-ingestion-note"><FileCheck2 aria-hidden="true" /><span>R&amp;D submissions are kept separate from claim audits.</span></div>
+              <p>Upload an internal study or paste its text. We'll extract the study details, store searchable sections, and add this Academic Studies record to the Evidence Catalog sheet.</p>
+              <div className="rd-ingestion-note"><FileCheck2 aria-hidden="true" /><span>Academic Studies submissions are kept separate from claim audits.</span></div>
             </div>
             <form className="rd-study-form" onSubmit={submitRdStudy}>
               <div className="rd-form-heading"><div><span className="rd-portal-kicker">New submission</span><h3>Study details</h3></div><span className="rd-required-note">* Required</span></div>
@@ -1161,10 +1237,10 @@ export default function MarketingWorkspace() {
                 <div><strong>Study ingested successfully</strong><p><b>{rdResult.evidenceId}</b> · {rdResult.chunksStored} searchable {rdResult.chunksStored === 1 ? "chunk" : "chunks"} stored in Supabase and synced to Priority Pending Studies.</p><small>{rdResult.summary}</small>{rdResult.driveUploadWarning && <p className="rd-drive-warning" role="alert">The study was ingested, but its PDF was not archived in Google Drive: {rdResult.driveUploadWarning}</p>}{rdResult.webViewLink && <a className="rd-drive-link" href={rdResult.webViewLink} target="_blank" rel="noreferrer">View Study in Drive</a>}<button className="rd-reset-button" type="button" onClick={resetRdStudyForm}>Start another upload</button></div>
               </div>}
               <button className="rd-submit-button" type="submit" disabled={rdUploading || (!rdFileBase64 && !rdStudyText.trim())}>
-                {rdUploading ? "Extracting study metadata & embeddings..." : "Ingest R&D Study"}
+                {rdUploading ? "Extracting study metadata & embeddings..." : "Ingest Academic Study"}
                 {rdUploading ? <LoaderCircle className="rd-spinner" aria-hidden="true" /> : <Send aria-hidden="true" />}
               </button>
-              <p className="rd-form-foot">Only submissions from this portal are pushed to the R&amp;D Evidence Catalog sheet.</p>
+              <p className="rd-form-foot">Only submissions from this portal are pushed to the Academic Studies Evidence Catalog sheet.</p>
             </form>
           </div>
         </section>

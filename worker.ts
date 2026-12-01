@@ -1,3 +1,5 @@
+import { handlePrototypeRequest, verifyReviewerAccess, type PrototypeStudySource } from "./prototype-service";
+
 const GEMINI_GENERATION_MODEL = "gemini-3.1-flash-lite";
 
 interface ChatMessage {
@@ -15,6 +17,7 @@ interface WorkerEnvironment {
   GEMINI_API_KEY?: string;
   FIRECRAWL_API_KEY?: string;
   CLAIM_EMBED_WEBHOOK_SECRET?: string;
+  AUDIT_WEBHOOK_SECRET?: string;
   SUPABASE_URL?: string;
   NEXT_PUBLIC_SUPABASE_URL?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
@@ -24,6 +27,8 @@ interface WorkerEnvironment {
   GOOGLE_DRIVE_FOLDER_ID?: string;
   RD_SHEET_ID?: string;
   CATALOG_SYNC_SECRET?: string;
+  ALLOWED_AUTH_DOMAIN?: string;
+  ALLOWED_REVIEWER_EMAILS?: string;
 }
 
 interface WorkerExecutionContext {
@@ -1521,6 +1526,13 @@ async function handleAudit(
       headers: { Allow: "POST", "Cache-Control": "no-store" },
     });
   }
+  if (!env.AUDIT_WEBHOOK_SECRET) {
+    console.error("AUDIT_WEBHOOK_SECRET is not configured for the audit webhook.");
+    return jsonResponse({ error: "The audit webhook is not configured." }, 503);
+  }
+  if (request.headers.get("authorization") !== `Bearer ${env.AUDIT_WEBHOOK_SECRET}`) {
+    return jsonResponse({ error: "Unauthorized." }, 401);
+  }
 
   let payload: unknown;
   try {
@@ -2756,19 +2768,6 @@ Do not invent findings, populations, doses, or mappings. Use "Not specified" onl
   return cleanRdMetadata(extracted, fallbackMetadata);
 }
 
-function isCatalogSyncAuthorized(request: Request, secret: string | undefined): boolean {
-  const expectedSecret = secret?.trim();
-  const authorization = request.headers.get("Authorization");
-  if (expectedSecret && authorization === `Bearer ${expectedSecret}`) return true;
-  const origin = request.headers.get("Origin");
-  if (!origin) return false;
-  try {
-    return new URL(origin).origin === new URL(request.url).origin;
-  } catch {
-    return false;
-  }
-}
-
 async function handleSyncCatalog(request: Request, env: WorkerEnvironment): Promise<Response> {
   if (request.method !== "POST") {
     return new Response("Method not allowed.", {
@@ -2776,8 +2775,11 @@ async function handleSyncCatalog(request: Request, env: WorkerEnvironment): Prom
       headers: { Allow: "POST", "Cache-Control": "no-store" },
     });
   }
-  if (!isCatalogSyncAuthorized(request, env.CATALOG_SYNC_SECRET)) {
-    return jsonResponse({ error: "Catalog synchronization is not authorized." }, 401);
+  const authorizedService = Boolean(env.CATALOG_SYNC_SECRET)
+    && request.headers.get("authorization") === `Bearer ${env.CATALOG_SYNC_SECRET}`;
+  if (!authorizedService) {
+    const denied = await verifyReviewerAccess(request, env);
+    if (denied) return denied;
   }
   const supabaseUrl = env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseKey = env.SUPABASE_SERVICE_ROLE_KEY;
@@ -3209,10 +3211,55 @@ async function handleRdUpload(request: Request, env: WorkerEnvironment): Promise
   }
 }
 
+async function searchPrototypeStudies(claim: string, env: WorkerEnvironment): Promise<PrototypeStudySource[]> {
+  const supabaseUrl = env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!supabaseUrl || !key || !env.GEMINI_API_KEY) throw new Error("Prototype study search is not configured.");
+  const embedding = await generateEmbedding(claim, env.GEMINI_API_KEY, "RETRIEVAL_QUERY", 1536);
+  if (!embedding) throw new Error("Could not generate the prototype study-search embedding.");
+  const result = await fetch(`${supabaseUrl}/rest/v1/rpc/match_scraped_content`, {
+    method: "POST",
+    headers: serviceRoleHeaders(key),
+    body: JSON.stringify({ query_embedding: JSON.stringify(embedding), match_threshold: 0.72, match_count: 4, include_pending_rd: false }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!result.ok) throw new Error(`Prototype study search failed with HTTP ${result.status}.`);
+  const payload: unknown = await result.json();
+  if (!Array.isArray(payload)) throw new Error("Prototype study search returned an invalid response.");
+  const matches = parseScrapedMatches(payload);
+  if (matches.length !== payload.length) throw new Error("Prototype study search returned invalid or unapproved records.");
+  const seen = new Set<string>();
+  return matches.filter((match) => {
+    const identity = match.evidence_id || match.url;
+    if (match.similarity < 0.72 || seen.has(identity)) return false;
+    seen.add(identity);
+    return true;
+  }).map((match) => ({
+    title: match.title,
+    sourceUrl: safeHttpUrl(match.drive_url || match.url),
+    evidenceId: match.evidence_id,
+    content: [
+      match.methodology && `Methodology: ${match.methodology}`,
+      match.sample_population && `Population: ${match.sample_population}`,
+      match.dosage_formulation && `Dose and formulation: ${match.dosage_formulation}`,
+      match.key_findings && `Key findings: ${match.key_findings}`,
+      match.limitations && `Limitations: ${match.limitations}`,
+      match.content,
+    ].filter(Boolean).join("\n"),
+  }));
+}
+
 export default {
   async fetch(request: Request, env: WorkerEnvironment, ctx: WorkerExecutionContext): Promise<Response> {
     const url = new URL(request.url);
+    if (url.pathname.startsWith("/api/prototype/")) {
+      return handlePrototypeRequest(request, env, {
+        searchStudies: (claim) => searchPrototypeStudies(claim, env),
+      });
+    }
     if (url.pathname === "/api/rd-upload") {
+      const denied = await verifyReviewerAccess(request, env);
+      if (denied) return denied;
       return handleRdUpload(request, env);
     }
     if (url.pathname === "/api/sync-catalog") {
@@ -3222,6 +3269,8 @@ export default {
       return handleClaimEmbeddingWebhook(request, env, ctx);
     }
     if (url.pathname === "/api/chat") {
+      const denied = await verifyReviewerAccess(request, env);
+      if (denied) return denied;
       return handleChat(request, env);
     }
     if (url.pathname === "/api/audit") {

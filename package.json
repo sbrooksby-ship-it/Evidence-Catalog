@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "test:prototype": "node --test tests/prototype-graph.test.cjs",
     "deploy:worker": "npm run build && wrangler deploy"
   },
   "dependencies": {
