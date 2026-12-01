@@ -75,7 +75,26 @@ async function reviewer(request: Request, env: Environment): Promise<string> {
     headers: { apikey: key, authorization },
     signal: AbortSignal.timeout(10_000),
   });
-  if (result.status === 401 || result.status === 403) throw new PrototypeError("Your session is invalid or expired. Sign in again.", 401);
+  if (result.status === 401 || result.status === 403) {
+    let invalidApiKey = false;
+    try {
+      const error: unknown = await result.json();
+      invalidApiKey = isRecord(error) && typeof error.message === "string"
+        && error.message.trim().toLowerCase() === "invalid api key";
+    } catch {
+      console.error("Supabase authentication returned an unreadable error response.", { status: result.status });
+    }
+    if (invalidApiKey) {
+      console.error("Supabase authentication rejected the Worker API key.");
+      throw new PrototypeError("The Worker Supabase API key is invalid for its configured project. Contact an administrator.", 503);
+    }
+    if (result.status === 403) {
+      console.error("Supabase authentication denied the user.", { status: result.status });
+      throw new PrototypeError("Supabase denied access to this account. Contact an administrator.", 403);
+    }
+    console.error("Supabase authentication rejected the session.", { status: result.status });
+    throw new PrototypeError("Supabase rejected your session. Sign in again; if this persists, check that the portal and Worker use the same Supabase project.", 401);
+  }
   if (!result.ok) throw new PrototypeError("The identity service could not verify your session.", 503);
   const user: unknown = await result.json();
   if (!isRecord(user) || typeof user.email !== "string" || typeof user.email_confirmed_at !== "string"

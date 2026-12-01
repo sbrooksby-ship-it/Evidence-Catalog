@@ -109,12 +109,39 @@ test("review API checks Google identity and writes verified email, not user-supp
     });
     const result = await handlePrototypeRequest(request, {
       SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test-service-key",
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: "sb_publishable_test",
     }, { searchStudies: async () => [] });
     assert.equal(result.status, 200);
+    assert.equal(calls[0].init.headers.authorization, `Bearer ${oauthToken}`);
+    assert.equal(calls[0].init.headers.apikey, "sb_publishable_test");
     const body = JSON.parse(calls[1].init.body);
     assert.equal(body.p_reviewer_email, "reviewer@balanceofnature.com");
     assert.equal(body.p_target_id, targetId);
   } finally { global.fetch = originalFetch; }
+});
+
+test("auth failures distinguish a rejected API key, rejected session and denied account", async () => {
+  const originalFetch = global.fetch;
+  const originalError = console.error;
+  console.error = () => {};
+  try {
+    for (const [status, payload, expectedStatus, expectedMessage] of [
+      [401, { message: "Invalid API key" }, 503, /API key is invalid/],
+      [401, { code: "bad_jwt", message: "Invalid JWT" }, 401, /rejected your session/],
+      [403, { message: "User is banned" }, 403, /denied access/],
+    ]) {
+      global.fetch = async () => Response.json(payload, { status });
+      const request = new Request("https://portal.test/api/prototype/identity", {
+        headers: { authorization: `Bearer ${oauthToken}` },
+      });
+      const result = await handlePrototypeRequest(request, {
+        NEXT_PUBLIC_SUPABASE_URL: "https://db.example.test",
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: "sb_publishable_test",
+      }, { searchStudies: async () => [] });
+      assert.equal(result.status, expectedStatus);
+      assert.match((await result.json()).error, expectedMessage);
+    }
+  } finally { global.fetch = originalFetch; console.error = originalError; }
 });
 
 test("review API rejects unauthorized domains and non-Google identities before database access", async () => {
