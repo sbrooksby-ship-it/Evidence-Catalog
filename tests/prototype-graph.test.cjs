@@ -245,3 +245,36 @@ test("claim audits automatically generate and link an unverified evidence graph"
     assert.equal(saved.p_label.image_urls[0], "https://balanceofnature.com/cdn/shop/facts.jpg");
   } finally { global.fetch = originalFetch; }
 });
+
+test("claim graph failures preserve the underlying error for diagnosis", async () => {
+  const originalFetch = global.fetch;
+  const writes = [];
+  const originalError = console.error;
+  console.error = () => {};
+  global.fetch = async (url, init = {}) => {
+    const target = String(url);
+    if (target.includes("/rest/v1/prototype_claim_graphs")) {
+      writes.push(JSON.parse(init.body));
+      return new Response(null, { status: 204 });
+    }
+    if (target.includes("generativelanguage.googleapis.com")) {
+      return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ product: "Fiber & Spice" }) }] } }] });
+    }
+    if (target === "https://api.firecrawl.dev/v2/scrape") {
+      return Response.json({ data: { markdown: "![Supplement Facts](https://balanceofnature.com/facts.jpg)" } });
+    }
+    if (target === "https://balanceofnature.com/facts.jpg") {
+      return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/jpeg" } });
+    }
+    throw new Error(`Unexpected request: ${target}`);
+  };
+  try {
+    await generateClaimEvidenceGraph({
+      SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test-service-key",
+      FIRECRAWL_API_KEY: "test-firecrawl-key", GEMINI_API_KEY: "test-gemini-key",
+    }, { searchStudies: async () => { throw new Error("Prototype study search failed with HTTP 500."); } },
+    "11111111-1111-4111-8111-111111111111", "Supports comfort");
+    assert.deepEqual(writes.map((write) => write.status), ["processing", "failed"]);
+    assert.equal(writes[1].error, "Prototype study search failed with HTTP 500.");
+  } finally { global.fetch = originalFetch; console.error = originalError; }
+});

@@ -167,7 +167,7 @@ export default function EvidenceChainPanel({ supabase, submissionId, claimStatus
     {!supabase ? <p>Supabase is not configured.</p> : authLoading ? <p role="status">Checking your session…</p> : !session
       ? <p>Sign in with an authorized Google account (button at the top of the page) to view and review the evidence chain.</p>
       : <>
-        {state === "failed" && <div><p className="gp-error" role="alert">The evidence chain could not be generated{stateError ? `: ${stateError}` : "."}</p>
+        {state === "failed" && <div><p className="gp-error" role="alert">{stateError || "The evidence chain could not be generated."}</p>
           <button type="button" disabled={busy} onClick={() => void regenerate()}>Try again</button></div>}
         {state === "none" && claimStatus === "failed" && <div><p>No evidence chain was generated because the audit failed.</p>
           <button type="button" disabled={busy} onClick={() => void regenerate()}>Generate evidence chain</button></div>}

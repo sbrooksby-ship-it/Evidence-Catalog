@@ -355,7 +355,9 @@ export async function generateClaimEvidenceGraph(env: Environment, dependencies:
     const graph = await buildGraph(env, dependencies, claim, product);
     await saveClaimGraph(env, submissionId, { status: "completed", run_id: graph.runId, product, error: null });
   } catch (error) {
-    const message = error instanceof PrototypeError ? error.message : "The evidence chain could not be generated.";
+    const message = error instanceof Error && error.message.trim()
+      ? error.message
+      : "The evidence chain could not be generated. Check Worker logs for details.";
     console.error("Claim evidence graph generation failed.", { submissionId, error });
     try {
       await saveClaimGraph(env, submissionId, { status: "failed", error: message.slice(0, 500) });
