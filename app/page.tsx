@@ -24,13 +24,15 @@ import {
 import { toast } from "sonner";
 import GlassEvidenceFolder from "./components/glass-evidence-folder";
 import EvidenceChainPanel from "./components/evidence-chain-panel";
-import { parseStudySources, reportField, splitStudySources, type StudySourceDisplay } from "./components/dossier-utils";
+import { parseDualTrack, parseStudySources, reportField, splitStudySources, type DualTrack, type StudySourceDisplay } from "./components/dossier-utils";
+import type { WorkshopOptions } from "../prototype-service";
 
 type ChatMessage = {
   role: "user" | "assistant" | "system";
   content: string;
   workshoppedClaim?: string;
   studySources?: StudySourceDisplay[];
+  workshopOptions?: WorkshopOptions;
 };
 
 type ClaimStatus = "pending" | "processing" | "completed" | "failed";
@@ -40,6 +42,7 @@ type ClaimThread = {
   topic_title: string | null;
   proposed_claim: string;
   product: string | null;
+  dual_track: DualTrack | null;
   target_tier: string | null;
   supporting_study: string | null;
   work_email: string | null;
@@ -73,7 +76,7 @@ type RdCatalogSyncResult = {
   graphEdgesSynced: number;
 };
 
-const CLAIM_THREAD_COLUMNS = "id, topic_title, proposed_claim, product, target_tier, supporting_study, work_email, status, ai_evaluation, created_at";
+const CLAIM_THREAD_COLUMNS = "id, topic_title, proposed_claim, product, dual_track, target_tier, supporting_study, work_email, status, ai_evaluation, created_at";
 const CLAIM_CATEGORIES = ["Clinical Claims", "Substantiated Claims", "Indicative Claims", "Field Claims"] as const;
 const CLAIM_PRODUCTS = ["Fruits & Veggies", "Fiber & Spice", "Whole Health System"] as const;
 const RD_EVIDENCE_TYPES: RdEvidenceType[] = ["Clinical Study", "Ingredient Research", "Product & Lab Testing"];
@@ -143,6 +146,7 @@ function parseClaimThread(value: unknown): ClaimThread | null {
     topic_title: typeof value.topic_title === "string" ? value.topic_title : null,
     proposed_claim: value.proposed_claim,
     product: typeof value.product === "string" ? value.product : null,
+    dual_track: parseDualTrack(value.dual_track),
     target_tier: typeof value.target_tier === "string" ? value.target_tier : null,
     supporting_study: typeof value.supporting_study === "string" ? value.supporting_study : null,
     work_email: typeof value.work_email === "string" ? value.work_email : null,
@@ -217,6 +221,7 @@ export default function MarketingWorkspace() {
   const [chatLoading, setChatLoading] = useState(false);
   const [claimStudySearching, setClaimStudySearching] = useState(false);
   const [claimProduct, setClaimProduct] = useState("");
+  const [workshopOptions, setWorkshopOptions] = useState<WorkshopOptions | null>(null);
   const [claimThreads, setClaimThreads] = useState<ClaimThread[]>([]);
   const [threadsLoading, setThreadsLoading] = useState(true);
   const [recentThreadIds, setRecentThreadIds] = useState<string[]>([]);
@@ -670,6 +675,10 @@ export default function MarketingWorkspace() {
   async function sendChatTurn(messageText: string) {
     const content = messageText.trim();
     if (!content || chatLoading) return;
+    if (!claimProduct) {
+      toast.error("Select a product before workshopping a claim.");
+      return;
+    }
 
     const userMessage: ChatMessage = { role: "user", content };
     const conversation = [...chatMessages.slice(-19), userMessage];
@@ -682,7 +691,13 @@ export default function MarketingWorkspace() {
         method: "POST",
         headers: await authenticatedHeaders(),
         body: JSON.stringify({
-          messages: conversation,
+          messages: conversation.map((message) => ({
+            role: message.role,
+            content: message.workshopOptions
+              ? `${message.content}\nPath C: ${message.workshopOptions.path_c.copy}\nPath A: ${message.workshopOptions.path_a.copy}`
+              : message.content,
+          })),
+          workshopProduct: claimProduct,
         }),
       });
 
@@ -710,16 +725,23 @@ export default function MarketingWorkspace() {
         && payload.workshoppedClaim.trim().length <= 180
         ? payload.workshoppedClaim.trim()
         : auditReady?.[1].trim();
-      if (replyWorkshoppedClaim) {
-        setClaim(replyWorkshoppedClaim);
-      }
       const studySources = parseChatStudySources(payload.studySources);
+      const options = payload.workshopOptions;
+      if (!isRecord(options) || !isRecord(options.path_c) || !isRecord(options.path_a)
+        || typeof options.risk !== "string"
+        || typeof options.path_c.copy !== "string" || typeof options.path_c.why !== "string"
+        || typeof options.path_a.copy !== "string" || typeof options.path_a.why !== "string") {
+        throw new Error("The workshop returned incomplete claim options.");
+      }
       const assistantMessage: ChatMessage = {
         role: "assistant",
         content: assistantContent || "This claim is ready to prepare for review.",
         ...(replyWorkshoppedClaim ? { workshoppedClaim: replyWorkshoppedClaim } : {}),
         ...(studySources.length > 0 ? { studySources } : {}),
+        workshopOptions: { risk: options.risk, path_c: { copy: options.path_c.copy, why: options.path_c.why }, path_a: { copy: options.path_a.copy, why: options.path_a.why } },
       };
+      if (replyWorkshoppedClaim) setClaim(replyWorkshoppedClaim);
+      setWorkshopOptions(assistantMessage.workshopOptions ?? null);
       setChatMessages([...conversation, assistantMessage].slice(-20));
     } catch (error) {
       setChatMessages(chatMessages);
@@ -761,6 +783,9 @@ export default function MarketingWorkspace() {
         .insert({
           proposed_claim: proposedClaim,
           product: claimProduct,
+          dual_track: workshopOptions && workshopOptions.path_a.copy.trim() === proposedClaim
+            ? { path_c: workshopOptions.path_c, path_a: workshopOptions.path_a, general_sources: [], general_search_status: "not_requested" }
+            : null,
           topic_title: claimTopicTitle(proposedClaim),
           target_tier: "T2",
           supporting_study: null,
@@ -1012,13 +1037,23 @@ export default function MarketingWorkspace() {
                 <div><dt>Category</dt><dd>{claimCategory(selectedClaim.target_tier)}{selectedClaim.target_tier ? ` · ${selectedClaim.target_tier}` : ""}</dd></div>
                 <div><dt>Product</dt><dd>{selectedClaim.product || "Not selected (legacy dossier)"}</dd></div>
                 <div><dt>Audited claim copy</dt><dd className="fd-dossier-claim">{selectedClaim.proposed_claim}</dd></div>
-                <div><dt>Supporting studies & URLs</dt><dd>
+                <div><dt>General Nutritional &amp; Well-Being Evidence (Path C)</dt><dd>
+                  {!selectedClaim.dual_track && <span>Not available for this dossier.</span>}
+                  {selectedClaim.dual_track && <>
+                    <span>Candidate sources for review; relevance and peer-review status are not verified.</span>
+                    {selectedClaim.dual_track.general_sources.map(renderStudySource)}
+                    {selectedClaim.dual_track.general_search_status !== "completed" && <span>General evidence search unavailable; retry the claim audit.</span>}
+                    {selectedClaim.dual_track.general_search_status === "completed" && !selectedClaim.dual_track.general_sources.length && <span>No candidate sources were found.</span>}
+                  </>}
+                </dd></div>
+                <div><dt>Targeted Structure/Function Clinical Trials (Path A)</dt><dd>
                   {selectedClaimStudyNotes && <p>{selectedClaimStudyNotes}</p>}
                   {selectedClaimStudySources.length === 0 && <span>No supporting study was linked directly.</span>}
                   {featuredStudies.map(renderStudySource)}
                   {!featuredStudies.length && selectedClaimStudySources.length > 0 && <span>No human RCTs identified in the extracted study details.</span>}
                   {remainingStudies.length > 0 && <details>
                     <summary>Show all {selectedClaimStudySources.length} studies</summary>
+                    <span>Other retrieved studies may include reviews, non-human research, or unclassified records.</span>
                     {remainingStudies.map(renderStudySource)}
                   </details>}
                 </dd></div>
@@ -1034,7 +1069,7 @@ export default function MarketingWorkspace() {
                   ? <p>{selectedClaim.ai_evaluation}</p>
                   : <p className="is-pending">{selectedClaim.status === "failed" ? "The background audit failed. Check the worker logs before retrying." : "The background worker is researching this claim. Findings will appear here when the audit completes."}</p>}
               </div>
-              <EvidenceChainPanel supabase={supabase} submissionId={selectedClaim.id} claimStatus={selectedClaim.status} />
+              <EvidenceChainPanel supabase={supabase} submissionId={selectedClaim.id} claimStatus={selectedClaim.status} dualTrack={selectedClaim.dual_track} />
               <div className="fd-dossier-chat">
                 <div className="fd-dossier-chat-heading"><h4><MessageSquare aria-hidden="true" /> Follow-up discussion</h4><span>{threadMessages.length} messages</span></div>
                 <div className="fd-dossier-chat-log" role="log" aria-live="polite" aria-label="Claim audit discussion">
@@ -1053,11 +1088,27 @@ export default function MarketingWorkspace() {
 
           <section className="fd-panel fd-draft" aria-labelledby="draft-heading">
             <div className="fd-section-head"><div><h2 id="draft-heading">Workshop a claim</h2><p>Talk through your idea, then prepare a claim for review.</p></div></div>
+            <label className="fd-field fd-claim-field">
+              <span className="fd-field-label">Product</span>
+              <select value={claimProduct} onChange={(event) => { setClaimProduct(event.target.value); setClaim(""); setWorkshopOptions(null); setChatMessages([INITIAL_CHAT_MESSAGE]); }} disabled={chatLoading || claimStudySearching} required>
+                <option value="">Select a product</option>
+                {CLAIM_PRODUCTS.map((product) => <option key={product} value={product}>{product}</option>)}
+              </select>
+            </label>
             <div className="fd-chat">
               <div className="fd-chat-log" role="log" aria-live="polite" aria-label="Claim workshop conversation">
                 {chatMessages.map((message, index) => <div className={`fd-chat-message ${message.role === "user" ? "is-user" : "is-assistant"}`} key={`${index}-${message.role}`}>
                   {message.role === "assistant" && <Sparkles aria-hidden="true" />}
                   <p>{message.content}</p>
+                  {message.workshopOptions && <div className="fd-workshop-options">
+                    <strong>Option 1 — General Nutritional &amp; Well-Being Claim (Path C · Public-Label Ready)</strong>
+                    <p>{message.workshopOptions.path_c.copy}</p>
+                    <p><strong>Why this works:</strong> {message.workshopOptions.path_c.why}</p>
+                    <strong>Option 2 — Targeted Structure/Function Claim (Path A · Requires R&amp;D Dose Check)</strong>
+                    <p>{message.workshopOptions.path_a.copy}</p>
+                    <p><strong>Why this requires R&amp;D review:</strong> {message.workshopOptions.path_a.why}</p>
+                    <p>These are drafts. Verify label facts and seek legal review before publication. Path A is placed in the claim editor for study search.</p>
+                  </div>}
                   {message.studySources?.map((source) => <a
                     className="fd-chat-source"
                     href={source.url}
@@ -1073,18 +1124,11 @@ export default function MarketingWorkspace() {
               <form className="fd-chat-compose" onSubmit={sendChatMessage}>
                 <label className="fd-sr-only" htmlFor="claim-chat-input">Message Ivy</label>
                 <textarea id="claim-chat-input" value={chatInput} onChange={(event) => setChatInput(event.target.value)} placeholder="Describe the product benefit or claim you want to explore..." maxLength={3000} required />
-                <button type="submit" aria-label="Send message" disabled={chatLoading || !chatInput.trim()}><Send aria-hidden="true" /></button>
+                <button type="submit" aria-label="Send message" disabled={chatLoading || !chatInput.trim() || !claimProduct}><Send aria-hidden="true" /></button>
               </form>
               <p className="fd-chat-foot">AI brainstorming is not legal advice. Claims need human review.</p>
             </div>
             {claim && <div className="fd-form fd-claim-review">
-              <label className="fd-field fd-claim-field">
-                <span className="fd-field-label">Product</span>
-                <select value={claimProduct} onChange={(event) => setClaimProduct(event.target.value)} required>
-                  <option value="">Select a product</option>
-                  {CLAIM_PRODUCTS.map((product) => <option key={product} value={product}>{product}</option>)}
-                </select>
-              </label>
               <label className="fd-field fd-claim-field">
                 <span className="fd-field-head"><span className="fd-field-label">Proposed claim</span><span className="fd-field-meta">{claim.length} / 180</span></span>
                 <textarea value={claim} onChange={(event) => setClaim(event.target.value)} maxLength={180} required />

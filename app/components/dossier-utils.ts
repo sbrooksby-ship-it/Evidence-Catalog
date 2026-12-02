@@ -13,6 +13,42 @@ export type StudySourceDisplay = {
   outcomes?: string;
 };
 
+export type DualTrack = {
+  path_c: { copy: string; why: string };
+  path_a: { copy: string; why: string };
+  general_sources: StudySourceDisplay[];
+  general_search_status: "completed" | "failed" | "not_requested";
+};
+
+export function parseDualTrack(value: unknown): DualTrack | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  const option = (item: unknown): { copy: string; why: string } | null => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+    const entry = item as Record<string, unknown>;
+    return typeof entry.copy === "string" && entry.copy.trim() && typeof entry.why === "string" && entry.why.trim()
+      ? { copy: entry.copy, why: entry.why } : null;
+  };
+  const path_c = option(record.path_c);
+  const path_a = option(record.path_a);
+  if (!path_c || !path_a || !Array.isArray(record.general_sources)
+    || !["completed", "failed", "not_requested"].includes(String(record.general_search_status))) return null;
+  const general_sources: StudySourceDisplay[] = [];
+  for (const source of record.general_sources) {
+    if (!source || typeof source !== "object" || Array.isArray(source)) return null;
+    const item = source as Record<string, unknown>;
+    if (typeof item.url !== "string" || typeof item.title !== "string") return null;
+    let url: URL;
+    try { url = new URL(item.url); } catch { return null; }
+    if (!["http:", "https:"].includes(url.protocol)) return null;
+    general_sources.push({ url: url.toString(), title: item.title,
+      authoritativeScore: typeof item.authoritativeScore === "number" && Number.isFinite(item.authoritativeScore) ? item.authoritativeScore : null });
+  }
+  const status = record.general_search_status;
+  if (status !== "completed" && status !== "failed" && status !== "not_requested") return null;
+  return { path_c, path_a, general_sources, general_search_status: status };
+}
+
 export function reportField(report: string, labels: string[]): string {
   for (const label of labels) {
     const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

@@ -359,6 +359,9 @@ h1 { font-family: 'Newsreader', Georgia, serif; font-size: clamp(36px, 4vw, 51px
 .fd-chat-message.is-user { align-self: flex-end; color: white; background: var(--fd-green); }
 .fd-chat-message svg { width: 14px; height: 14px; flex: 0 0 auto; margin-top: 2px; color: #66836d; }
 .fd-chat-message p { flex: 1; margin: 0; font-size: 11px; line-height: 1.55; white-space: pre-wrap; }
+.fd-workshop-options { flex-basis: 100%; margin-left: 22px; font-size: 11px; line-height: 1.5; }
+.fd-workshop-options > strong { display: block; margin-top: 10px; }
+.fd-workshop-options p { margin: 4px 0; }
 .fd-chat-message.is-user p { color: inherit; }
 .fd-chat-source { flex-basis: 100%; margin-left: 22px; color: #315c41; font-size: 10px; font-weight: 600; text-decoration: underline; overflow-wrap: anywhere; }
 .fd-chat-compose { position: relative; }
