@@ -4,15 +4,11 @@
 @tailwind components;
 @tailwind utilities;
 
-.gp-overlay { position: fixed; inset: 0; z-index: 100; background: rgba(25, 34, 28, .65); padding: 3vh 16px; overflow-y: auto; }
-.gp-dialog { width: min(1050px, 100%); margin: 0 auto; padding: 28px; border-radius: 12px; background: #f9faf6; color: #20231f; }
-.gp-header, .gp-identity { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
-.gp-header small { color: #52715f; text-transform: uppercase; letter-spacing: .08em; }
-.gp-header h2 { margin: 6px 0 16px; font-family: 'Newsreader', Georgia, serif; font-size: 30px; }
-.gp-dialog button { border: 1px solid #bac8bb; background: white; border-radius: 5px; padding: 8px 12px; }
-.gp-dialog button:disabled { opacity: .5; cursor: not-allowed; }
-.gp-dialog .gp-primary { background: #355d4c; color: white; border-color: #355d4c; }
-.gp-dialog a { color: #235d46; text-decoration: underline; overflow-wrap: anywhere; }
+.gp-embedded { margin-top: 18px; padding: 18px; border: 1px solid #d9e2d9; border-radius: 10px; background: #f9faf6; color: #20231f; }
+.gp-embedded h4 { margin: 0 0 8px; font-family: 'Newsreader', Georgia, serif; font-size: 20px; }
+.gp-embedded button { border: 1px solid #bac8bb; background: white; border-radius: 5px; padding: 8px 12px; }
+.gp-embedded button:disabled { opacity: .5; cursor: not-allowed; }
+.gp-embedded a { color: #235d46; text-decoration: underline; overflow-wrap: anywhere; }
 .gp-form, .gp-load { display: flex; align-items: end; gap: 12px; margin: 18px 0; flex-wrap: wrap; }
 .gp-form label, .gp-load label { display: grid; gap: 5px; flex: 1; min-width: 190px; font-size: 12px; font-weight: 600; }
 .gp-form input, .gp-form select, .gp-load input { width: 100%; padding: 9px; border: 1px solid #bac8bb; border-radius: 5px; background: white; }

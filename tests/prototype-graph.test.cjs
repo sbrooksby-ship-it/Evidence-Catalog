@@ -9,7 +9,7 @@ require.extensions[".ts"] = (module, filename) => {
   module._compile(compiled.outputText, filename);
 };
 const { buildPrototypeGraph, graphWarnings, isAllowedReviewer, labelImageUrls } = require("../prototype-graph.ts");
-const { handlePrototypeRequest } = require("../prototype-service.ts");
+const { generateClaimEvidenceGraph, handlePrototypeRequest } = require("../prototype-service.ts");
 const worker = require("../worker.ts").default;
 const oauthToken = `header.${Buffer.from(JSON.stringify({ amr: [{ method: "oauth" }] })).toString("base64url")}.signature`;
 const passwordToken = `header.${Buffer.from(JSON.stringify({ amr: [{ method: "password" }] })).toString("base64url")}.signature`;
@@ -113,7 +113,7 @@ test("review API checks Google identity and writes verified email, not user-supp
     }, { searchStudies: async () => [] });
     assert.equal(result.status, 200);
     assert.equal(calls[0].init.headers.authorization, `Bearer ${oauthToken}`);
-    assert.equal(calls[0].init.headers.apikey, "sb_publishable_test");
+    assert.equal(calls[0].init.headers.apikey, "test-service-key");
     const body = JSON.parse(calls[1].init.body);
     assert.equal(body.p_reviewer_email, "reviewer@balanceofnature.com");
     assert.equal(body.p_target_id, targetId);
@@ -187,7 +187,7 @@ test("mutating browser endpoints require a reviewer session and audit webhooks r
   assert.equal(serviceAudit.status, 200);
 });
 
-test("graph creation scrapes official images and persists unverified facts atomically", async () => {
+test("claim audits automatically generate and link an unverified evidence graph", async () => {
   const originalFetch = global.fetch;
   const calls = [];
   global.fetch = async (url, init = {}) => {
@@ -205,6 +205,9 @@ test("graph creation scrapes official images and persists unverified facts atomi
     if (target.includes("generativelanguage.googleapis.com")) {
       const request = JSON.parse(init.body);
       const vision = request.contents[0].parts.some((part) => part.inlineData);
+      if (request.contents[0].parts[0].text.startsWith("Choose the single")) {
+        return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ product: "Fiber & Spice" }) }] } }] });
+      }
       const extraction = vision ? { panels: [{
         image_index: 0, name: "Fiber", serving_size: "2 scoops", blend_total: "10 g", proprietary_blend: true, form: "powder",
         ingredients: [{ name: "Ginger", form: "powder", dose: null }],
@@ -218,19 +221,19 @@ test("graph creation scrapes official images and persists unverified facts atomi
       };
       return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(extraction) }] } }] });
     }
-    if (target.includes("/rpc/prototype_create_graph")) return new Response(null, { status: 204 });
+    if (target.includes("/rpc/prototype_create_graph") || target.includes("/rest/v1/prototype_claim_graphs")) return new Response(null, { status: 204 });
     throw new Error(`Unexpected request: ${target}`);
   };
   try {
-    const request = new Request("https://portal.test/api/prototype/graphs", {
-      method: "POST", headers: { authorization: `Bearer ${oauthToken}`, "content-type": "application/json" },
-      body: JSON.stringify({ claim: "Supports comfort", product: "Fiber & Spice" }),
-    });
-    const result = await handlePrototypeRequest(request, {
+    await generateClaimEvidenceGraph({
       SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test-service-key",
       FIRECRAWL_API_KEY: "test-firecrawl-key", GEMINI_API_KEY: "test-gemini-key",
-    }, { searchStudies: async () => [{ title: "Study", sourceUrl: "https://example.test/study", evidenceId: "EV-1", content: "study" }] });
-    assert.equal(result.status, 201);
+    }, { searchStudies: async () => [{ title: "Study", sourceUrl: "https://example.test/study", evidenceId: "EV-1", content: "study" }] },
+    "11111111-1111-4111-8111-111111111111", "Supports comfort");
+    assert.ok(!calls.some((call) => call.target.includes("/auth/v1/user")));
+    const links = calls.filter((call) => call.target.includes("/rest/v1/prototype_claim_graphs")).map((call) => JSON.parse(call.init.body));
+    assert.deepEqual(links.map((link) => link.status), ["processing", "completed"]);
+    assert.equal(links[1].product, "Fiber & Spice");
     const write = calls.find((call) => call.target.includes("/rpc/prototype_create_graph"));
     const saved = JSON.parse(write.init.body);
     assert.ok(saved.p_edges.some((edge) => edge.relation_type === "HAS_LABEL_INGREDIENT"));

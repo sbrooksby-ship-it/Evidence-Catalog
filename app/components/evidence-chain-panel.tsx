@@ -1,0 +1,208 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import type { Session, SupabaseClient } from "@supabase/supabase-js";
+
+type Node = {
+  id: string;
+  node_type: string;
+  label: string;
+  properties: Record<string, unknown>;
+  source_url: string | null;
+  review_status: string;
+};
+type Edge = {
+  id: string;
+  source_id: string;
+  target_id: string;
+  relation_type: string;
+  properties: Record<string, unknown>;
+  source_url: string | null;
+  review_status: string;
+};
+type GraphResult = {
+  runId: string;
+  nodes: Node[];
+  edges: Edge[];
+  paths: Array<{ node_ids: string[]; edge_ids: string[]; hops: number }>;
+  warnings: string[];
+  labels: Array<{ product_page_url: string; image_urls: string[]; extracted_at: string }>;
+  reviews: Array<{ target_type: string; target_id: string; decision: string; reviewer_email: string; reviewed_at: string }>;
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function sourceLink(url: string | null) {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+    return <a href={parsed.toString()} target="_blank" rel="noreferrer">View source</a>;
+  } catch {
+    return null;
+  }
+}
+
+function details(properties: Record<string, unknown>): string {
+  return Object.entries(properties)
+    .filter(([, value]) => value !== null && value !== "" && value !== undefined)
+    .map(([name, value]) => `${name.replaceAll("_", " ")}: ${String(value)}`).join(" · ");
+}
+
+export default function EvidenceChainPanel({ supabase, submissionId, claimStatus }: {
+  supabase: SupabaseClient | null;
+  submissionId: string;
+  claimStatus: string;
+}) {
+  const [session, setSession] = useState<Session | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [graph, setGraph] = useState<GraphResult | null>(null);
+  const [state, setState] = useState("loading");
+  const [stateError, setStateError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!supabase) {
+      setAuthLoading(false);
+      return;
+    }
+    let active = true;
+    void supabase.auth.getSession().then(({ data, error: sessionError }) => {
+      if (!active) return;
+      if (sessionError) setError(`Could not read your session: ${sessionError.message}`);
+      setSession(data.session);
+      setAuthLoading(false);
+    });
+    const { data: subscription } = supabase.auth.onAuthStateChange((_event, nextSession) => setSession(nextSession));
+    return () => { active = false; subscription.subscription.unsubscribe(); };
+  }, [supabase]);
+
+  const api = useCallback(async (path: string, init?: RequestInit): Promise<Record<string, unknown>> => {
+    if (!supabase) throw new Error("Supabase is not configured.");
+    const { data, error: sessionError } = await supabase.auth.getSession();
+    if (sessionError || !data.session) throw new Error("Your session is unavailable. Sign in again.");
+    const result = await fetch(path, {
+      ...init,
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session.access_token}`, ...init?.headers },
+    });
+    const payload: unknown = await result.json();
+    if (!result.ok || !isRecord(payload)) throw new Error(isRecord(payload) && typeof payload.error === "string" ? payload.error : "The evidence chain request failed.");
+    return payload;
+  }, [supabase]);
+
+  const load = useCallback(async () => {
+    const payload = await api(`/api/prototype/graphs?submissionId=${encodeURIComponent(submissionId)}`);
+    if (payload.status === "completed") {
+      if (typeof payload.runId !== "string" || !Array.isArray(payload.nodes) || !Array.isArray(payload.edges)
+        || !Array.isArray(payload.paths) || !Array.isArray(payload.warnings) || !Array.isArray(payload.labels)
+        || !Array.isArray(payload.reviews)) throw new Error("The evidence chain service returned an invalid response.");
+      setGraph(payload as GraphResult);
+    } else {
+      setGraph(null);
+    }
+    setState(typeof payload.status === "string" ? payload.status : "none");
+    setStateError(typeof payload.error === "string" ? payload.error : "");
+  }, [api, submissionId]);
+
+  // Poll while the audit pipeline is still producing the graph.
+  const waiting = state === "loading" || state === "processing" || (state === "none" && claimStatus !== "failed");
+  useEffect(() => {
+    setGraph(null);
+    setState("loading");
+    setError("");
+  }, [submissionId]);
+  useEffect(() => {
+    if (!session) return;
+    let active = true;
+    const run = () => load().catch((caught) => {
+      if (active) setError(caught instanceof Error ? caught.message : "Could not load the evidence chain.");
+    });
+    void run();
+    const timer = waiting ? window.setInterval(() => void run(), 8000) : undefined;
+    return () => { active = false; if (timer) window.clearInterval(timer); };
+  }, [session, load, waiting]);
+
+  async function review(targetType: "node" | "edge", targetId: string, decision: "approved" | "rejected") {
+    if (!graph) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api("/api/prototype/review", {
+        method: "POST",
+        body: JSON.stringify({ runId: graph.runId, targetType, targetId, decision }),
+      });
+      await load();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not save your review.");
+    } finally { setBusy(false); }
+  }
+
+  async function regenerate() {
+    setBusy(true);
+    setError("");
+    try {
+      await api("/api/prototype/graphs", { method: "POST", body: JSON.stringify({ submissionId }) });
+      setState("processing");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not restart the evidence chain.");
+    } finally { setBusy(false); }
+  }
+
+  const nodeMap = new Map(graph?.nodes.map((node) => [node.id, node]) ?? []);
+  const edgeMap = new Map(graph?.edges.map((edge) => [edge.id, edge]) ?? []);
+  const completePaths = graph?.paths.filter((path) => path.hops === 4 && nodeMap.get(path.node_ids[4])?.node_type === "Product") ?? [];
+  const reviewControls = (type: "node" | "edge", id: string, status: string) => <div className="gp-actions">
+    <span className={`gp-status gp-status-${status}`}>{status}</span>
+    <button type="button" disabled={busy || status === "approved"} onClick={() => void review(type, id, "approved")}>Approve</button>
+    <button type="button" disabled={busy || status === "rejected"} onClick={() => void review(type, id, "rejected")}>Reject</button>
+  </div>;
+
+  return <section className="gp-embedded" aria-labelledby="evidence-chain-heading">
+    <h4 id="evidence-chain-heading">Evidence chain</h4>
+    <p>AI-generated from the claim, the official Supplement Facts label, and approved studies. Facts and connections are unverified until a human expert signs off; a connected path is not proof of substantiation.</p>
+    {error && <p className="gp-error" role="alert">{error}</p>}
+    {!supabase ? <p>Supabase is not configured.</p> : authLoading ? <p role="status">Checking your session…</p> : !session
+      ? <p>Sign in with an authorized Google account (button at the top of the page) to view and review the evidence chain.</p>
+      : <>
+        {state === "failed" && <div><p className="gp-error" role="alert">The evidence chain could not be generated{stateError ? `: ${stateError}` : "."}</p>
+          <button type="button" disabled={busy} onClick={() => void regenerate()}>Try again</button></div>}
+        {state === "none" && claimStatus === "failed" && <div><p>No evidence chain was generated because the audit failed.</p>
+          <button type="button" disabled={busy} onClick={() => void regenerate()}>Generate evidence chain</button></div>}
+        {waiting && <p role="status">The AI is building the evidence chain for this claim. It will appear here automatically.</p>}
+        {graph && <>
+          <section className="gp-panel"><h3>Gaps for human review</h3><ul>{graph.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul></section>
+          <section className="gp-panel"><h3>Public label sources</h3>{graph.labels.map((label) => <div key={label.product_page_url}>
+            {sourceLink(label.product_page_url)} · Extracted {new Date(label.extracted_at).toLocaleString()}
+            <ul>{label.image_urls.map((url, index) => <li key={url}><a href={url} target="_blank" rel="noreferrer">Supplement Facts image {index + 1}</a></li>)}</ul>
+          </div>)}</section>
+          <section className="gp-panel"><h3>Walked paths from claim</h3>
+            <p>Paths are candidate connections, including unverified and rejected items. Inspect each fact and link below.</p>
+            {completePaths.length === 0
+              ? <p>No complete four-hop claim-to-product path was found.</p>
+              : <ol>{completePaths.slice(0, 25).map((path) => <li key={path.edge_ids.join(":")}>
+                {path.node_ids.map((id, index) => {
+                  const edge = index > 0 ? edgeMap.get(path.edge_ids[index - 1]) : null;
+                  return <span key={id}>{edge && <> {edge.target_id === id ? "—" : "←"} {edge.relation_type} ({edge.review_status}) {edge.target_id === id ? "→" : "—"} </>}{nodeMap.get(id)?.label} ({nodeMap.get(id)?.review_status})</span>;
+                })}
+              </li>)}</ol>}
+            <p>Showing up to 25 complete paths. Missing or disconnected facts remain visible below.</p>
+          </section>
+          <section className="gp-panel"><h3>Facts</h3><div className="gp-items">{graph.nodes.map((node) => <article key={node.id}>
+            <strong>{node.node_type}: {node.label}</strong><p>{details(node.properties)}</p>{sourceLink(node.source_url)}
+            {reviewControls("node", node.id, node.review_status)}
+          </article>)}</div></section>
+          <section className="gp-panel"><h3>Connections</h3><div className="gp-items">{graph.edges.map((edge) => <article key={edge.id}>
+            <strong>{nodeMap.get(edge.source_id)?.label} — {edge.relation_type} → {nodeMap.get(edge.target_id)?.label}</strong>
+            <p>{details(edge.properties)}</p>{sourceLink(edge.source_url)}
+            {reviewControls("edge", edge.id, edge.review_status)}
+          </article>)}</div></section>
+          <section className="gp-panel"><h3>Review history</h3>{graph.reviews.length === 0 ? <p>No reviews yet.</p> : <ul>{graph.reviews.map((entry, index) => <li key={`${entry.target_id}-${entry.reviewed_at}-${index}`}>
+            {entry.reviewer_email} {entry.decision} {entry.target_type} {entry.target_id} · {new Date(entry.reviewed_at).toLocaleString()}
+          </li>)}</ul>}</section>
+        </>}
+      </>}
+  </section>;
+}

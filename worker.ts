@@ -1,4 +1,4 @@
-import { handlePrototypeRequest, verifyReviewerAccess, type PrototypeStudySource } from "./prototype-service";
+import { generateClaimEvidenceGraph, handlePrototypeRequest, verifyReviewerAccess, type PrototypeStudySource } from "./prototype-service";
 
 const GEMINI_GENERATION_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
 const GEMINI_GENERATION_MODEL = GEMINI_GENERATION_MODELS[0];
@@ -1721,6 +1721,7 @@ Evidence Context:\n${evidenceContext}`;
       throw new Error("Supabase did not update the claim submission; it may no longer be processing.");
     }
     console.info("Audit processing completed.", { submissionId: recordId });
+    await generateClaimEvidenceGraph(env, { searchStudies: (text) => searchPrototypeStudies(text, env) }, claim.id, claim.proposed_claim);
     return "completed";
   } catch (error) {
     console.error("Audit processing failed.", { submissionId: recordId, error });
@@ -3265,6 +3266,7 @@ export default {
     if (url.pathname.startsWith("/api/prototype/")) {
       return handlePrototypeRequest(request, env, {
         searchStudies: (claim) => searchPrototypeStudies(claim, env),
+        background: (work) => ctx.waitUntil(work),
       });
     }
     if (url.pathname === "/api/rd-upload") {

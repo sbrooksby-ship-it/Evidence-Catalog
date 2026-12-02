@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import GlassEvidenceFolder from "./components/glass-evidence-folder";
-import GraphPrototype from "./components/graph-prototype";
+import EvidenceChainPanel from "./components/evidence-chain-panel";
 
 type ChatMessage = {
   role: "user" | "assistant" | "system";
@@ -267,7 +267,6 @@ export default function MarketingWorkspace() {
   const [threadInput, setThreadInput] = useState("");
   const [threadSending, setThreadSending] = useState(false);
   const [rdPortalOpen, setRdPortalOpen] = useState(false);
-  const [graphPrototypeOpen, setGraphPrototypeOpen] = useState(false);
   const [signedInEmail, setSignedInEmail] = useState("");
   const [rdStudyTitle, setRdStudyTitle] = useState("");
   const [rdProductIngredient, setRdProductIngredient] = useState("");
@@ -458,19 +457,6 @@ export default function MarketingWorkspace() {
       if (error) toast.error("Could not sign in", { description: error.message });
     }
   }
-
-  useEffect(() => {
-    try {
-      if (window.sessionStorage.getItem("prototype-oauth-pending") === "1") {
-        window.sessionStorage.removeItem("prototype-oauth-pending");
-        setGraphPrototypeOpen(true);
-      }
-    } catch (error) {
-      toast.error("Could not restore the evidence review", {
-        description: error instanceof Error ? error.message : "Session storage is unavailable.",
-      });
-    }
-  }, []);
 
   useEffect(() => {
     if (threadsLoading || recentThreadsInitialized) return;
@@ -977,9 +963,6 @@ export default function MarketingWorkspace() {
             <button className="rd-portal-trigger" type="button" onClick={() => void toggleGoogleSignIn()} title={signedInEmail || "Sign in with Google"}>
               {signedInEmail ? "Sign out" : "Google sign in"}
             </button>
-            <button className="rd-portal-trigger" type="button" onClick={() => setGraphPrototypeOpen(true)}>
-              <Layers3 aria-hidden="true" /><span>Evidence Chain Review</span><i>Prototype</i>
-            </button>
             <button className="rd-portal-trigger" type="button" onClick={() => setRdPortalOpen(true)}>
               <Beaker aria-hidden="true" /><span>Academic Studies Portal</span><i>Academic</i>
             </button>
@@ -1076,6 +1059,7 @@ export default function MarketingWorkspace() {
                   ? <p>{selectedClaim.ai_evaluation}</p>
                   : <p className="is-pending">{selectedClaim.status === "failed" ? "The background audit failed. Check the worker logs before retrying." : "The background worker is researching this claim. Findings will appear here when the audit completes."}</p>}
               </div>
+              <EvidenceChainPanel supabase={supabase} submissionId={selectedClaim.id} claimStatus={selectedClaim.status} />
               <div className="fd-dossier-chat">
                 <div className="fd-dossier-chat-heading"><h4><MessageSquare aria-hidden="true" /> Follow-up discussion</h4><span>{threadMessages.length} messages</span></div>
                 <div className="fd-dossier-chat-log" role="log" aria-live="polite" aria-label="Claim audit discussion">
@@ -1137,7 +1121,6 @@ export default function MarketingWorkspace() {
         </div>
         <footer className="fd-footer"><span>Claims Portal · Ivy Evergreen</span><span>Research informed · Copy ready</span></footer>
       </main>
-      {graphPrototypeOpen && <GraphPrototype supabase={supabase} initialClaim={selectedClaim?.proposed_claim || claim} onClose={() => setGraphPrototypeOpen(false)} />}
       {rdPortalOpen && <div className="rd-portal-overlay">
         <section className="rd-portal-view" role="dialog" aria-modal="true" aria-labelledby="rd-portal-heading">
           <header className="rd-portal-header">
