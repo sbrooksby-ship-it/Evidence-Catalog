@@ -55,13 +55,13 @@ function details(properties: Record<string, unknown>): string {
 
 function DualTrackOptions({ track }: { track: DualTrack }) {
   return <div>
+    <h4>Targeted Structure/Function Claim (Path A · Requires R&amp;D Dose Check)</h4>
+    <p>{track.path_a.copy}</p>
+    <p><strong>Why this requires R&amp;D review:</strong> {track.path_a.why}</p>
     <h4>General Nutritional &amp; Well-Being Claim (Path C · Public-Label Ready)</h4>
     <p>{track.path_c.copy}</p>
     <p><strong>Why this works:</strong> {track.path_c.why}</p>
     <p>General nutrition candidate sources: {track.general_search_status === "completed" ? track.general_sources.length : "search unavailable"}. See the dossier for links and review their relevance.</p>
-    <h4>Targeted Structure/Function Claim (Path A · Requires R&amp;D Dose Check)</h4>
-    <p>{track.path_a.copy}</p>
-    <p><strong>Why this requires R&amp;D review:</strong> {track.path_a.why}</p>
     <p className="gp-summary-note">Both options are drafts: verify the official label, evidence, and legal requirements before publication.</p>
   </div>;
 }
@@ -183,6 +183,7 @@ export default function EvidenceChainPanel({ supabase, submissionId, claimStatus
 
   return <section className="gp-embedded" aria-labelledby="evidence-chain-heading">
     <h4 id="evidence-chain-heading">Evidence chain</h4>
+    {dualTrack && <p className="gp-summary-note">The technical graph evaluates Path A. Path C sources are listed in the dossier.</p>}
     {!graph && dualTrack && <section className="gp-summary"><h3>Marketing Summary</h3><DualTrackOptions track={dualTrack} /></section>}
     {!graph && <p>AI-generated from the claim, official label images, and retrieved studies. Study links require human review.</p>}
     {error && <p className="gp-error" role="alert">{error}</p>}

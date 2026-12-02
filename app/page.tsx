@@ -24,7 +24,7 @@ import {
 import { toast } from "sonner";
 import GlassEvidenceFolder from "./components/glass-evidence-folder";
 import EvidenceChainPanel from "./components/evidence-chain-panel";
-import { parseDualTrack, parseStudySources, reportField, splitStudySources, type DualTrack, type StudySourceDisplay } from "./components/dossier-utils";
+import { parseDualTrack, parseStudySources, prepareDualTrackDraft, reportField, splitStudySources, type DualTrack, type StudySourceDisplay } from "./components/dossier-utils";
 import type { WorkshopOptions } from "../prototype-service";
 
 type ChatMessage = {
@@ -222,6 +222,7 @@ export default function MarketingWorkspace() {
   const [claimStudySearching, setClaimStudySearching] = useState(false);
   const [claimProduct, setClaimProduct] = useState("");
   const [workshopOptions, setWorkshopOptions] = useState<WorkshopOptions | null>(null);
+  const [selectedWorkshopTrack, setSelectedWorkshopTrack] = useState<"path_c" | "path_a">("path_a");
   const [claimThreads, setClaimThreads] = useState<ClaimThread[]>([]);
   const [threadsLoading, setThreadsLoading] = useState(true);
   const [recentThreadIds, setRecentThreadIds] = useState<string[]>([]);
@@ -742,6 +743,7 @@ export default function MarketingWorkspace() {
       };
       if (replyWorkshoppedClaim) setClaim(replyWorkshoppedClaim);
       setWorkshopOptions(assistantMessage.workshopOptions ?? null);
+      setSelectedWorkshopTrack("path_a");
       setChatMessages([...conversation, assistantMessage].slice(-20));
     } catch (error) {
       setChatMessages(chatMessages);
@@ -783,8 +785,8 @@ export default function MarketingWorkspace() {
         .insert({
           proposed_claim: proposedClaim,
           product: claimProduct,
-          dual_track: workshopOptions && workshopOptions.path_a.copy.trim() === proposedClaim
-            ? { path_c: workshopOptions.path_c, path_a: workshopOptions.path_a, general_sources: [], general_search_status: "not_requested" }
+          dual_track: workshopOptions
+            ? prepareDualTrackDraft(workshopOptions, selectedWorkshopTrack, proposedClaim)
             : null,
           topic_title: claimTopicTitle(proposedClaim),
           target_tier: "T2",
@@ -1101,13 +1103,25 @@ export default function MarketingWorkspace() {
                   {message.role === "assistant" && <Sparkles aria-hidden="true" />}
                   <p>{message.content}</p>
                   {message.workshopOptions && <div className="fd-workshop-options">
-                    <strong>Option 1 — General Nutritional &amp; Well-Being Claim (Path C · Public-Label Ready)</strong>
-                    <p>{message.workshopOptions.path_c.copy}</p>
-                    <p><strong>Why this works:</strong> {message.workshopOptions.path_c.why}</p>
-                    <strong>Option 2 — Targeted Structure/Function Claim (Path A · Requires R&amp;D Dose Check)</strong>
+                    <strong>Option 1 — Targeted Structure/Function Claim (Path A · Requires R&amp;D Dose Check)</strong>
                     <p>{message.workshopOptions.path_a.copy}</p>
                     <p><strong>Why this requires R&amp;D review:</strong> {message.workshopOptions.path_a.why}</p>
-                    <p>These are drafts. Verify label facts and seek legal review before publication. Path A is placed in the claim editor for study search.</p>
+                    <button type="button" disabled={chatLoading || claimStudySearching} onClick={() => {
+                      if (!message.workshopOptions) return;
+                      setWorkshopOptions(message.workshopOptions);
+                      setSelectedWorkshopTrack("path_a");
+                      setClaim(message.workshopOptions.path_a.copy);
+                    }}>Use This Copy <span className="fd-sr-only">Option 1</span></button>
+                    <strong>Option 2 — General Nutritional &amp; Well-Being Claim (Path C · Public-Label Ready)</strong>
+                    <p>{message.workshopOptions.path_c.copy}</p>
+                    <p><strong>Why this works:</strong> {message.workshopOptions.path_c.why}</p>
+                    <button type="button" disabled={chatLoading || claimStudySearching} onClick={() => {
+                      if (!message.workshopOptions) return;
+                      setWorkshopOptions(message.workshopOptions);
+                      setSelectedWorkshopTrack("path_c");
+                      setClaim(message.workshopOptions.path_c.copy);
+                    }}>Use This Copy <span className="fd-sr-only">Option 2</span></button>
+                    <p>These are drafts. Verify label facts and seek legal review before publication. Find Studies researches both options.</p>
                   </div>}
                   {message.studySources?.map((source) => <a
                     className="fd-chat-source"

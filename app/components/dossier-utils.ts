@@ -16,9 +16,27 @@ export type StudySourceDisplay = {
 export type DualTrack = {
   path_c: { copy: string; why: string };
   path_a: { copy: string; why: string };
+  selected_track?: "path_c" | "path_a";
   general_sources: StudySourceDisplay[];
   general_search_status: "completed" | "failed" | "not_requested";
 };
+
+export function prepareDualTrackDraft(options: Pick<DualTrack, "path_c" | "path_a">, selected: "path_c" | "path_a", copy: string): DualTrack {
+  const updated = {
+    ...options[selected],
+    copy,
+    why: copy === options[selected].copy.trim()
+      ? options[selected].why
+      : `${options[selected].why} This explanation refers to the original draft; review the edited wording.`,
+  };
+  return {
+    path_c: selected === "path_c" ? updated : options.path_c,
+    path_a: selected === "path_a" ? updated : options.path_a,
+    selected_track: selected,
+    general_sources: [],
+    general_search_status: "not_requested",
+  };
+}
 
 export function parseDualTrack(value: unknown): DualTrack | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
@@ -46,7 +64,8 @@ export function parseDualTrack(value: unknown): DualTrack | null {
   }
   const status = record.general_search_status;
   if (status !== "completed" && status !== "failed" && status !== "not_requested") return null;
-  return { path_c, path_a, general_sources, general_search_status: status };
+  if (record.selected_track !== undefined && record.selected_track !== "path_c" && record.selected_track !== "path_a") return null;
+  return { path_c, path_a, general_sources, general_search_status: status, ...(record.selected_track ? { selected_track: record.selected_track } : {}) };
 }
 
 export function reportField(report: string, labels: string[]): string {

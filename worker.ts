@@ -1,4 +1,4 @@
-import { extractClaimStudyFacts, generateClaimEvidenceGraph, generateWorkshopOptions, handlePrototypeRequest, prepareClaimResearch, products, verifyReviewerAccess, type ClaimResearchPlan, type PrototypeStudySource } from "./prototype-service";
+import { extractClaimStudyFacts, generateClaimEvidenceGraph, generateWorkshopOptions, handlePrototypeRequest, prepareClaimResearch, products, selectGeneralSearchTerms, verifyReviewerAccess, type ClaimResearchPlan, type PrototypeStudySource } from "./prototype-service";
 import type { StudyFacts } from "./prototype-graph";
 import { parseDualTrack, type DualTrack } from "./app/components/dossier-utils";
 
@@ -193,7 +193,7 @@ Rules:
 4. Distinguish structure/function claims from high-risk disease claims under FDA and FTC rules. Do not present this brainstorming as legal advice or guarantee compliance.
 5. Explicitly flag disease treatment, cure, or prevention claims and other wording that goes beyond the available evidence. Explain the issue plainly, then help workshop a narrower alternative without inventing product benefits or overstating the studies.
 6. When evaluating a proposed revision, compare its exact implied benefit, population, outcome, and strength against the audit findings and linked study details. Say which parts are supported, unsupported, or unknown; more persuasive wording must not imply a stronger result than the evidence.
-7. Workshopping comes before substantiation search. When a user is brainstorming, drafting, or asking how to phrase a claim, flag potentially risky disease language in context, then provide both options: "Option 1 — General Nutritional & Well-Being Claim (Path C · Public-Label Ready)" and "Option 2 — Targeted Structure/Function Claim (Path A · Requires R&D Dose Check)". For each supply concise copy and respectively "Why this works:" or "Why this requires R&D review:". Use only supplied label facts for option 1, and never invent counts, weights, nutrients, or antioxidant claims. Treat extracted label facts as unverified, never promise that either claim is legally approved or ready for publication, and ask for legal review and label verification. Explain Path A requires evidence, formulation and dosage review. Do not imply that an evidence search has happened unless the current turn includes search results.
+7. Workshopping comes before substantiation search. When a user is brainstorming, drafting, or asking how to phrase a claim, flag potentially risky disease language in context, then provide both options: "Option 1 — Targeted Structure/Function Claim (Path A · Requires R&D Dose Check)" and "Option 2 — General Nutritional & Well-Being Claim (Path C · Public-Label Ready)". For each supply concise copy and respectively "Why this requires R&D review:" or "Why this works:". Use only supplied label facts for Path C, and never invent counts, weights, nutrients, or antioxidant claims. Treat extracted label facts as unverified, never promise that either claim is legally approved or ready for publication, and ask for legal review and label verification. Explain Path A requires evidence, formulation and dosage review. Do not imply that an evidence search has happened unless the current turn includes search results.
 8. Once wording is concrete and conservatively framed, provide the proposed copy with the exact audit-ready tag. Do not ask for search confirmation or start a search merely because the wording is ready; the user initiates study search with the Find Studies button.
 9. After an internal evidence search, cite matching sources clearly. For approved R&D studies include the exact Evidence ID, key findings, Column L limitations/disclaimers, and the clickable Drive PDF link when provided. If there are no matching internal or approved studies, say that none currently substantiate this specific claim and do not imply the claim is false. Do not claim that Firecrawl ran unless external search results were supplied; direct the user to Find Studies for an internal and external search.
 10. When Firecrawl results are supplied, distinguish external sources from the internal library, cite their URLs, summarize relevant findings, and state when the search found no useful external study. Do not imply external research happened without those results.
@@ -964,6 +964,7 @@ async function gatherEvidenceContext(
     researchPlan?: ClaimResearchPlan;
     disableExternal?: boolean;
     generalNutrition?: boolean;
+    generalTerms?: string[];
   } = {},
 ): Promise<{
   context: string;
@@ -1123,7 +1124,7 @@ async function gatherEvidenceContext(
     );
     const studyEmbeddingPromise = generateEmbedding(
       options.researchPlan ? options.generalNutrition
-        ? `${options.researchPlan.ingredients.join(" ")} whole foods fruits vegetables nutrition phytonutrients review`
+        ? `${options.researchPlan.ingredients.join(" ")} ${(options.generalTerms || []).join(" ")} whole foods fruits vegetables nutrition review`
         : `${options.researchPlan.ingredients.join(" ")} ${options.researchPlan.outcomes.join(" ")} human clinical trial` : submission.proposed_claim,
       env.GEMINI_API_KEY || "",
       "RETRIEVAL_QUERY",
@@ -1350,7 +1351,7 @@ async function gatherEvidenceContext(
         },
         body: JSON.stringify({
           query: options.researchPlan && options.generalNutrition
-            ? `(${options.researchPlan.ingredients.map((term) => `"${term.replace(/["\\]/g, "")}"`).join(" OR ")} OR fruit OR vegetables OR "whole food") AND (nutrition OR phytonutrients OR antioxidants) AND (review OR study)`
+            ? `(${options.researchPlan.ingredients.map((term) => `"${term.replace(/["\\]/g, "")}"`).join(" OR ")} OR fruit OR vegetables OR "whole food") AND (${(options.generalTerms || []).map((term) => `"${term.replace(/["\\]/g, "")}"`).join(" OR ")}) AND (nutrition OR phytonutrients OR antioxidants) AND (review OR study)`
             : options.researchPlan
             ? `(${options.researchPlan.ingredients.map((term) => `"${term.replace(/["\\]/g, "")}"`).join(" OR ")}) AND (${options.researchPlan.outcomes.map((term) => `"${term.replace(/["\\]/g, "")}"`).join(" OR ")}) AND (randomized OR "clinical trial" OR "human intervention")`
             : [submission.topic_title?.trim(), submission.proposed_claim.trim(), "human clinical trial study"]
@@ -1680,24 +1681,38 @@ async function processAudit(
     }
     const claim = parseAuditClaim(claimRows[0]);
     if (!claim) throw new Error("Supabase returned an invalid audit record.");
+    const savedTrack = claim.dual_track;
+    const selectedTrack = savedTrack?.selected_track || "path_a";
+    const options = savedTrack && savedTrack[selectedTrack].copy.trim() === claim.proposed_claim.trim() ? savedTrack : null;
+    const targetedClaim = options?.path_a.copy || claim.proposed_claim;
+    const generalClaim = options?.path_c.copy || claim.proposed_claim;
 
     let plan: ClaimResearchPlan | undefined;
     let researchError: string | null = null;
     try {
-      plan = await prepareClaimResearch(env, claim.proposed_claim, claim.product);
+      plan = await prepareClaimResearch(env, targetedClaim, claim.product);
     } catch (error) {
       researchError = error instanceof Error ? error.message : "The label-driven search could not be prepared.";
       console.error("Could not prepare ingredient-driven study search.", { submissionId: recordId, error });
     }
     const [targetedEvidence, generalEvidence] = await Promise.all([
       gatherEvidenceContext({
-        proposed_claim: claim.proposed_claim,
+        proposed_claim: targetedClaim,
         topic_title: claim.topic_title,
         supporting_study: claim.supporting_study,
       }, env, { searchExternal: true, executionContext: ctx, researchPlan: plan, disableExternal: !plan }),
-      plan ? gatherEvidenceContext({
-        proposed_claim: "whole food fruits vegetables nutrition phytonutrients",
-      }, env, { searchExternal: true, executionContext: ctx, researchPlan: plan, generalNutrition: true }) : Promise.resolve(null),
+      (async () => {
+        if (!plan) return null;
+        try {
+          const generalTerms = await selectGeneralSearchTerms(env, generalClaim, plan);
+          return await gatherEvidenceContext({ proposed_claim: generalClaim }, env, {
+            searchExternal: true, executionContext: ctx, researchPlan: plan, generalNutrition: true, generalTerms,
+          });
+        } catch (error) {
+          console.error("Could not prepare general nutrition study search.", { submissionId: recordId, error });
+          return null;
+        }
+      })(),
     ]);
     const {
       context: evidenceContext,
@@ -1710,7 +1725,7 @@ async function processAudit(
     const factsByUrl = new Map<string, StudyFacts>();
     if (plan) {
       try {
-        facts = await extractClaimStudyFacts(env, claim.proposed_claim, graphStudies, plan.panels);
+        facts = await extractClaimStudyFacts(env, targetedClaim, graphStudies, plan.panels);
         const ranked = facts.studies.map((study, index) => ({ study, index }))
           .sort((a, b) => studyPriority(b.study, plan, facts!.outcomes) - studyPriority(a.study, plan, facts!.outcomes));
         for (const { study } of ranked) if (study.source_url) factsByUrl.set(study.source_url, study);
@@ -1743,6 +1758,8 @@ Prioritize ingredient-matched human randomized or intervention trials, then othe
 If no traceable study source was found or external search could not be completed, state clearly that no matching study was found or that search was unavailable, do not claim the marketing benefit is substantiated, and assess regulatory wording conservatively. Use only source URLs present in the evidence context; do not invent citations. For approved R&D studies, cite the exact Evidence ID, enforce the Column L limitations, and include the supplied Drive PDF link.
 
 Proposed Claim: "${claim.proposed_claim}"
+Path C draft: ${JSON.stringify(generalClaim)}
+Path A draft: ${JSON.stringify(targetedClaim)}
 Target Tier: "${claim.target_tier || "Not specified"}"
 Product: ${JSON.stringify(plan?.product || claim.product || "Not selected")}
 Unverified official label extraction: ${JSON.stringify(plan?.panels || [])}
@@ -1795,10 +1812,9 @@ General nutrition search (candidate sources, not proof of product benefit):\n${g
       body: JSON.stringify({
         status: "completed",
         dual_track: {
-          path_c: claim.dual_track && claim.dual_track.path_a.copy.trim() === claim.proposed_claim.trim()
-            ? claim.dual_track.path_c : evaluation.dual_track.path_c,
-          path_a: claim.dual_track && claim.dual_track.path_a.copy.trim() === claim.proposed_claim.trim()
-            ? claim.dual_track.path_a : evaluation.dual_track.path_a,
+          path_c: options?.path_c || evaluation.dual_track.path_c,
+          path_a: options?.path_a || evaluation.dual_track.path_a,
+          ...(options ? { selected_track: selectedTrack } : {}),
           general_sources: generalEvidence?.studySources ?? [],
           general_search_status: generalEvidence?.externalSearchStatus ?? "failed",
         },
@@ -1847,7 +1863,7 @@ General nutrition search (candidate sources, not proof of product benefit):\n${g
       throw new Error("Supabase did not update the claim submission; it may no longer be processing.");
     }
     console.info("Audit processing completed.", { submissionId: recordId });
-    await generateClaimEvidenceGraph(env, { searchStudies: (text) => searchPrototypeStudies(text, env) }, claim.id, claim.proposed_claim, graphStudies, evaluation.ai_evaluation, plan, facts, claim.product);
+    await generateClaimEvidenceGraph(env, { searchStudies: (text) => searchPrototypeStudies(text, env) }, claim.id, targetedClaim, graphStudies, evaluation.ai_evaluation, plan, facts, claim.product);
     return "completed";
   } catch (error) {
     console.error("Audit processing failed.", { submissionId: recordId, error });
