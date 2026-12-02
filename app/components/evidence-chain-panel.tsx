@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { Session, SupabaseClient } from "@supabase/supabase-js";
-import { groupLabelConnections, summarizeEvidenceChain } from "./evidence-chain-summary";
+import { groupLabelConnections, matchedTrialDoses, summarizeEvidenceChain } from "./evidence-chain-summary";
 import type { DualTrack } from "./dossier-utils";
 
 type Node = {
@@ -53,11 +53,18 @@ function details(properties: Record<string, unknown>): string {
     .map(([name, value]) => `${name.replaceAll("_", " ")}: ${String(value)}`).join(" · ");
 }
 
-function DualTrackOptions({ track }: { track: DualTrack }) {
+function DualTrackOptions({ track, graph }: { track: DualTrack; graph: GraphResult | null }) {
+  const doses = graph ? matchedTrialDoses(graph.nodes, graph.edges) : [];
   return <div>
+    <h3>Recommended Copy Options</h3>
     <h4>Targeted Structure/Function Claim (Path A · Requires R&amp;D Dose Check)</h4>
     <p>{track.path_a.copy}</p>
     <p><strong>Why this requires R&amp;D review:</strong> {track.path_a.why}</p>
+    <p>R&amp;D should compare the private formulation with each trial&apos;s ingredient, dose, and form; a blend total does not establish an individual ingredient dose.</p>
+    {graph ? doses.length > 0 ? <ul>{doses.map((study) => <li key={study.id}>
+      {study.title} — {study.ingredients.join(", ")}; reported dose: {study.dose} {sourceLink(study.sourceUrl)}
+    </li>)}</ul> : <p>No ingredient-matched human trial doses are available in the graph.</p>
+      : <p>Trial dose details are unavailable until the evidence graph is loaded.</p>}
     <h4>General Nutritional &amp; Well-Being Claim (Path C · Public-Label Ready)</h4>
     <p>{track.path_c.copy}</p>
     <p><strong>Why this works:</strong> {track.path_c.why}</p>
@@ -184,7 +191,7 @@ export default function EvidenceChainPanel({ supabase, submissionId, claimStatus
   return <section className="gp-embedded" aria-labelledby="evidence-chain-heading">
     <h4 id="evidence-chain-heading">Evidence chain</h4>
     {dualTrack && <p className="gp-summary-note">The technical graph evaluates Path A. Path C sources are listed in the dossier.</p>}
-    {!graph && dualTrack && <section className="gp-summary"><h3>Marketing Summary</h3><DualTrackOptions track={dualTrack} /></section>}
+    {!graph && dualTrack && <section className="gp-summary"><h3>Marketing Summary</h3><DualTrackOptions track={dualTrack} graph={null} /></section>}
     {!graph && <p>AI-generated from the claim, official label images, and retrieved studies. Study links require human review.</p>}
     {error && <p className="gp-error" role="alert">{error}</p>}
     {!supabase ? <p>Supabase is not configured.</p> : authLoading ? <p role="status">Checking your session…</p> : !session
@@ -201,7 +208,7 @@ export default function EvidenceChainPanel({ supabase, submissionId, claimStatus
               <h3 id="gp-summary-heading">Marketing Summary</h3>
               <span className={`gp-summary-badge ${summary.status === "Needs R&D Study Match" ? "is-needs-match" : "is-ready"}`}>{summary.status}</span>
             </div>
-            {dualTrack && <DualTrackOptions track={dualTrack} />}
+            {dualTrack && <DualTrackOptions track={dualTrack} graph={graph} />}
             <p className="gp-bottom-line">{summary.bottomLine}</p>
             <p className="gp-summary-note">Label facts and study matches are AI-extracted and may be incorrect. A connected path is not proof of substantiation.</p>
             <h4>Next steps</h4>

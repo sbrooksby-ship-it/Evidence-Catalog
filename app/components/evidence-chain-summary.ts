@@ -45,6 +45,23 @@ export function groupLabelConnections<T extends SummaryEdge>(edges: T[], nodes: 
   return result;
 }
 
+export function matchedTrialDoses(nodes: SummaryNode[], edges: SummaryEdge[]) {
+  const activeNodes = new Map(nodes.filter((node) => node.review_status !== "rejected").map((node) => [node.id, node]));
+  const activeEdges = edges.filter((edge) => edge.review_status !== "rejected" && activeNodes.has(edge.source_id) && activeNodes.has(edge.target_id));
+  const labelIngredients = new Set(activeEdges.filter((edge) => edge.relation_type === "HAS_LABEL_INGREDIENT").map((edge) => edge.target_id));
+  const outcomes = new Set(activeEdges.filter((edge) => edge.relation_type === "ASSERTS_OUTCOME").map((edge) => edge.target_id));
+  return Array.from(activeNodes.values()).flatMap((study) => {
+    if (study.node_type !== "Study" || !isHumanTrial(
+      typeof study.properties.design === "string" ? study.properties.design : "", study.properties.study_kind === "human",
+    ) || !activeEdges.some((edge) => edge.source_id === study.id && edge.relation_type === "MEASURED_OUTCOME" && outcomes.has(edge.target_id))) return [];
+    const ingredients = activeEdges.filter((edge) => edge.source_id === study.id && edge.relation_type === "TESTED_INGREDIENT" && labelIngredients.has(edge.target_id))
+      .map((edge) => activeNodes.get(edge.target_id)?.label).filter((label): label is string => Boolean(label));
+    if (!ingredients.length) return [];
+    const dose = typeof study.properties.dose === "string" && study.properties.dose.trim() ? study.properties.dose : "Not reported";
+    return [{ id: study.id, title: study.label, ingredients, dose, sourceUrl: study.source_url || null }];
+  });
+}
+
 export function summarizeEvidenceChain(nodes: SummaryNode[], edges: SummaryEdge[], warnings: string[]) {
   const activeNodes = new Map(nodes.filter((node) => node.review_status !== "rejected").map((node) => [node.id, node]));
   const activeEdges = edges.filter((edge) => edge.review_status !== "rejected"

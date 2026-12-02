@@ -21,23 +21,6 @@ export type DualTrack = {
   general_search_status: "completed" | "failed" | "not_requested";
 };
 
-export function prepareDualTrackDraft(options: Pick<DualTrack, "path_c" | "path_a">, selected: "path_c" | "path_a", copy: string): DualTrack {
-  const updated = {
-    ...options[selected],
-    copy,
-    why: copy === options[selected].copy.trim()
-      ? options[selected].why
-      : `${options[selected].why} This explanation refers to the original draft; review the edited wording.`,
-  };
-  return {
-    path_c: selected === "path_c" ? updated : options.path_c,
-    path_a: selected === "path_a" ? updated : options.path_a,
-    selected_track: selected,
-    general_sources: [],
-    general_search_status: "not_requested",
-  };
-}
-
 export function parseDualTrack(value: unknown): DualTrack | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;

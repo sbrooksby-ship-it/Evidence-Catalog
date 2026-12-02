@@ -9,9 +9,9 @@ require.extensions[".ts"] = (module, filename) => {
   module._compile(compiled.outputText, filename);
 };
 const { buildPrototypeGraph, graphWarnings, isAllowedReviewer, labelImageUrls } = require("../prototype-graph.ts");
-const { groupLabelConnections, summarizeEvidenceChain } = require("../app/components/evidence-chain-summary.ts");
-const { extractClaimStudyFacts, generateClaimEvidenceGraph, handlePrototypeRequest, mergeSavedStudyFacts, prepareClaimResearch, summarizeLabelFacts } = require("../prototype-service.ts");
-const { parseDualTrack, parseStudySources, prepareDualTrackDraft, reportField, splitStudySources } = require("../app/components/dossier-utils.ts");
+const { groupLabelConnections, matchedTrialDoses, summarizeEvidenceChain } = require("../app/components/evidence-chain-summary.ts");
+const { extractClaimStudyFacts, generateClaimEvidenceGraph, handlePrototypeRequest, loadCompletedClaimGraph, mergeSavedStudyFacts, prepareClaimResearch, summarizeLabelFacts } = require("../prototype-service.ts");
+const { parseDualTrack, parseStudySources, reportField, splitStudySources } = require("../app/components/dossier-utils.ts");
 const worker = require("../worker.ts").default;
 const oauthToken = `header.${Buffer.from(JSON.stringify({ amr: [{ method: "oauth" }] })).toString("base64url")}.signature`;
 const passwordToken = `header.${Buffer.from(JSON.stringify({ amr: [{ method: "password" }] })).toString("base64url")}.signature`;
@@ -127,6 +127,21 @@ test("marketing summary counts only active human trials tied to the claim and la
   assert.equal(summarizeEvidenceChain(graph.nodes, graph.edges, []).status, "Needs R&D Study Match");
 });
 
+test("trial doses retain study and source and exclude rejected or nonhuman links", () => {
+  const input = graphInput();
+  input.studies[0].study_kind = "human";
+  input.studies[0].design = "Human randomized controlled trial";
+  input.studies.push({ ...input.studies[0], title: "Second study", source_url: "https://example.test/second", dose: "800 mg" });
+  const graph = buildPrototypeGraph(input);
+  assert.deepEqual(matchedTrialDoses(graph.nodes, graph.edges).map(({ title, ingredients, dose, sourceUrl }) => ({ title, ingredients, dose, sourceUrl })), [
+    { title: "Ginger study", ingredients: ["Ginger"], dose: "50 mg", sourceUrl: "https://example.test/study" },
+    { title: "Second study", ingredients: ["Ginger"], dose: "800 mg", sourceUrl: "https://example.test/second" },
+  ]);
+  const first = graph.nodes.find((node) => node.label === "Ginger study");
+  graph.edges.find((edge) => edge.source_id === first.id && edge.relation_type === "TESTED_INGREDIENT").review_status = "rejected";
+  assert.deepEqual(matchedTrialDoses(graph.nodes, graph.edges).map((study) => study.title), ["Second study"]);
+});
+
 test("normalized ingredient and cognitive endpoint matches produce candidate paths and trial counts", () => {
   const input = graphInput();
   input.claimOutcomes = ["Cognitive function"];
@@ -204,7 +219,7 @@ test("dossier selects highest-scoring human RCTs and reads substantiation risk",
   assert.equal(reportField("### Summary", ["Substantiation Risk"]), "Not specified in audit report");
 });
 
-test("workshop requires a supported product and returns two label-grounded draft tracks", async () => {
+test("workshop formulates one claim without scraping or searching", async () => {
   const originalFetch = global.fetch;
   const calls = [];
   let invalid = false;
@@ -214,20 +229,9 @@ test("workshop requires a supported product and returns two label-grounded draft
     if (target.includes("/auth/v1/user")) return Response.json({
       email: "r@balanceofnature.com", email_confirmed_at: "yes", app_metadata: { provider: "google", providers: ["google"] },
     });
-    if (target === "https://api.firecrawl.dev/v2/scrape") return Response.json({
-      data: { markdown: "![Supplement Facts](https://balanceofnature.com/facts.jpg)" },
-    });
-    if (target === "https://balanceofnature.com/facts.jpg") return new Response(new Uint8Array([1]), { headers: { "content-type": "image/jpeg" } });
     if (target.includes(":generateContent")) {
-      const parts = JSON.parse(init.body).contents[0].parts;
-      const result = parts.some((part) => part.inlineData)
-        ? { panels: [{ image_index: 0, name: "Vegetables", serving_size: "3 capsules", blend_total: "2 g", proprietary_blend: true, form: "powder", ingredients: [{ name: "Spinach", form: null, dose: null }] }] }
-        : invalid ? { risk: "Flag", path_c: { copy: "Contains spinach" } } : {
-          risk: "Treats inflammation is disease language.",
-          path_c: { copy: "Contains spinach", why: "Verify the label and seek legal review." },
-          path_a: { copy: "Supports healthy function", why: "R&D must check clinical doses." },
-        };
-      return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(result) }] } }] });
+      const text = invalid ? "Please provide more details." : "Treats inflammation may imply disease treatment.\n[AUDIT_READY: Supports healthy function]";
+      return Response.json({ candidates: [{ content: { parts: [{ text }] } }] });
     }
     throw new Error(`Unexpected request: ${target}`);
   };
@@ -242,21 +246,59 @@ test("workshop requires a supported product and returns two label-grounded draft
     const response = await worker.fetch(request("Fruits & Veggies"), env, { waitUntil() {} });
     assert.equal(response.status, 200);
     const body = await response.json();
-    assert.match(body.reply, /disease language/);
-    assert.equal(body.workshoppedClaim, body.workshopOptions.path_a.copy);
-    assert.equal(body.workshopOptions.path_c.copy, "Contains spinach");
-    const prompt = calls.map((call) => call.init.body && JSON.parse(call.init.body)).find((body) => body?.contents?.[0]?.parts?.[0]?.text?.startsWith("You are Ivy, a seasoned health and wellness copywriter"));
-    assert.match(prompt.contents[0].parts[0].text, /Spinach/);
-    assert.match(prompt.contents[0].parts[0].text, /never claim an option is legally safe/i);
-    assert.match(prompt.contents[0].parts[0].text, /Option 1, Path A/);
-    assert.match(prompt.contents[0].parts[0].text, /Option 2, Path C/);
-    assert.match(prompt.contents[0].parts[0].text, /Theme: Skin \/ Beauty/);
-    assert.match(prompt.contents[0].parts[0].text, /Theme: Eye \/ Screen Wellness/);
-    assert.match(prompt.contents[0].parts[0].text, /Theme: Energy \/ Vitality/);
-    assert.match(prompt.contents[0].parts[0].text, /facts and benefits are NOT evidence for this product/);
+    assert.match(body.reply, /disease treatment/);
+    assert.equal(body.workshoppedClaim, "Supports healthy function");
+    assert.equal(body.workshopOptions, undefined);
+    const prompt = JSON.parse(calls.find((call) => call.target.includes(":generateContent")).init.body).systemInstruction.parts[0].text;
+    assert.match(prompt, /one persuasive, conservative structure\/function claim/);
+    assert.doesNotMatch(prompt, /Option 1|Option 2/);
+    assert.ok(!calls.some((call) => /firecrawl|facts\.jpg/.test(call.target)));
     invalid = true;
     const failed = await worker.fetch(request("Fruits & Veggies"), env, { waitUntil() {} });
-    assert.equal(failed.status, 502);
+    assert.equal(failed.status, 200);
+    assert.equal((await failed.json()).workshoppedClaim, null);
+  } finally { global.fetch = originalFetch; }
+});
+
+test("follow-up uses authorized saved dossier, graph, reviews and both study tracks without a new search", async () => {
+  const originalFetch = global.fetch;
+  const calls = [];
+  const claimId = "11111111-1111-4111-8111-111111111111";
+  const graph = buildPrototypeGraph(graphInput());
+  graph.nodes.forEach((node) => { node.review_status = "unverified"; });
+  graph.edges.forEach((edge) => { edge.review_status = "approved"; });
+  global.fetch = async (url, init = {}) => {
+    const target = String(url);
+    calls.push({ target, init });
+    if (target.includes("/auth/v1/user")) return Response.json({ email: "r@balanceofnature.com", email_confirmed_at: "yes", app_metadata: { provider: "google", providers: ["google"] } });
+    if (target.includes("/rest/v1/claim_submissions?")) return Response.json([{
+      proposed_claim: "Supports digestion", product: "Fiber & Spice", status: "completed",
+      ai_evaluation: "Proprietary blend requires dose review.", supporting_study: "Ginger trial at 50 mg.",
+      dual_track: { path_a: { copy: "Supports digestion", why: "Dose check" }, path_c: { copy: "Whole-food nutrition", why: "Review label" }, general_study_excerpts: [{ content: "General nutrition review excerpt" }] },
+    }]);
+    if (target.includes("/prototype_claim_graphs?") && target.includes("select=status")) return Response.json([{ status: "completed", run_id: graph.nodes[0].run_id, error: null }]);
+    if (target.includes("/prototype_claim_graphs?") && target.includes("select=study_sources")) return Response.json([{ study_sources: [{ content: "Ginger trial excerpt" }] }]);
+    if (target.includes("/prototype_graph_nodes?")) return Response.json(graph.nodes);
+    if (target.includes("/prototype_graph_edges?")) return Response.json(graph.edges);
+    if (target.includes("/prototype_label_extractions?")) return Response.json([{ extracted_facts: [{ blend_total: "10 g" }] }]);
+    if (target.includes("/prototype_review_log?")) return Response.json([{ decision: "approved" }]);
+    if (target.includes("/rpc/prototype_traverse_graph")) return Response.json([]);
+    if (target.includes(":generateContent")) return Response.json({ candidates: [{ content: { parts: [{ text: "R&D must compare the 50 mg trial dose with the private formulation." }] } }] });
+    throw new Error(`Unexpected request: ${target}`);
+  };
+  try {
+    const env = { SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test", GEMINI_API_KEY: "test" };
+    const result = await worker.fetch(new Request("https://portal.test/api/chat", {
+      method: "POST", headers: { authorization: `Bearer ${oauthToken}` },
+      body: JSON.stringify({ submissionId: claimId, messages: [{ role: "user", content: "Find studies and explain the dose gap." }] }),
+    }), env, { waitUntil() {} });
+    assert.equal(result.status, 200);
+    const prompt = JSON.parse(calls.find((call) => call.target.includes(":generateContent")).init.body).systemInstruction.parts[0].text;
+    for (const value of ["Supports digestion", "Whole-food nutrition", "Ginger trial excerpt", "General nutrition review excerpt", "10 g", "50 mg", "approved", "No new search was run"]) assert.ok(prompt.includes(value), value);
+    assert.ok(!calls.some((call) => /firecrawl|batchEmbedContents/.test(call.target)));
+    const saved = await loadCompletedClaimGraph(env, claimId, "Supports digestion");
+    assert.equal(saved.edges.find((edge) => edge.relation_type === "TESTED_INGREDIENT").review_status, "approved");
+    await assert.rejects(() => loadCompletedClaimGraph(env, claimId, "Different claim"), /different claim/);
   } finally { global.fetch = originalFetch; }
 });
 
@@ -273,13 +315,7 @@ test("stored dual-track records reject malformed sources", () => {
     general_search_status: "completed", general_sources: [{ url: "https://example.test/review", title: "Review", authoritativeScore: 0.8 }] };
   assert.equal(parseDualTrack(data).general_sources.length, 1);
   assert.equal(parseDualTrack({ ...data, general_sources: [{ url: "javascript:alert(1)", title: "Bad" }] }), null);
-  const c = prepareDualTrackDraft(data, "path_c", "Edited general copy");
-  assert.equal(c.path_c.copy, "Edited general copy");
-  assert.equal(c.path_a.copy, data.path_a.copy);
-  assert.equal(parseDualTrack(c).selected_track, "path_c");
-  const a = prepareDualTrackDraft(data, "path_a", "Edited targeted copy");
-  assert.equal(a.path_a.copy, "Edited targeted copy");
-  assert.equal(a.path_c.copy, data.path_c.copy);
+  assert.equal(parseDualTrack({ ...data, selected_track: "path_c" }).selected_track, "path_c");
 });
 
 test("legacy label connections deduplicate by ingredient while retaining both sources", () => {
@@ -493,7 +529,7 @@ test("claim audits automatically generate and link an unverified evidence graph"
   } finally { global.fetch = originalFetch; }
 });
 
-for (const [selectedTrack, generalFails] of [["path_a", false], ["path_c", false], ["path_c", true]]) test(`audit handles ${selectedTrack} selection${generalFails ? " when general search preparation fails" : ""}`, async () => {
+for (const [selectedTrack, generalFails, graphFails] of [["path_a", false, false], ["path_c", false, false], ["path_c", true, false], ["path_a", false, true]]) test(`audit handles ${selectedTrack} selection${generalFails ? " when general search preparation fails" : ""}${graphFails ? " when graph generation fails" : ""}`, async () => {
   const originalFetch = global.fetch;
   const calls = [];
   const background = [];
@@ -563,6 +599,7 @@ for (const [selectedTrack, generalFails] of [["path_a", false], ["path_c", false
     if (target.includes("/rest/v1/scraped_content")) {
       return Response.json(target.includes("select=id") ? [{ id: "stored" }] : []);
     }
+    if (target.includes("/rpc/prototype_create_graph") && graphFails) return new Response("Graph unavailable", { status: 500 });
     if (target.includes("/rpc/prototype_create_graph") || target.includes("/rest/v1/prototype_claim_graphs")) return new Response(null, { status: 204 });
     throw new Error(`Unexpected request: ${target}`);
   };
@@ -587,10 +624,19 @@ for (const [selectedTrack, generalFails] of [["path_a", false], ["path_c", false
     const completion = calls.filter((call) => call.target.includes("/rest/v1/claim_submissions") && call.init.method === "PATCH").map((call) => JSON.parse(call.init.body)).find((body) => body.status === "completed");
     assert.ok(completion.supporting_study.indexOf("Spinach trial") < completion.supporting_study.indexOf("General review"));
     assert.match(completion.supporting_study, /Tested ingredients: Spinach\nDose: 500 mg\nStudy design: Human randomized controlled trial\nStudy type: human\nSample size: 40/);
-    assert.equal(completion.dual_track.path_c.copy, "Workshop label copy");
+    assert.equal(completion.dual_track.path_c.copy, "Contains spinach");
     assert.equal(completion.dual_track.path_a.copy, "Feel your best every day");
     assert.equal(completion.dual_track.selected_track, selectedTrack);
     assert.equal(completion.dual_track.general_search_status, generalFails ? "failed" : "completed");
+    if (generalFails) assert.match(completion.ai_evaluation, /General nutrition study search failed/);
+    if (graphFails) assert.match(completion.ai_evaluation, /Evidence chain generation failed/);
+    const graphWrite = calls.findIndex((call) => call.target.includes("/rpc/prototype_create_graph"));
+    const auditCall = calls.findIndex((call) => call.target.includes(":generateContent") && JSON.parse(call.init.body).contents[0].parts[0].text.startsWith("You are a senior dietary"));
+    assert.ok(graphWrite < auditCall);
+    const auditPrompt = JSON.parse(calls[auditCall].init.body).contents[0].parts[0].text;
+    assert.match(auditPrompt, /Evidence graph and gap analysis/);
+    assert.match(auditPrompt, /500 mg/);
+    if (graphFails) assert.match(auditPrompt, /Graph generation failed/);
     if (!generalFails) assert.ok(completion.dual_track.general_sources.length > 0);
     const graph = JSON.parse(calls.find((call) => call.target.includes("/rpc/prototype_create_graph")).init.body);
     assert.equal(graph.p_nodes.find((node) => node.node_type === "MarketingClaim").label, "Feel your best every day");

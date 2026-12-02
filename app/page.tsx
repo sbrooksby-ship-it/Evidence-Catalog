@@ -24,15 +24,13 @@ import {
 import { toast } from "sonner";
 import GlassEvidenceFolder from "./components/glass-evidence-folder";
 import EvidenceChainPanel from "./components/evidence-chain-panel";
-import { parseDualTrack, parseStudySources, prepareDualTrackDraft, reportField, splitStudySources, type DualTrack, type StudySourceDisplay } from "./components/dossier-utils";
-import type { WorkshopOptions } from "../prototype-service";
+import { parseDualTrack, parseStudySources, reportField, splitStudySources, type DualTrack, type StudySourceDisplay } from "./components/dossier-utils";
 
 type ChatMessage = {
   role: "user" | "assistant" | "system";
   content: string;
   workshoppedClaim?: string;
   studySources?: StudySourceDisplay[];
-  workshopOptions?: WorkshopOptions;
 };
 
 type ClaimStatus = "pending" | "processing" | "completed" | "failed";
@@ -221,8 +219,6 @@ export default function MarketingWorkspace() {
   const [chatLoading, setChatLoading] = useState(false);
   const [claimStudySearching, setClaimStudySearching] = useState(false);
   const [claimProduct, setClaimProduct] = useState("");
-  const [workshopOptions, setWorkshopOptions] = useState<WorkshopOptions | null>(null);
-  const [selectedWorkshopTrack, setSelectedWorkshopTrack] = useState<"path_c" | "path_a">("path_a");
   const [claimThreads, setClaimThreads] = useState<ClaimThread[]>([]);
   const [threadsLoading, setThreadsLoading] = useState(true);
   const [recentThreadIds, setRecentThreadIds] = useState<string[]>([]);
@@ -694,8 +690,8 @@ export default function MarketingWorkspace() {
         body: JSON.stringify({
           messages: conversation.map((message) => ({
             role: message.role,
-            content: message.workshopOptions
-              ? `${message.content}\nPath C: ${message.workshopOptions.path_c.copy}\nPath A: ${message.workshopOptions.path_a.copy}`
+            content: message.workshoppedClaim
+              ? `${message.content}\n[AUDIT_READY: ${message.workshoppedClaim}]`
               : message.content,
           })),
           workshopProduct: claimProduct,
@@ -727,23 +723,13 @@ export default function MarketingWorkspace() {
         ? payload.workshoppedClaim.trim()
         : auditReady?.[1].trim();
       const studySources = parseChatStudySources(payload.studySources);
-      const options = payload.workshopOptions;
-      if (!isRecord(options) || !isRecord(options.path_c) || !isRecord(options.path_a)
-        || typeof options.risk !== "string"
-        || typeof options.path_c.copy !== "string" || typeof options.path_c.why !== "string"
-        || typeof options.path_a.copy !== "string" || typeof options.path_a.why !== "string") {
-        throw new Error("The workshop returned incomplete claim options.");
-      }
       const assistantMessage: ChatMessage = {
         role: "assistant",
         content: assistantContent || "This claim is ready to prepare for review.",
         ...(replyWorkshoppedClaim ? { workshoppedClaim: replyWorkshoppedClaim } : {}),
         ...(studySources.length > 0 ? { studySources } : {}),
-        workshopOptions: { risk: options.risk, path_c: { copy: options.path_c.copy, why: options.path_c.why }, path_a: { copy: options.path_a.copy, why: options.path_a.why } },
       };
       if (replyWorkshoppedClaim) setClaim(replyWorkshoppedClaim);
-      setWorkshopOptions(assistantMessage.workshopOptions ?? null);
-      setSelectedWorkshopTrack("path_a");
       setChatMessages([...conversation, assistantMessage].slice(-20));
     } catch (error) {
       setChatMessages(chatMessages);
@@ -785,9 +771,7 @@ export default function MarketingWorkspace() {
         .insert({
           proposed_claim: proposedClaim,
           product: claimProduct,
-          dual_track: workshopOptions
-            ? prepareDualTrackDraft(workshopOptions, selectedWorkshopTrack, proposedClaim)
-            : null,
+          dual_track: null,
           topic_title: claimTopicTitle(proposedClaim),
           target_tier: "T2",
           supporting_study: null,
@@ -855,10 +839,6 @@ export default function MarketingWorkspace() {
     }
 
     try {
-      const thread = claimThreadsRef.current.find((item) => item.id === submissionId);
-      const context = thread
-        ? `Audited claim: ${thread.proposed_claim}\nAudit findings: ${(thread.ai_evaluation || "The audit is still processing.").slice(0, 4000)}\nLinked study details: ${(thread.supporting_study || "No linked study details were provided.").slice(0, 3000)}`
-        : "The audit details are not currently available.";
       const previousMessages: ChatMessage[] = threadMessages
         .filter((message) => message.role === "user" || message.role === "assistant")
         .slice(-4)
@@ -868,7 +848,7 @@ export default function MarketingWorkspace() {
         headers,
         body: JSON.stringify({
           messages: [...previousMessages, { role: "user", content }],
-          auditContext: context,
+          submissionId,
         }),
       });
 
@@ -1092,7 +1072,7 @@ export default function MarketingWorkspace() {
             <div className="fd-section-head"><div><h2 id="draft-heading">Workshop a claim</h2><p>Talk through your idea, then prepare a claim for review.</p></div></div>
             <label className="fd-field fd-claim-field">
               <span className="fd-field-label">Product</span>
-              <select value={claimProduct} onChange={(event) => { setClaimProduct(event.target.value); setClaim(""); setWorkshopOptions(null); setChatMessages([INITIAL_CHAT_MESSAGE]); }} disabled={chatLoading || claimStudySearching} required>
+              <select value={claimProduct} onChange={(event) => { setClaimProduct(event.target.value); setClaim(""); setChatMessages([INITIAL_CHAT_MESSAGE]); }} disabled={chatLoading || claimStudySearching} required>
                 <option value="">Select a product</option>
                 {CLAIM_PRODUCTS.map((product) => <option key={product} value={product}>{product}</option>)}
               </select>
@@ -1102,27 +1082,6 @@ export default function MarketingWorkspace() {
                 {chatMessages.map((message, index) => <div className={`fd-chat-message ${message.role === "user" ? "is-user" : "is-assistant"}`} key={`${index}-${message.role}`}>
                   {message.role === "assistant" && <Sparkles aria-hidden="true" />}
                   <p>{message.content}</p>
-                  {message.workshopOptions && <div className="fd-workshop-options">
-                    <strong>Option 1 — Targeted Structure/Function Claim (Path A · Requires R&amp;D Dose Check)</strong>
-                    <p>{message.workshopOptions.path_a.copy}</p>
-                    <p><strong>Why this requires R&amp;D review:</strong> {message.workshopOptions.path_a.why}</p>
-                    <button type="button" disabled={chatLoading || claimStudySearching} onClick={() => {
-                      if (!message.workshopOptions) return;
-                      setWorkshopOptions(message.workshopOptions);
-                      setSelectedWorkshopTrack("path_a");
-                      setClaim(message.workshopOptions.path_a.copy);
-                    }}>Use This Copy <span className="fd-sr-only">Option 1</span></button>
-                    <strong>Option 2 — General Nutritional &amp; Well-Being Claim (Path C · Public-Label Ready)</strong>
-                    <p>{message.workshopOptions.path_c.copy}</p>
-                    <p><strong>Why this works:</strong> {message.workshopOptions.path_c.why}</p>
-                    <button type="button" disabled={chatLoading || claimStudySearching} onClick={() => {
-                      if (!message.workshopOptions) return;
-                      setWorkshopOptions(message.workshopOptions);
-                      setSelectedWorkshopTrack("path_c");
-                      setClaim(message.workshopOptions.path_c.copy);
-                    }}>Use This Copy <span className="fd-sr-only">Option 2</span></button>
-                    <p>These are drafts. Verify label facts and seek legal review before publication. Find Studies researches both options.</p>
-                  </div>}
                   {message.studySources?.map((source) => <a
                     className="fd-chat-source"
                     href={source.url}
