@@ -52,15 +52,29 @@ $$;
 
 select public.prototype_review_graph_item(
   '10000000-0000-0000-0000-000000000000', 'edge',
-  '20000000-0000-0000-0000-000000000001', 'approved', 'reviewer@balanceofnature.com'
+  '20000000-0000-0000-0000-000000000002', 'approved', 'reviewer@balanceofnature.com'
 );
 
 do $$
 begin
-  if not exists (select 1 from public.prototype_graph_edges where id = '20000000-0000-0000-0000-000000000001' and review_status = 'approved')
+  if not exists (select 1 from public.prototype_graph_edges where id = '20000000-0000-0000-0000-000000000002' and review_status = 'approved')
     or not exists (select 1 from public.prototype_review_log where reviewer_email = 'reviewer@balanceofnature.com' and reviewed_at is not null and decision = 'approved') then
     raise exception 'review and audit log must be saved together';
   end if;
+end;
+$$;
+
+do $$
+begin
+  begin
+    perform public.prototype_review_graph_item(
+      '10000000-0000-0000-0000-000000000000', 'edge',
+      '20000000-0000-0000-0000-000000000004', 'approved', 'reviewer@balanceofnature.com'
+    );
+    raise exception 'label edge review should have failed';
+  exception when raise_exception then
+    if sqlerrm <> 'Study substantiation link not found' then raise; end if;
+  end;
 end;
 $$;
 

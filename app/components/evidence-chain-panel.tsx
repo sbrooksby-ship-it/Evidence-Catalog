@@ -125,14 +125,14 @@ export default function EvidenceChainPanel({ supabase, submissionId, claimStatus
     return () => { active = false; if (timer) window.clearInterval(timer); };
   }, [session, load, waiting]);
 
-  async function review(targetType: "node" | "edge", targetId: string, decision: "approved" | "rejected") {
+  async function review(targetId: string, decision: "approved" | "rejected") {
     if (!graph) return;
     setBusy(true);
     setError("");
     try {
       await api("/api/prototype/review", {
         method: "POST",
-        body: JSON.stringify({ runId: graph.runId, targetType, targetId, decision }),
+        body: JSON.stringify({ runId: graph.runId, targetType: "edge", targetId, decision }),
       });
       await load();
     } catch (caught) {
@@ -154,15 +154,18 @@ export default function EvidenceChainPanel({ supabase, submissionId, claimStatus
   const nodeMap = new Map(graph?.nodes.map((node) => [node.id, node]) ?? []);
   const edgeMap = new Map(graph?.edges.map((edge) => [edge.id, edge]) ?? []);
   const completePaths = graph?.paths.filter((path) => path.hops === 4 && nodeMap.get(path.node_ids[4])?.node_type === "Product") ?? [];
-  const reviewControls = (type: "node" | "edge", id: string, status: string) => <div className="gp-actions">
+  const hasLegacyRejections = graph?.nodes.some((node) => node.review_status === "rejected")
+    || graph?.edges.some((edge) => edge.review_status === "rejected"
+      && edge.relation_type !== "MEASURED_OUTCOME" && edge.relation_type !== "TESTED_INGREDIENT");
+  const reviewControls = (id: string, status: string) => <div className="gp-actions">
     <span className={`gp-status gp-status-${status}`}>{status}</span>
-    <button type="button" disabled={busy || status === "approved"} onClick={() => void review(type, id, "approved")}>Approve</button>
-    <button type="button" disabled={busy || status === "rejected"} onClick={() => void review(type, id, "rejected")}>Reject</button>
+    <button type="button" disabled={busy || status === "approved"} onClick={() => void review(id, "approved")}>Approve</button>
+    <button type="button" disabled={busy || status === "rejected"} onClick={() => void review(id, "rejected")}>Reject</button>
   </div>;
 
   return <section className="gp-embedded" aria-labelledby="evidence-chain-heading">
     <h4 id="evidence-chain-heading">Evidence chain</h4>
-    <p>AI-generated from the claim, the official Supplement Facts label, and approved studies. Facts and connections are unverified until a human expert signs off; a connected path is not proof of substantiation.</p>
+    <p>AI-generated from the claim, the official Supplement Facts label, and retrieved studies. Label images are from the official product page, but AI-extracted facts can be incorrect. Study links require human review; a connected path is not proof of substantiation.</p>
     {error && <p className="gp-error" role="alert">{error}</p>}
     {!supabase ? <p>Supabase is not configured.</p> : authLoading ? <p role="status">Checking your session…</p> : !session
       ? <p>Sign in with an authorized Google account (button at the top of the page) to view and review the evidence chain.</p>
@@ -173,8 +176,12 @@ export default function EvidenceChainPanel({ supabase, submissionId, claimStatus
           <button type="button" disabled={busy} onClick={() => void regenerate()}>Generate evidence chain</button></div>}
         {waiting && <p role="status">The AI is building the evidence chain for this claim. It will appear here automatically.</p>}
         {graph && <>
+          {hasLegacyRejections && <div>
+            <p>This older graph contains rejected facts. Regenerating creates a new graph and does not carry over previous reviews.</p>
+            <button type="button" disabled={busy} onClick={() => void regenerate()}>Regenerate evidence chain</button>
+          </div>}
           <section className="gp-panel"><h3>Gaps for human review</h3><ul>{graph.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul></section>
-          <section className="gp-panel"><h3>Public label sources</h3>{graph.labels.map((label) => <div key={label.product_page_url}>
+          <section className="gp-panel"><h3>Official label sources</h3>{graph.labels.map((label) => <div key={label.product_page_url}>
             {sourceLink(label.product_page_url)} · Extracted {new Date(label.extracted_at).toLocaleString()}
             <ul>{label.image_urls.map((url, index) => <li key={url}><a href={url} target="_blank" rel="noreferrer">Supplement Facts image {index + 1}</a></li>)}</ul>
           </div>)}</section>
@@ -185,19 +192,21 @@ export default function EvidenceChainPanel({ supabase, submissionId, claimStatus
               : <ol>{completePaths.slice(0, 25).map((path) => <li key={path.edge_ids.join(":")}>
                 {path.node_ids.map((id, index) => {
                   const edge = index > 0 ? edgeMap.get(path.edge_ids[index - 1]) : null;
-                  return <span key={id}>{edge && <> {edge.target_id === id ? "—" : "←"} {edge.relation_type} ({edge.review_status}) {edge.target_id === id ? "→" : "—"} </>}{nodeMap.get(id)?.label} ({nodeMap.get(id)?.review_status})</span>;
+                  return <span key={id}>{edge && <> {edge.target_id === id ? "—" : "←"} {edge.relation_type}{["MEASURED_OUTCOME", "TESTED_INGREDIENT"].includes(edge.relation_type) ? ` (${edge.review_status})` : ""} {edge.target_id === id ? "→" : "—"} </>}{nodeMap.get(id)?.label}</span>;
                 })}
               </li>)}</ol>}
             <p>Showing up to 25 complete paths. Missing or disconnected facts remain visible below.</p>
           </section>
           <section className="gp-panel"><h3>Facts</h3><div className="gp-items">{graph.nodes.map((node) => <article key={node.id}>
             <strong>{node.node_type}: {node.label}</strong><p>{details(node.properties)}</p>{sourceLink(node.source_url)}
-            {reviewControls("node", node.id, node.review_status)}
+            {node.review_status === "rejected" && <span className="gp-status gp-status-rejected">Previously rejected</span>}
           </article>)}</div></section>
           <section className="gp-panel"><h3>Connections</h3><div className="gp-items">{graph.edges.map((edge) => <article key={edge.id}>
             <strong>{nodeMap.get(edge.source_id)?.label} — {edge.relation_type} → {nodeMap.get(edge.target_id)?.label}</strong>
             <p>{details(edge.properties)}</p>{sourceLink(edge.source_url)}
-            {reviewControls("edge", edge.id, edge.review_status)}
+            {(edge.relation_type === "MEASURED_OUTCOME" || edge.relation_type === "TESTED_INGREDIENT") && reviewControls(edge.id, edge.review_status)}
+            {edge.relation_type !== "MEASURED_OUTCOME" && edge.relation_type !== "TESTED_INGREDIENT"
+              && edge.review_status === "rejected" && <span className="gp-status gp-status-rejected">Previously rejected</span>}
           </article>)}</div></section>
           <section className="gp-panel"><h3>Review history</h3>{graph.reviews.length === 0 ? <p>No reviews yet.</p> : <ul>{graph.reviews.map((entry, index) => <li key={`${entry.target_id}-${entry.reviewed_at}-${index}`}>
             {entry.reviewer_email} {entry.decision} {entry.target_type} {entry.target_id} · {new Date(entry.reviewed_at).toLocaleString()}

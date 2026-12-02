@@ -111,11 +111,15 @@ export function buildPrototypeGraph(input: GraphInput): { nodes: GraphNode[]; ed
   };
   const claim = addNode("MarketingClaim", input.claim, { population: input.claimPopulation }, null);
   const product = addNode("Product", input.product, { product_page_url: input.productUrl }, input.productUrl);
+  const labelEdges = new Set<string>();
   for (const outcome of Array.from(new Set(input.claimOutcomes))) {
     addEdge(claim, entity("Outcome", outcome), "ASSERTS_OUTCOME", {}, null);
   }
   for (const panel of input.panels) {
     for (const ingredient of panel.ingredients) {
+      const labelKey = JSON.stringify([key(panel.name), panel.source_image_url, key(ingredient.name), ingredient.form, ingredient.dose, panel.serving_size, panel.blend_total, panel.proprietary_blend, panel.form]);
+      if (labelEdges.has(labelKey)) continue;
+      labelEdges.add(labelKey);
       addEdge(product, entity("Ingredient", ingredient.name), "HAS_LABEL_INGREDIENT", {
         panel: panel.name,
         serving_size: panel.serving_size,
@@ -151,6 +155,11 @@ export function buildPrototypeGraph(input: GraphInput): { nodes: GraphNode[]; ed
 
 export function graphWarnings(nodes: GraphNode[], edges: GraphEdge[]): string[] {
   const warnings = new Set<string>();
+  if (nodes.some((node) => node.review_status === "rejected")
+    || edges.some((edge) => edge.review_status === "rejected"
+      && edge.relation_type !== "MEASURED_OUTCOME" && edge.relation_type !== "TESTED_INGREDIENT")) {
+    warnings.add("This older graph contains rejected facts; regenerate it if those facts need to be reconsidered.");
+  }
   const activeNodes = new Map(nodes.filter((n) => n.review_status !== "rejected").map((n) => [n.id, n]));
   const activeEdges = edges.filter((e) => e.review_status !== "rejected" && activeNodes.has(e.source_id) && activeNodes.has(e.target_id));
   const claims = nodes.filter((n) => n.node_type === "MarketingClaim");
@@ -225,8 +234,8 @@ export function graphWarnings(nodes: GraphNode[], edges: GraphEdge[]): string[] 
     && activeEdges.some((tested) => tested.relation_type === "TESTED_INGREDIENT" && tested.source_id === measured.source_id
       && labels.some((label) => label.target_id === tested.target_id))));
   if (!complete) warnings.add("The claim → outcome → study → ingredient → product chain is incomplete.");
-  if (nodes.some((n) => n.review_status !== "approved") || edges.some((e) => e.review_status !== "approved")) {
-    warnings.add("Graph facts and links are unverified or rejected; they do not establish substantiation.");
+  if (edges.some((e) => (e.relation_type === "MEASURED_OUTCOME" || e.relation_type === "TESTED_INGREDIENT") && e.review_status !== "approved")) {
+    warnings.add("Study substantiation links are unverified or rejected; they do not establish substantiation.");
   }
   return Array.from(warnings);
 }

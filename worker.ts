@@ -958,6 +958,7 @@ async function gatherEvidenceContext(
   hasCatalogMatch: boolean;
   catalogSearchComplete: boolean;
   studySources: StudySource[];
+  graphStudies: PrototypeStudySource[];
   externalSearchStatus: "not_requested" | "completed" | "failed";
   externalSearchResultCount: number;
 }> {
@@ -968,6 +969,21 @@ async function gatherEvidenceContext(
   const studyTitles = new Map<string, string>();
   const studyScores = new Map<string, number>();
   const studyEvidenceIds = new Map<string, string>();
+  const graphStudyMap = new Map<string, PrototypeStudySource>();
+  const addGraphStudy = (study: PrototypeStudySource) => {
+    const identity = study.evidenceId || study.sourceUrl;
+    if (!identity) return;
+    const previous = graphStudyMap.get(identity) || Array.from(graphStudyMap.values()).find((existing) =>
+      Boolean((study.sourceUrl && existing.sourceUrl === study.sourceUrl)
+        || (study.evidenceId && existing.evidenceId === study.evidenceId)));
+    if (previous) {
+      if (study.content && !previous.content.includes(study.content)) previous.content += `\n\n${study.content}`;
+      if (!previous.sourceUrl) previous.sourceUrl = study.sourceUrl;
+      if (!previous.evidenceId) previous.evidenceId = study.evidenceId;
+    } else {
+      graphStudyMap.set(identity, { ...study });
+    }
+  };
   const rawStudy = (submission.supporting_study || "").trim();
   const urlMatch = rawStudy.match(/https?:\/\/[^\s<>"')]+/i);
   const explicitUrl = urlMatch ? safeHttpUrl(urlMatch[0].replace(/[.,;:!?]+$/, "")) : null;
@@ -1228,6 +1244,20 @@ async function gatherEvidenceContext(
       for (const match of studyResult.matches) {
         const isRdStudy = match.source_type === "rd_study" || match.url.startsWith("rd-study://");
         const sourceUrl = safeHttpUrl(isRdStudy ? match.drive_url || "" : match.url);
+        addGraphStudy({
+          title: match.title,
+          sourceUrl,
+          evidenceId: isRdStudy ? match.evidence_id : null,
+          content: [
+            match.methodology && `Methodology: ${match.methodology}`,
+            match.sample_population && `Population: ${match.sample_population}`,
+            match.dosage_formulation && `Dose and formulation: ${match.dosage_formulation}`,
+            match.key_findings && `Key findings: ${match.key_findings}`,
+            match.permitted_conclusion && `Permitted conclusion: ${match.permitted_conclusion}`,
+            match.limitations && `Limitations: ${match.limitations}`,
+            match.content,
+          ].filter(Boolean).join("\n"),
+        });
         if (sourceUrl) {
           studyUrls.add(sourceUrl);
           studyTitles.set(sourceUrl, match.title);
@@ -1247,6 +1277,7 @@ async function gatherEvidenceContext(
       authoritativeScore: studyScores.get(url) ?? null,
       evidenceId: studyEvidenceIds.get(url) || null,
     }));
+    for (const study of sources) addGraphStudy({ title: study.title, sourceUrl: study.url, evidenceId: study.evidenceId, content: "" });
     return {
       context: contextBlocks.join("\n\n====================\n\n")
         || "No matching studies were found in the Supabase knowledge base.",
@@ -1254,6 +1285,7 @@ async function gatherEvidenceContext(
       hasCatalogMatch,
       catalogSearchComplete: graphSearchComplete && claimsSearchComplete && studySearchComplete,
       studySources: sources,
+      graphStudies: Array.from(graphStudyMap.values()),
       externalSearchStatus,
       externalSearchResultCount,
     };
@@ -1262,6 +1294,7 @@ async function gatherEvidenceContext(
   if (explicitUrl && env.FIRECRAWL_API_KEY) {
     const scraped = await scrapeExplicitUrl(explicitUrl, env.FIRECRAWL_API_KEY);
     if (scraped.length > 200) {
+      addGraphStudy({ title: submission.topic_title || explicitUrl, sourceUrl: explicitUrl, evidenceId: null, content: scraped });
       if (source !== "supabase_rag") source = "direct_url";
       contextBlocks.push(`Submitted Study URL Content (${explicitUrl}):\n${scraped}`);
       const alreadyStored = supabaseUrl && supabaseHeaders
@@ -1345,6 +1378,7 @@ async function gatherEvidenceContext(
               studyUrls.add(sourceUrl);
               studyTitles.set(sourceUrl, title);
               const description = typeof hit.description === "string" ? hit.description.trim() : "";
+              addGraphStudy({ title, sourceUrl, evidenceId: null, content: description });
               newStudies.push(`Title: ${title}\nSource: ${sourceUrl}${description ? `\nSummary: ${description}` : ""}`);
               return;
             }
@@ -1367,6 +1401,7 @@ async function gatherEvidenceContext(
               .slice(0, 4)
               .map((chunk) => `Section: ${chunk.section}\n${chunk.text}`)
               .join("\n\n");
+            addGraphStudy({ title, sourceUrl, evidenceId: null, content: promptExcerpt });
             studyUrls.add(sourceUrl);
             studyTitles.set(sourceUrl, title);
             if (alreadyStored === false) studyScores.set(sourceUrl, 0.8);
@@ -1419,6 +1454,7 @@ async function gatherEvidenceContext(
   const studySources = supabaseUrl && supabaseHeaders
     ? await loadStudySourceMetadata(supabaseUrl, supabaseHeaders, sources)
     : sources;
+  for (const study of studySources) addGraphStudy({ title: study.title, sourceUrl: study.url, evidenceId: study.evidenceId ?? null, content: "" });
   if (studySources.some((study) => study.authoritativeScore !== null)) {
     contextBlocks.push(`Study Source Authoritative Scores:\n${studySources
       .map((study) => `- ${study.title} (${study.url}): ${study.authoritativeScore ?? "not available"}`)
@@ -1439,6 +1475,7 @@ async function gatherEvidenceContext(
     hasCatalogMatch,
     catalogSearchComplete: graphSearchComplete && claimsSearchComplete && studySearchComplete,
     studySources,
+    graphStudies: Array.from(graphStudyMap.values()),
     externalSearchStatus,
     externalSearchResultCount,
   };
@@ -1628,6 +1665,7 @@ async function processAudit(
       context: evidenceContext,
       source: evidenceSource,
       studySources,
+      graphStudies,
     } = await gatherEvidenceContext({
       proposed_claim: claim.proposed_claim,
       topic_title: claim.topic_title,
@@ -1721,7 +1759,7 @@ Evidence Context:\n${evidenceContext}`;
       throw new Error("Supabase did not update the claim submission; it may no longer be processing.");
     }
     console.info("Audit processing completed.", { submissionId: recordId });
-    await generateClaimEvidenceGraph(env, { searchStudies: (text) => searchPrototypeStudies(text, env) }, claim.id, claim.proposed_claim);
+    await generateClaimEvidenceGraph(env, { searchStudies: (text) => searchPrototypeStudies(text, env) }, claim.id, claim.proposed_claim, graphStudies);
     return "completed";
   } catch (error) {
     console.error("Audit processing failed.", { submissionId: recordId, error });
