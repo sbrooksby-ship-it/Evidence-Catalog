@@ -170,7 +170,7 @@ async function getLabelImages(pageUrl: string, firecrawlKey: string): Promise<{ 
   const urls = labelImageUrls(payload.data.markdown, pageUrl);
   if (!urls.length) throw new PrototypeError("No Supplement Facts images were found on the official product page.", 502);
   const parts = await Promise.all(urls.map(async (url) => {
-    const image = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(20_000) });
+    const image = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(20_000) });
     const mimeType = image.headers.get("content-type")?.split(";")[0].toLowerCase();
     const size = Number(image.headers.get("content-length"));
     if (!image.ok || !mimeType || !["image/png", "image/jpeg", "image/webp"].includes(mimeType) || size > 2_000_000 || !image.body) {

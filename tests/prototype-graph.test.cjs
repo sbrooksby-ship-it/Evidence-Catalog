@@ -278,3 +278,37 @@ test("claim graph failures preserve the underlying error for diagnosis", async (
     assert.equal(writes[1].error, "Prototype study search failed with HTTP 500.");
   } finally { global.fetch = originalFetch; console.error = originalError; }
 });
+
+test("claim graph image downloads reject redirects using a supported fetch mode", async () => {
+  const originalFetch = global.fetch;
+  const writes = [];
+  const originalError = console.error;
+  console.error = () => {};
+  global.fetch = async (url, init = {}) => {
+    const target = String(url);
+    if (target.includes("/rest/v1/prototype_claim_graphs")) {
+      writes.push(JSON.parse(init.body));
+      return new Response(null, { status: 204 });
+    }
+    if (target.includes("generativelanguage.googleapis.com")) {
+      return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ product: "Fiber & Spice" }) }] } }] });
+    }
+    if (target === "https://api.firecrawl.dev/v2/scrape") {
+      return Response.json({ data: { markdown: "![Supplement Facts](https://balanceofnature.com/facts.jpg)" } });
+    }
+    if (target === "https://balanceofnature.com/facts.jpg") {
+      assert.equal(init.redirect, "manual");
+      return new Response(null, { status: 302, headers: { location: "https://untrusted.example/image.jpg" } });
+    }
+    throw new Error(`Unexpected request: ${target}`);
+  };
+  try {
+    await generateClaimEvidenceGraph({
+      SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test-service-key",
+      FIRECRAWL_API_KEY: "test-firecrawl-key", GEMINI_API_KEY: "test-gemini-key",
+    }, { searchStudies: async () => [] },
+    "11111111-1111-4111-8111-111111111111", "Supports comfort");
+    assert.deepEqual(writes.map((write) => write.status), ["processing", "failed"]);
+    assert.equal(writes[1].error, "A Supplement Facts image could not be safely downloaded.");
+  } finally { global.fetch = originalFetch; console.error = originalError; }
+});
