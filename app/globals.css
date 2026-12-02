@@ -348,6 +348,7 @@ h1 { font-family: 'Newsreader', Georgia, serif; font-size: clamp(36px, 4vw, 51px
 .fd-field-head .fd-field-label { margin: 0; }
 .fd-field-meta { color: #8d8e85; font: 9px 'DM Mono', monospace; letter-spacing: .1em; text-transform: uppercase; }
 .fd-claim-field textarea { width: 100%; border: 1px solid var(--fd-line); border-radius: 12px; outline: 0; color: #313a34; background: #f6f2e9; font: 12px 'DM Sans', sans-serif; transition: border-color .15s, box-shadow .15s; }
+.fd-claim-field select { width: 100%; padding: 11px; border: 1px solid var(--fd-line); border-radius: 12px; color: #313a34; background: #f6f2e9; font: 12px 'DM Sans', sans-serif; }
 .fd-claim-field textarea { min-height: 119px; resize: vertical; padding: 15px; line-height: 1.5; }
 .fd-claim-field textarea::placeholder { color: #aaa99d; font: italic 17px 'Newsreader', Georgia, serif; }
 .fd-claim-field textarea:focus { border-color: #829e88; box-shadow: 0 0 0 3px rgba(55, 96, 70, .09); }

@@ -38,6 +38,7 @@ type ClaimThread = {
   id: string;
   topic_title: string | null;
   proposed_claim: string;
+  product: string | null;
   target_tier: string | null;
   supporting_study: string | null;
   work_email: string | null;
@@ -71,8 +72,9 @@ type RdCatalogSyncResult = {
   graphEdgesSynced: number;
 };
 
-const CLAIM_THREAD_COLUMNS = "id, topic_title, proposed_claim, target_tier, supporting_study, work_email, status, ai_evaluation, created_at";
+const CLAIM_THREAD_COLUMNS = "id, topic_title, proposed_claim, product, target_tier, supporting_study, work_email, status, ai_evaluation, created_at";
 const CLAIM_CATEGORIES = ["Clinical Claims", "Substantiated Claims", "Indicative Claims", "Field Claims"] as const;
+const CLAIM_PRODUCTS = ["Fruits & Veggies", "Fiber & Spice", "Whole Health System"] as const;
 const RD_EVIDENCE_TYPES: RdEvidenceType[] = ["Clinical Study", "Ingredient Research", "Product & Lab Testing"];
 const RD_DEFAULT_AUTHOR_SOURCE = "Academic Studies / Internal Research Team";
 const RECENT_THREAD_STORAGE_KEY = "claims-portal:recent-chats";
@@ -116,10 +118,16 @@ function parseStudySources(supportingStudy: string | null, evaluation: string | 
     const scoreText = block.match(/Authoritative score:\s*([0-9]+(?:\.[0-9]+)?)/i)?.[1];
     const score = scoreText === undefined ? null : Number(scoreText);
     if (!sources.has(url)) {
+      const field = (name: string) => block.match(new RegExp(`^${name}:\\s*(.+)$`, "im"))?.[1]?.trim();
       sources.set(url, {
         url,
         title,
         authoritativeScore: score !== null && Number.isFinite(score) ? score : null,
+        testedIngredients: field("Tested ingredients"),
+        dose: field("Dose"),
+        design: field("Study design"),
+        sampleSize: field("Sample size"),
+        outcomes: field("Measured outcomes"),
       });
     } else if (score !== null && Number.isFinite(score)) {
       const current = sources.get(url);
@@ -146,6 +154,11 @@ type StudySourceDisplay = {
   title: string;
   authoritativeScore: number | null;
   evidenceId?: string | null;
+  testedIngredients?: string;
+  dose?: string;
+  design?: string;
+  sampleSize?: string;
+  outcomes?: string;
 };
 
 function parseChatStudySources(value: unknown): StudySourceDisplay[] {
@@ -183,6 +196,7 @@ function parseClaimThread(value: unknown): ClaimThread | null {
     id: value.id,
     topic_title: typeof value.topic_title === "string" ? value.topic_title : null,
     proposed_claim: value.proposed_claim,
+    product: typeof value.product === "string" ? value.product : null,
     target_tier: typeof value.target_tier === "string" ? value.target_tier : null,
     supporting_study: typeof value.supporting_study === "string" ? value.supporting_study : null,
     work_email: typeof value.work_email === "string" ? value.work_email : null,
@@ -256,6 +270,7 @@ export default function MarketingWorkspace() {
   const [chatInput, setChatInput] = useState("");
   const [chatLoading, setChatLoading] = useState(false);
   const [claimStudySearching, setClaimStudySearching] = useState(false);
+  const [claimProduct, setClaimProduct] = useState("");
   const [claimThreads, setClaimThreads] = useState<ClaimThread[]>([]);
   const [threadsLoading, setThreadsLoading] = useState(true);
   const [recentThreadIds, setRecentThreadIds] = useState<string[]>([]);
@@ -780,6 +795,10 @@ export default function MarketingWorkspace() {
       toast.error("The proposed claim must contain 1-180 characters before searching.");
       return;
     }
+    if (!CLAIM_PRODUCTS.some((product) => product === claimProduct)) {
+      toast.error("Select the product before searching for studies.");
+      return;
+    }
     if (claimStudySearching) return;
 
     setClaimStudySearching(true);
@@ -789,6 +808,7 @@ export default function MarketingWorkspace() {
         .from("claim_submissions")
         .insert({
           proposed_claim: proposedClaim,
+          product: claimProduct,
           topic_title: claimTopicTitle(proposedClaim),
           target_tier: "T2",
           supporting_study: null,
@@ -1038,6 +1058,7 @@ export default function MarketingWorkspace() {
               </div>
               <dl className="fd-dossier-properties">
                 <div><dt>Category</dt><dd>{claimCategory(selectedClaim.target_tier)}{selectedClaim.target_tier ? ` · ${selectedClaim.target_tier}` : ""}</dd></div>
+                <div><dt>Product</dt><dd>{selectedClaim.product || "Not selected (legacy dossier)"}</dd></div>
                 <div><dt>Audited claim copy</dt><dd className="fd-dossier-claim">{selectedClaim.proposed_claim}</dd></div>
                 <div><dt>Supporting studies & URLs</dt><dd>
                   {selectedClaimStudyNotes && <p>{selectedClaimStudyNotes}</p>}
@@ -1045,9 +1066,10 @@ export default function MarketingWorkspace() {
                   {selectedClaimStudySources.map((study) => <div className="fd-study-source" key={study.url}>
                     <a href={study.url} target="_blank" rel="noreferrer">{study.title}</a>
                     <span>Authoritative score: {study.authoritativeScore === null ? "Not available" : study.authoritativeScore.toFixed(2)}</span>
+                    {study.design && <span>AI-extracted, unverified: {study.design} · n: {study.sampleSize} · Dose: {study.dose} · Tested: {study.testedIngredients} · Outcomes: {study.outcomes}</span>}
                   </div>)}
                 </dd></div>
-                <div><dt>Study design</dt><dd>{reportField(selectedClaim.ai_evaluation ?? "", ["Study design"])}</dd></div>
+                <div><dt>Study design</dt><dd>{reportField(selectedClaim.ai_evaluation ?? "", ["Study design", "Study methodology"])}</dd></div>
                 <div><dt>Sample size (n)</dt><dd>{reportField(selectedClaim.ai_evaluation ?? "", ["Sample size", "Sample size (n)"])}</dd></div>
                 <div><dt>Documented clinical outcomes</dt><dd>{reportField(selectedClaim.ai_evaluation ?? "", ["Documented clinical outcomes", "Clinical outcomes"])}</dd></div>
                 <div><dt>Regulatory risk</dt><dd>{reportField(selectedClaim.ai_evaluation ?? "", ["Regulatory risk", "Risk level"])}</dd></div>
@@ -1104,13 +1126,20 @@ export default function MarketingWorkspace() {
             </div>
             {claim && <div className="fd-form fd-claim-review">
               <label className="fd-field fd-claim-field">
+                <span className="fd-field-label">Product</span>
+                <select value={claimProduct} onChange={(event) => setClaimProduct(event.target.value)} required>
+                  <option value="">Select a product</option>
+                  {CLAIM_PRODUCTS.map((product) => <option key={product} value={product}>{product}</option>)}
+                </select>
+              </label>
+              <label className="fd-field fd-claim-field">
                 <span className="fd-field-head"><span className="fd-field-label">Proposed claim</span><span className="fd-field-meta">{claim.length} / 180</span></span>
                 <textarea value={claim} onChange={(event) => setClaim(event.target.value)} maxLength={180} required />
               </label>
               <button
                 className="fd-find-studies"
                 type="button"
-                disabled={claimStudySearching || !claim.trim()}
+                disabled={claimStudySearching || !claim.trim() || !claimProduct}
                 onClick={() => void findStudiesForClaim()}
               >
                 {claimStudySearching ? "Starting study search..." : "Find Studies"}

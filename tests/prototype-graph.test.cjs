@@ -10,7 +10,7 @@ require.extensions[".ts"] = (module, filename) => {
 };
 const { buildPrototypeGraph, graphWarnings, isAllowedReviewer, labelImageUrls } = require("../prototype-graph.ts");
 const { groupLabelConnections, summarizeEvidenceChain } = require("../app/components/evidence-chain-summary.ts");
-const { generateClaimEvidenceGraph, handlePrototypeRequest } = require("../prototype-service.ts");
+const { generateClaimEvidenceGraph, handlePrototypeRequest, prepareClaimResearch } = require("../prototype-service.ts");
 const worker = require("../worker.ts").default;
 const oauthToken = `header.${Buffer.from(JSON.stringify({ amr: [{ method: "oauth" }] })).toString("base64url")}.signature`;
 const passwordToken = `header.${Buffer.from(JSON.stringify({ amr: [{ method: "password" }] })).toString("base64url")}.signature`;
@@ -334,6 +334,127 @@ test("claim audits automatically generate and link an unverified evidence graph"
     assert.doesNotMatch(graphWarnings(saved.p_nodes, saved.p_edges).join("\n"), /chain is incomplete/);
     assert.ok(saved.p_nodes.every((node) => !("review_status" in node)));
     assert.equal(saved.p_label.image_urls[0], "https://balanceofnature.com/cdn/shop/facts.jpg");
+  } finally { global.fetch = originalFetch; }
+});
+
+test("audit searches selected label ingredients before building the dossier and candidate chain", async () => {
+  const originalFetch = global.fetch;
+  const calls = [];
+  const background = [];
+  const claimId = "11111111-1111-4111-8111-111111111111";
+  const studyFacts = (index, trial) => ({
+    index, design: trial ? "Human randomized controlled trial" : "Narrative review",
+    study_kind: "human", sample_size: trial ? "40" : null, year: null,
+    population: trial ? "adults" : null, dose: trial ? "500 mg" : null, form: null,
+    material_kind: "whole_food", ingredients: trial ? ["Spinach"] : [], outcomes: trial ? ["fatigue"] : [],
+  });
+  global.fetch = async (url, init = {}) => {
+    const target = String(url);
+    calls.push({ target, init });
+    if (target.includes("/rest/v1/claim_submissions") && init.method === "PATCH") {
+      const body = JSON.parse(init.body);
+      return Response.json(body.status === "processing"
+        ? [{ id: claimId, proposed_claim: "Feel your best every day", product: "Fruits & Veggies" }]
+        : [{ id: claimId }]);
+    }
+    if (target === "https://api.firecrawl.dev/v2/scrape") return Response.json({
+      data: { markdown: "![Supplement Facts](https://balanceofnature.com/facts.jpg)" },
+    });
+    if (target === "https://balanceofnature.com/facts.jpg") return new Response(new Uint8Array([1]), { headers: { "content-type": "image/jpeg" } });
+    if (target.includes("batchEmbedContents")) {
+      const request = JSON.parse(init.body);
+      return Response.json({ embeddings: request.requests.map((item) => ({ values: Array(item.outputDimensionality).fill(1) })) });
+    }
+    if (target.includes(":generateContent")) {
+      const parts = JSON.parse(init.body).contents[0].parts;
+      const prompt = parts[0].text;
+      let result;
+      if (parts.some((part) => part.inlineData)) result = { panels: [{
+        image_index: 0, name: "Vegetables", serving_size: "3 capsules", blend_total: "2 g",
+        proprietary_blend: true, form: "powder", ingredients: [{ name: "Spinach", dose: null, form: "powder" }],
+      }] };
+      else if (prompt.startsWith("Select the 5 or 6")) result = { ingredients: ["Spinach"], outcomes: ["fatigue", "mitochondrial"] };
+      else if (prompt.startsWith("Extract candidate graph facts")) {
+        const studies = JSON.parse(prompt.split("\nStudies: ")[1]);
+        result = { claim_outcomes: ["fatigue"], claim_population: null,
+          studies: studies.map((study) => studyFacts(study.index, study.title === "Spinach trial")) };
+      } else if (prompt.startsWith("You are a senior dietary")) {
+        result = { topic_title: "Energy", ai_evaluation: "### Regulatory & Evidence Summary\n- **Study design:** Human RCT\n- **Sample size (n):** 40\n- **Clinical Outcomes:** fatigue" };
+      } else throw new Error(`Unexpected Gemini prompt: ${prompt.slice(0, 60)}`);
+      return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(result) }] } }] });
+    }
+    if (target === "https://api.firecrawl.dev/v2/search") return Response.json({ data: { web: [
+      { url: "https://pubmed.ncbi.nlm.nih.gov/1/", title: "General review", markdown: `## Abstract\n${"Review of evidence. ".repeat(30)}` },
+      { url: "https://pubmed.ncbi.nlm.nih.gov/2/", title: "Spinach trial", markdown: `## Abstract\n${"Randomized human trial of spinach and fatigue; n=40, 500 mg. ".repeat(9)}` },
+    ] } });
+    if (target.includes("/rpc/match_scraped_content")) return Response.json([
+      { id: "approved", title: "Approved R&D", url: "rd-study://approved", content: "Approved spinach evidence.",
+        source_type: "rd_study", approval_status: "approved", drive_url: "https://drive.google.com/approved",
+        evidence_id: "EV-1", similarity: 0.9 },
+      { id: "pending", title: "Pending R&D", url: "rd-study://pending", content: "Unapproved.",
+        source_type: "rd_study", approval_status: "pending", drive_url: "https://drive.google.com/pending",
+        evidence_id: "EV-2", similarity: 0.9 },
+    ]);
+    if (target.includes("/rpc/traverse_entity_graph") || target.includes("/rpc/match_claims")
+      || target.includes("/rest/v1/claims?")) return Response.json([]);
+    if (target.includes("/rest/v1/scraped_content")) {
+      return Response.json(target.includes("select=id") ? [{ id: "stored" }] : []);
+    }
+    if (target.includes("/rpc/prototype_create_graph") || target.includes("/rest/v1/prototype_claim_graphs")) return new Response(null, { status: 204 });
+    throw new Error(`Unexpected request: ${target}`);
+  };
+  try {
+    let acked = false;
+    await worker.queue({ messages: [{ body: { submissionId: claimId }, attempts: 1, ack: () => { acked = true; }, retry: () => assert.fail("unexpected retry") }] }, {
+      SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test",
+      FIRECRAWL_API_KEY: "test", GEMINI_API_KEY: "test",
+    }, { waitUntil: (promise) => background.push(promise) });
+    await Promise.all(background);
+    assert.equal(acked, true);
+    const search = calls.find((call) => call.target.endsWith("/v2/search"));
+    const query = JSON.parse(search.init.body).query;
+    assert.match(query, /"Spinach"/);
+    assert.match(query, /fatigue/);
+    assert.doesNotMatch(query, /Feel your best/);
+    assert.ok(calls.findIndex((call) => call.target.endsWith("/v2/scrape")) < calls.indexOf(search));
+    assert.equal(JSON.parse(calls.find((call) => call.target.endsWith("/v2/scrape")).init.body).url, "https://balanceofnature.com/products/fruits-veggies");
+    const completion = calls.filter((call) => call.target.includes("/rest/v1/claim_submissions") && call.init.method === "PATCH").map((call) => JSON.parse(call.init.body)).find((body) => body.status === "completed");
+    assert.ok(completion.supporting_study.indexOf("Spinach trial") < completion.supporting_study.indexOf("General review"));
+    assert.match(completion.supporting_study, /Tested ingredients: Spinach\nDose: 500 mg\nStudy design: Human randomized controlled trial\nSample size: 40/);
+    const graph = JSON.parse(calls.find((call) => call.target.includes("/rpc/prototype_create_graph")).init.body);
+    const trial = graph.p_nodes.find((node) => node.label === "Spinach trial");
+    assert.ok(graph.p_nodes.some((node) => node.label === "Approved R&D" && node.source_url === "https://drive.google.com/approved"));
+    assert.ok(!graph.p_nodes.some((node) => node.label === "Pending R&D"));
+    assert.equal(trial.properties.sample_size, "40");
+    assert.equal(trial.properties.dose, "500 mg");
+    assert.ok(graph.p_edges.some((edge) => edge.source_id === trial.id && edge.relation_type === "TESTED_INGREDIENT"));
+    assert.ok(graph.p_edges.some((edge) => edge.source_id === trial.id && edge.relation_type === "MEASURED_OUTCOME"));
+    assert.doesNotMatch(graphWarnings(graph.p_nodes, graph.p_edges).join("\n"), /chain is incomplete/);
+    assert.ok(graph.p_edges.every((edge) => !edge.review_status));
+  } finally { global.fetch = originalFetch; }
+});
+
+test("ingredient search requires five distinct label ingredients and rejects invented choices", async () => {
+  const originalFetch = global.fetch;
+  const names = ["Spinach", "Kale", "Broccoli", "Tomato", "Grape", "Blueberry"];
+  let selected = ["Ginger"];
+  global.fetch = async (url, init = {}) => {
+    const target = String(url);
+    if (target.includes("/v2/scrape")) return Response.json({ data: { markdown: "![Supplement Facts](https://balanceofnature.com/facts.jpg)" } });
+    if (target === "https://balanceofnature.com/facts.jpg") return new Response(new Uint8Array([1]), { headers: { "content-type": "image/jpeg" } });
+    const parts = JSON.parse(init.body).contents[0].parts;
+    const result = parts.some((part) => part.inlineData)
+      ? { panels: [{ image_index: 0, name: "Panel", serving_size: null, blend_total: null, proprietary_blend: null, form: null, ingredients: names.map((name) => ({ name, form: null, dose: null })) }] }
+      : { ingredients: selected, outcomes: ["fatigue"] };
+    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(result) }] } }] });
+  };
+  try {
+    await assert.rejects(prepareClaimResearch({ FIRECRAWL_API_KEY: "test", GEMINI_API_KEY: "test" }, "Supports energy", "Fruits & Veggies"), /not present on the extracted label/);
+    selected = [...names.slice(0, 4), "spinach"];
+    await assert.rejects(prepareClaimResearch({ FIRECRAWL_API_KEY: "test", GEMINI_API_KEY: "test" }, "Supports energy", "Fruits & Veggies"), /enough label ingredients/);
+    selected = names.slice(0, 5);
+    const plan = await prepareClaimResearch({ FIRECRAWL_API_KEY: "test", GEMINI_API_KEY: "test" }, "Supports energy", "Fruits & Veggies");
+    assert.deepEqual(plan.ingredients, selected);
   } finally { global.fetch = originalFetch; }
 });
 
