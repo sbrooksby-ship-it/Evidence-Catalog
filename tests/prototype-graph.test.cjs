@@ -10,7 +10,8 @@ require.extensions[".ts"] = (module, filename) => {
 };
 const { buildPrototypeGraph, graphWarnings, isAllowedReviewer, labelImageUrls } = require("../prototype-graph.ts");
 const { groupLabelConnections, summarizeEvidenceChain } = require("../app/components/evidence-chain-summary.ts");
-const { generateClaimEvidenceGraph, handlePrototypeRequest, prepareClaimResearch } = require("../prototype-service.ts");
+const { extractClaimStudyFacts, generateClaimEvidenceGraph, handlePrototypeRequest, mergeSavedStudyFacts, prepareClaimResearch } = require("../prototype-service.ts");
+const { parseStudySources, reportField, splitStudySources } = require("../app/components/dossier-utils.ts");
 const worker = require("../worker.ts").default;
 const oauthToken = `header.${Buffer.from(JSON.stringify({ amr: [{ method: "oauth" }] })).toString("base64url")}.signature`;
 const passwordToken = `header.${Buffer.from(JSON.stringify({ amr: [{ method: "password" }] })).toString("base64url")}.signature`;
@@ -103,7 +104,7 @@ test("marketing summary groups gaps and does not present unrelated reviews as in
   assert.equal(summary.status, "Needs R&D Study Match");
   assert.match(summary.bottomLine, /2 label ingredients were extracted/);
   assert.match(summary.bottomLine, /no ingredient-matched human trial/);
-  assert.deepEqual(summary.ingredients, ["Ginger"]);
+  assert.deepEqual(summary.ingredients, []);
   assert.ok(summary.actions.length <= 4);
   assert.match(summary.actions.find((action) => action.label === "Dosage check").text, /10 g/);
 });
@@ -114,7 +115,7 @@ test("marketing summary counts only active human trials tied to the claim and la
   input.studies[0].design = "randomized controlled trial";
   const graph = buildPrototypeGraph(input);
   let summary = summarizeEvidenceChain(graph.nodes, graph.edges, graphWarnings(graph.nodes, graph.edges));
-  assert.equal(summary.status, "Ready for Review");
+  assert.equal(summary.status, "Candidate Studies Matched — Pending R&D Dosage Review");
   assert.match(summary.bottomLine, /1 ingredient-matched human trial/);
   assert.doesNotMatch(summary.bottomLine, /substantiated|verified/i);
   graph.edges.find((edge) => edge.relation_type === "MEASURED_OUTCOME").review_status = "rejected";
@@ -124,6 +125,83 @@ test("marketing summary counts only active human trials tied to the claim and la
   graph.edges.find((edge) => edge.relation_type === "MEASURED_OUTCOME").review_status = "unverified";
   graph.nodes.find((node) => node.node_type === "Study").properties.design = "No human trials found";
   assert.equal(summarizeEvidenceChain(graph.nodes, graph.edges, []).status, "Needs R&D Study Match");
+});
+
+test("normalized ingredient and cognitive endpoint matches produce candidate paths and trial counts", () => {
+  const input = graphInput();
+  input.claimOutcomes = ["Cognitive function"];
+  input.panels[0].ingredients = [{ name: "Wild Blueberry", form: null, dose: null }, { name: "Grape", form: null, dose: null }];
+  input.studies = ["wild blueberries", "WILD BLUEBERRY", "grapes"].map((ingredient, index) => ({
+    ...input.studies[0], title: `Study ${index}`, evidence_id: `EV-${index}`, study_kind: "human",
+    design: "Human randomized controlled trial", ingredients: [ingredient], outcomes: [index === 2 ? "delayed word recognition" : "episodic memory"],
+  }));
+  const graph = buildPrototypeGraph(input);
+  assert.doesNotMatch(graphWarnings(graph.nodes, graph.edges).join("\n"), /chain is incomplete/);
+  const summary = summarizeEvidenceChain(graph.nodes, graph.edges, []);
+  assert.equal(summary.status, "Candidate Studies Matched — Pending R&D Dosage Review");
+  assert.deepEqual(summary.ingredients, [{ label: "Wild Blueberry", count: 2 }, { label: "Grape", count: 1 }]);
+  const memoryEdge = graph.edges.find((edge) => edge.properties.measured_outcome === "episodic memory");
+  assert.equal(graph.nodes.find((node) => node.id === memoryEdge.target_id).label, "Cognitive function");
+  graph.edges.find((edge) => edge.relation_type === "TESTED_INGREDIENT").review_status = "rejected";
+  assert.equal(summarizeEvidenceChain(graph.nodes, graph.edges, []).ingredients[0].count, 1);
+  input.claimOutcomes = ["Attention"];
+  const unrelated = buildPrototypeGraph(input);
+  assert.match(graphWarnings(unrelated.nodes, unrelated.edges).join("\n"), /chain is incomplete/);
+  input.claimOutcomes = ["Cognitive function"];
+  input.studies[0].outcomes = ["no memory outcome measured"];
+  const absent = buildPrototypeGraph(input);
+  const first = absent.nodes.find((node) => node.label === "Study 0");
+  assert.ok(!absent.edges.some((edge) => edge.source_id === first.id && edge.relation_type === "MEASURED_OUTCOME" && absent.nodes.find((node) => node.id === edge.target_id).label === "Cognitive function"));
+});
+
+test("saved dossier facts merge only with the same study source", () => {
+  const study = { ...graphInput().studies[0], study_kind: "unknown", design: null, dose: null, sample_size: null, ingredients: [], outcomes: [] };
+  const sources = [{ sourceUrl: study.source_url, content: "Study excerpt", title: study.title, evidenceId: study.evidence_id }];
+  const block = "Study: Ginger study\nSource: https://example.test/study\nStudy design: Human RCT\nSample size: 40\nDose: 500 mg\nTested ingredients: Ginger\nMeasured outcomes: Digestive comfort";
+  const [merged] = mergeSavedStudyFacts([study], sources, block);
+  assert.deepEqual([merged.study_kind, merged.sample_size, merged.dose, merged.ingredients, merged.outcomes], ["human", "40", "500 mg", ["Ginger"], ["Digestive comfort"]]);
+  assert.deepEqual(mergeSavedStudyFacts([study], sources, block.replace("example.test/study", "example.test/other")), [study]);
+  assert.deepEqual(mergeSavedStudyFacts([study], [{ ...sources[0], content: "" }], block), [study]);
+});
+
+test("semantic outcome matches refer only to extracted study and claim outcomes", async () => {
+  const originalFetch = global.fetch;
+  const input = graphInput();
+  const sources = [{ title: "Study", sourceUrl: "https://example.test/study", evidenceId: null, content: "Trial measured exercise endurance." }];
+  const result = { claim_outcomes: ["Physical performance"], claim_population: null, studies: [{
+    index: 0, design: "Human RCT", study_kind: "human", sample_size: null, year: null, population: null,
+    dose: null, form: null, material_kind: "unknown", ingredients: ["Ginger"], outcomes: ["exercise endurance"],
+    outcome_matches: [{ measured: "exercise endurance", claim: "Physical performance" }],
+  }] };
+  global.fetch = async () => Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(result) }] } }] });
+  try {
+    const extracted = await extractClaimStudyFacts({ GEMINI_API_KEY: "test" }, "Supports physical performance", sources, input.panels);
+    const graph = buildPrototypeGraph({ ...input, claimOutcomes: extracted.outcomes, studies: extracted.studies });
+    const outcomeEdge = graph.edges.find((edge) => edge.relation_type === "MEASURED_OUTCOME");
+    assert.equal(outcomeEdge.properties.measured_outcome, "exercise endurance");
+    assert.equal(graph.nodes.find((node) => node.id === outcomeEdge.target_id).label, "Physical performance");
+    result.studies[0].outcome_matches[0].measured = "Invented endpoint";
+    await assert.rejects(extractClaimStudyFacts({ GEMINI_API_KEY: "test" }, "Supports performance", sources, input.panels), /outside the extracted facts/);
+  } finally { global.fetch = originalFetch; }
+});
+
+test("dossier selects highest-scoring human RCTs and reads substantiation risk", () => {
+  const blocks = [
+    ["Review", "Human narrative review", 0.99, "human"],
+    ["RCT low", "Randomized controlled trial", 0.5, "human"],
+    ["RCT high", "Human RCT", 0.9, "human"],
+    ["Animal", "Animal randomized controlled trial", 1, "animal"],
+    ["RCT middle", "Human randomized controlled trial", 0.7, "human"],
+    ["RCT extra", "Human RCT", 0.6, "human"],
+    ["Uncertain", "Randomized controlled trial", 0.98, "unknown"],
+  ].map(([title, design, score, kind], index) => `Study: ${title}\nSource: https://example.test/${index}\nAuthoritative score: ${score}\nStudy design: ${design}\nStudy type: ${kind}`).join("\n\n");
+  const sources = parseStudySources(blocks, null);
+  const { featured, remaining } = splitStudySources(sources);
+  assert.deepEqual(featured.map((study) => study.title), ["RCT high", "RCT middle", "RCT extra"]);
+  assert.equal(remaining.length, 4);
+  assert.equal(reportField("### Regulatory & Evidence Summary\n- **Substantiation Risk:** Moderate risk due to dose", ["Substantiation Risk", "Regulatory risk"]), "Moderate risk due to dose");
+  assert.equal(reportField("- **Regulatory risk:** High\n- **Substantiation Risk:** Moderate", ["Substantiation Risk", "Regulatory risk"]), "Moderate");
+  assert.equal(reportField("### Summary", ["Substantiation Risk"]), "Not specified in audit report");
 });
 
 test("legacy label connections deduplicate by ingredient while retaining both sources", () => {
@@ -420,7 +498,7 @@ test("audit searches selected label ingredients before building the dossier and 
     assert.equal(JSON.parse(calls.find((call) => call.target.endsWith("/v2/scrape")).init.body).url, "https://balanceofnature.com/products/fruits-veggies");
     const completion = calls.filter((call) => call.target.includes("/rest/v1/claim_submissions") && call.init.method === "PATCH").map((call) => JSON.parse(call.init.body)).find((body) => body.status === "completed");
     assert.ok(completion.supporting_study.indexOf("Spinach trial") < completion.supporting_study.indexOf("General review"));
-    assert.match(completion.supporting_study, /Tested ingredients: Spinach\nDose: 500 mg\nStudy design: Human randomized controlled trial\nSample size: 40/);
+    assert.match(completion.supporting_study, /Tested ingredients: Spinach\nDose: 500 mg\nStudy design: Human randomized controlled trial\nStudy type: human\nSample size: 40/);
     const graph = JSON.parse(calls.find((call) => call.target.includes("/rpc/prototype_create_graph")).init.body);
     const trial = graph.p_nodes.find((node) => node.label === "Spinach trial");
     assert.ok(graph.p_nodes.some((node) => node.label === "Approved R&D" && node.source_url === "https://drive.google.com/approved"));
@@ -539,7 +617,7 @@ test("retry uses the saved dossier studies instead of a new search", async () =>
     });
     if (target.includes("/rest/v1/claim_submissions")) return Response.json([{
       proposed_claim: "Supports comfort",
-      supporting_study: "Study: Second study\nSource: https://example.test/second\n\nStudy: Missing study\nSource: https://example.test/missing",
+      supporting_study: "Study: Dossier study\nSource: https://example.test/study\nStudy design: Human RCT\nTested ingredients: gingers\nMeasured outcomes: comfort\n\nStudy: Second study\nSource: https://example.test/second\n\nStudy: Missing study\nSource: https://example.test/missing\nStudy design: Human RCT\nTested ingredients: Ginger\nMeasured outcomes: comfort",
       ai_evaluation: "- **Clinical Outcomes:** improved comfort",
     }]);
     if (target.includes("/rest/v1/prototype_claim_graphs")) {
@@ -592,7 +670,10 @@ test("retry uses the saved dossier studies instead of a new search", async () =>
     assert.ok(prompts.some((prompt) => prompt.includes("Ginger improved comfort in the trial.") && prompt.includes("Clinical Outcomes")));
     const graph = graphs[0];
     const second = graph.p_nodes.find((node) => node.source_url === "https://example.test/second");
+    const dossier = graph.p_nodes.find((node) => node.source_url === "https://example.test/study");
     const missing = graph.p_nodes.find((node) => node.source_url === "https://example.test/missing");
+    assert.equal(dossier.properties.study_kind, "human");
+    assert.equal(graph.p_edges.filter((edge) => edge.source_id === dossier.id && edge.relation_type === "TESTED_INGREDIENT").length, 1);
     assert.equal(graph.p_edges.filter((edge) => edge.source_id === second.id && ["MEASURED_OUTCOME", "TESTED_INGREDIENT"].includes(edge.relation_type)).length, 2);
     assert.equal(graph.p_edges.filter((edge) => edge.source_id === missing.id).length, 0);
   } finally { global.fetch = originalFetch; }

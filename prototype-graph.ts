@@ -47,6 +47,7 @@ export interface StudyFacts {
   material_kind: "isolated" | "whole_food" | "blend" | "unknown";
   ingredients: string[];
   outcomes: string[];
+  outcome_matches?: Array<{ measured: string; claim: string }>;
 }
 
 export interface GraphInput {
@@ -89,6 +90,23 @@ function key(value: string): string {
   return value.trim().toLowerCase().replace(/\s+/g, " ");
 }
 
+function ingredientKey(value: string): string {
+  return key(value).split(" ").map((word) => {
+    if (word.endsWith("berries")) return `${word.slice(0, -7)}berry`;
+    if (word.endsWith("cherries")) return `${word.slice(0, -7)}cherry`;
+    if (word.length > 3 && word.endsWith("s") && !/(ss|us|is)$/.test(word)) return word.slice(0, -1);
+    return word;
+  }).join(" ");
+}
+
+function alignsWithOutcome(measured: string, claimed: string): boolean {
+  if (key(measured) === key(claimed)) return true;
+  // Specific cognitive endpoints can be candidates for a broad cognitive-function claim, not vice versa.
+  return /^(?:overall |general |healthy )?(?:cognitive (?:function|health|performance)|cognition)$/i.test(claimed.trim())
+    && /\b(?:memory|recall|recognition|cognition|cognitive)\b/i.test(measured)
+    && !/\b(?:no|not|without|unrelated)\b/i.test(measured);
+}
+
 export function buildPrototypeGraph(input: GraphInput): { nodes: GraphNode[]; edges: GraphEdge[]; claimId: string } {
   const nodes: GraphNode[] = [];
   const edges: GraphEdge[] = [];
@@ -112,6 +130,7 @@ export function buildPrototypeGraph(input: GraphInput): { nodes: GraphNode[]; ed
   const claim = addNode("MarketingClaim", input.claim, { population: input.claimPopulation }, null);
   const product = addNode("Product", input.product, { product_page_url: input.productUrl }, input.productUrl);
   const labelEdges = new Map<string, GraphEdge>();
+  const labelNodes = new Map<string, GraphNode>();
   for (const outcome of Array.from(new Set(input.claimOutcomes))) {
     addEdge(claim, entity("Outcome", outcome), "ASSERTS_OUTCOME", {}, null);
   }
@@ -139,6 +158,9 @@ export function buildPrototypeGraph(input: GraphInput): { nodes: GraphNode[]; ed
         }, panel.source_image_url);
         labelEdges.set(labelKey, edges[edges.length - 1]);
       }
+      const normalized = ingredientKey(ingredient.name);
+      const node = entity("Ingredient", ingredient.name);
+      if (!labelNodes.has(normalized)) labelNodes.set(normalized, node);
     }
   }
   for (const study of input.studies) {
@@ -147,12 +169,24 @@ export function buildPrototypeGraph(input: GraphInput): { nodes: GraphNode[]; ed
       sample_size: study.sample_size, year: study.year, population: study.population,
       dose: study.dose, form: study.form, material_kind: study.material_kind,
     }, study.source_url);
+    const outcomeTargets = new Set<string>();
     for (const outcome of Array.from(new Set(study.outcomes))) {
-      addEdge(studyNode, entity("Outcome", outcome), "MEASURED_OUTCOME", {}, study.source_url);
+      const matching = input.claimOutcomes.filter((claimed) => alignsWithOutcome(outcome, claimed)
+        || study.outcome_matches?.some((match) => key(match.measured) === key(outcome) && key(match.claim) === key(claimed)));
+      for (const target of matching.length ? matching : [outcome]) {
+        const node = entity("Outcome", target);
+        if (outcomeTargets.has(node.id)) continue;
+        outcomeTargets.add(node.id);
+        addEdge(studyNode, node, "MEASURED_OUTCOME", { measured_outcome: outcome }, study.source_url);
+      }
     }
+    const ingredientTargets = new Set<string>();
     for (const ingredient of Array.from(new Set(study.ingredients))) {
-      addEdge(studyNode, entity("Ingredient", ingredient), "TESTED_INGREDIENT", {
-        dose: study.dose, form: study.form, material_kind: study.material_kind,
+      const node = entities.get(`Ingredient:${key(ingredient)}`) || labelNodes.get(ingredientKey(ingredient)) || entity("Ingredient", ingredient);
+      if (ingredientTargets.has(node.id)) continue;
+      ingredientTargets.add(node.id);
+      addEdge(studyNode, node, "TESTED_INGREDIENT", {
+        dose: study.dose, form: study.form, material_kind: study.material_kind, tested_ingredient: ingredient,
       }, study.source_url);
     }
     if (study.population) {

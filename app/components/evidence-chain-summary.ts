@@ -1,9 +1,12 @@
+import { isHumanTrial } from "./study-design";
+
 export type SummaryNode = {
   id: string;
   node_type: string;
   label: string;
   properties: Record<string, unknown>;
   review_status: string;
+  source_url?: string | null;
 };
 
 export type SummaryEdge = {
@@ -17,12 +20,6 @@ export type SummaryEdge = {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isHumanTrial(node: SummaryNode): boolean {
-  const design = typeof node.properties.design === "string" ? node.properties.design : "";
-  return node.properties.study_kind === "human" && /\b(?:trial|rct)\b/i.test(design)
-    && !/\b(?:review|meta[-\s]?analysis|no\s+(?:clinical\s+|human\s+)?trials?|not\s+(?:a\s+)?(?:clinical\s+)?trial)\b/i.test(design);
 }
 
 export function groupLabelConnections<T extends SummaryEdge>(edges: T[], nodes: SummaryNode[]): T[][] {
@@ -57,19 +54,25 @@ export function summarizeEvidenceChain(nodes: SummaryNode[], edges: SummaryEdge[
   const ingredients = new Set(labelEdges.map((edge) => ingredientName(edge.target_id)).filter((name): name is string => Boolean(name)));
   const asserted = new Set(activeEdges.filter((edge) => edge.relation_type === "ASSERTS_OUTCOME").map((edge) => edge.target_id));
   const studies = Array.from(activeNodes.values()).filter((node) => node.node_type === "Study");
-  const relevantIngredients = new Map<string, string>();
+  const relevantIngredients = new Map<string, { label: string; trials: Set<string> }>();
   const matchedHumanTrials = new Set<string>();
   for (const study of studies) {
     const measured = activeEdges.some((edge) => edge.source_id === study.id
       && edge.relation_type === "MEASURED_OUTCOME" && asserted.has(edge.target_id));
     if (!measured) continue;
+    const design = typeof study.properties.design === "string" ? study.properties.design : "";
+    if (!isHumanTrial(design, study.properties.study_kind === "human")) continue;
     const tested = activeEdges.filter((edge) => edge.source_id === study.id && edge.relation_type === "TESTED_INGREDIENT");
     for (const edge of tested) {
       const name = ingredientName(edge.target_id);
       const label = activeNodes.get(edge.target_id)?.label;
       if (!name || !label || !ingredients.has(name)) continue;
-      relevantIngredients.set(name, label);
-      if (isHumanTrial(study)) matchedHumanTrials.add(study.id);
+      const trial = typeof study.properties.evidence_id === "string" && study.properties.evidence_id
+        ? study.properties.evidence_id : study.source_url || study.id;
+      const ingredient = relevantIngredients.get(name) || { label, trials: new Set<string>() };
+      ingredient.trials.add(trial);
+      relevantIngredients.set(name, ingredient);
+      matchedHumanTrials.add(trial);
     }
   }
   const observations = labelEdges.flatMap((edge) => {
@@ -82,7 +85,7 @@ export function summarizeEvidenceChain(nodes: SummaryNode[], edges: SummaryEdge[
   const doseGap = missingDose || warnings.some((warning) => /dose|formulation|forms differ/i.test(warning));
   const labelGap = !ingredients.size || warnings.some((warning) => /multiple public images|label.*missing/i.test(warning));
   const studyCount = studies.length;
-  const status = matchedHumanTrials.size ? "Ready for Review" : "Needs R&D Study Match";
+  const status = matchedHumanTrials.size ? "Candidate Studies Matched — Pending R&D Dosage Review" : "Needs R&D Study Match";
   const labelSentence = ingredients.size
     ? `${ingredients.size} label ingredient${ingredients.size === 1 ? " was" : "s were"} extracted from official images; ${relevantIngredients.size} ${relevantIngredients.size === 1 ? "has" : "have"} a candidate link to the claim outcome.`
     : "No label ingredients were extracted, so a product match cannot be assessed.";
@@ -96,5 +99,7 @@ export function summarizeEvidenceChain(nodes: SummaryNode[], edges: SummaryEdge[
     : "Find human trials testing label ingredients against the claim outcome." });
   if (doseGap) actions.push({ label: "Dosage check", text: `${blendTotals.length ? `Label blend total${blendTotals.length === 1 ? "" : "s"}: ${blendTotals.join(", ")}. ` : ""}R&D should compare ingredient amounts and forms with the studies.` });
   actions.push({ label: "Review", text: "R&D and Legal should verify AI-extracted facts and approve or reject the study links before marketing use." });
-  return { status, bottomLine: `${labelSentence} ${trialSentence}`, actions: actions.slice(0, 4), ingredients: Array.from(relevantIngredients.values()).slice(0, 5) };
+  return { status, bottomLine: `${labelSentence} ${trialSentence}`, actions: actions.slice(0, 4), ingredients: Array.from(relevantIngredients.values())
+    .map(({ label, trials }) => ({ label, count: trials.size }))
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)).slice(0, 5) };
 }

@@ -182,7 +182,7 @@ export default function EvidenceChainPanel({ supabase, submissionId, claimStatus
           <section className="gp-summary" aria-labelledby="gp-summary-heading">
             <div className="gp-summary-heading">
               <h3 id="gp-summary-heading">Marketing Summary</h3>
-              <span className={`gp-summary-badge ${summary.status === "Ready for Review" ? "is-ready" : "is-needs-match"}`}>{summary.status}</span>
+              <span className={`gp-summary-badge ${summary.status === "Needs R&D Study Match" ? "is-needs-match" : "is-ready"}`}>{summary.status}</span>
             </div>
             <p className="gp-bottom-line">{summary.bottomLine}</p>
             <p className="gp-summary-note">Label facts and study matches are AI-extracted and may be incorrect. A connected path is not proof of substantiation.</p>
@@ -190,8 +190,10 @@ export default function EvidenceChainPanel({ supabase, submissionId, claimStatus
             <ul>{summary.actions.map((action) => <li key={action.label}><strong>{action.label}:</strong> {action.text}</li>)}</ul>
             <h4>Relevant label ingredients</h4>
             {summary.ingredients.length
-              ? <ul className="gp-ingredient-list">{summary.ingredients.map((ingredient) => <li key={ingredient}>{ingredient}</li>)}</ul>
+              ? <ul className="gp-ingredient-list">{summary.ingredients.map((ingredient) => <li key={ingredient.label}>{ingredient.label} ({ingredient.count} {ingredient.count === 1 ? "trial" : "trials"})</li>)}</ul>
               : <p className="gp-summary-note">No label ingredients are linked to a study of the claim outcome yet.</p>}
+            <p className="gp-summary-note">For older dossiers, refresh the graph to apply updated matching. Refresh creates a new graph and does not carry over existing reviews.</p>
+            <button type="button" disabled={busy} onClick={() => void regenerate()}>Refresh evidence matches</button>
           </section>
           <details className="gp-technical">
             <summary>View Full Technical Evidence Graph (R&amp;D / Legal)</summary>

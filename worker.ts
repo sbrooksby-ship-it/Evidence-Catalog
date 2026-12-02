@@ -1787,6 +1787,7 @@ Evidence Context:\n${factContext}\n${evidenceContext}`;
                 `Tested ingredients: ${facts.ingredients.join(", ") || "Not reported"}`,
                 `Dose: ${facts.dose || "Not reported"}`,
                 `Study design: ${facts.design || "Not reported"}`,
+                `Study type: ${facts.study_kind}`,
                 `Sample size: ${facts.sample_size || "Not reported"}`,
                 `Measured outcomes: ${facts.outcomes.join(", ") || "Not reported"}`,
               ] : []),

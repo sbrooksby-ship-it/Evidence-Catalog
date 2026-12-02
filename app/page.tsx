@@ -24,6 +24,7 @@ import {
 import { toast } from "sonner";
 import GlassEvidenceFolder from "./components/glass-evidence-folder";
 import EvidenceChainPanel from "./components/evidence-chain-panel";
+import { parseStudySources, reportField, splitStudySources, type StudySourceDisplay } from "./components/dossier-utils";
 
 type ChatMessage = {
   role: "user" | "assistant" | "system";
@@ -97,49 +98,6 @@ function claimTopicTitle(claim: string): string {
   return title.length > 36 ? `${title.slice(0, 33).trimEnd()}...` : title;
 }
 
-function reportField(report: string, labels: string[]): string {
-  const escapedLabels = labels.map((label) => label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
-  const match = report.match(new RegExp(`^\\s*(?:[-*]\\s*)?(?:#{1,6}\\s*)?(?:\\*\\*)?(?:${escapedLabels})(?:\\*\\*)?\\s*:?\\s*(?:\\*\\*)?\\s*(.+)$`, "im"));
-  return match?.[1]?.replace(/\*\*/g, "").trim() || "Not specified in audit report";
-}
-
-function reportUrls(report: string): string[] {
-  const urls = Array.from(report.matchAll(/https?:\/\/[^\s)<>"']+/g), ([url]) => url.replace(/[.,;]+$/, ""));
-  return Array.from(new Set(urls));
-}
-
-function parseStudySources(supportingStudy: string | null, evaluation: string | null): StudySourceDisplay[] {
-  const report = `${supportingStudy ?? ""}\n\n${evaluation ?? ""}`;
-  const sources = new Map<string, StudySourceDisplay>();
-  for (const block of report.split(/\n\s*\n/)) {
-    const url = reportUrls(block)[0];
-    if (!url) continue;
-    const title = block.match(/^\s*(?:Study|Title):\s*(.+)$/im)?.[1]?.trim() || url;
-    const scoreText = block.match(/Authoritative score:\s*([0-9]+(?:\.[0-9]+)?)/i)?.[1];
-    const score = scoreText === undefined ? null : Number(scoreText);
-    if (!sources.has(url)) {
-      const field = (name: string) => block.match(new RegExp(`^${name}:\\s*(.+)$`, "im"))?.[1]?.trim();
-      sources.set(url, {
-        url,
-        title,
-        authoritativeScore: score !== null && Number.isFinite(score) ? score : null,
-        testedIngredients: field("Tested ingredients"),
-        dose: field("Dose"),
-        design: field("Study design"),
-        sampleSize: field("Sample size"),
-        outcomes: field("Measured outcomes"),
-      });
-    } else if (score !== null && Number.isFinite(score)) {
-      const current = sources.get(url);
-      if (current) current.authoritativeScore = score;
-    }
-  }
-  for (const url of reportUrls(report)) {
-    if (!sources.has(url)) sources.set(url, { url, title: url, authoritativeScore: null });
-  }
-  return Array.from(sources.values());
-}
-
 function supportingStudyNotes(supportingStudy: string | null): string {
   return (supportingStudy ?? "")
     .split(/\n\s*\n/)
@@ -148,18 +106,6 @@ function supportingStudyNotes(supportingStudy: string | null): string {
     .replace(/https?:\/\/[^\s<>"')]+/g, "")
     .trim();
 }
-
-type StudySourceDisplay = {
-  url: string;
-  title: string;
-  authoritativeScore: number | null;
-  evidenceId?: string | null;
-  testedIngredients?: string;
-  dose?: string;
-  design?: string;
-  sampleSize?: string;
-  outcomes?: string;
-};
 
 function parseChatStudySources(value: unknown): StudySourceDisplay[] {
   if (!Array.isArray(value)) return [];
@@ -684,6 +630,12 @@ export default function MarketingWorkspace() {
   const selectedClaimStudySources = selectedClaim
     ? parseStudySources(selectedClaim.supporting_study, selectedClaim.ai_evaluation)
     : [];
+  const { featured: featuredStudies, remaining: remainingStudies } = splitStudySources(selectedClaimStudySources);
+  const renderStudySource = (study: StudySourceDisplay) => <div className="fd-study-source" key={study.url}>
+    <a href={study.url} target="_blank" rel="noreferrer">{study.title}</a>
+    <span>Authoritative score: {study.authoritativeScore === null ? "Not available" : study.authoritativeScore.toFixed(2)}</span>
+    {study.design && <span>AI-extracted, unverified: {study.design} · n: {study.sampleSize} · Dose: {study.dose} · Tested: {study.testedIngredients} · Outcomes: {study.outcomes}</span>}
+  </div>;
   const selectedClaimStudyNotes = selectedClaim ? supportingStudyNotes(selectedClaim.supporting_study) : "";
   const claimCategoryCount = new Set(claimThreads.map((thread) => claimCategory(thread.target_tier))).size;
   const pendingClaimCount = claimThreads.filter((thread) => thread.status === "pending" || thread.status === "processing").length;
@@ -1063,16 +1015,17 @@ export default function MarketingWorkspace() {
                 <div><dt>Supporting studies & URLs</dt><dd>
                   {selectedClaimStudyNotes && <p>{selectedClaimStudyNotes}</p>}
                   {selectedClaimStudySources.length === 0 && <span>No supporting study was linked directly.</span>}
-                  {selectedClaimStudySources.map((study) => <div className="fd-study-source" key={study.url}>
-                    <a href={study.url} target="_blank" rel="noreferrer">{study.title}</a>
-                    <span>Authoritative score: {study.authoritativeScore === null ? "Not available" : study.authoritativeScore.toFixed(2)}</span>
-                    {study.design && <span>AI-extracted, unverified: {study.design} · n: {study.sampleSize} · Dose: {study.dose} · Tested: {study.testedIngredients} · Outcomes: {study.outcomes}</span>}
-                  </div>)}
+                  {featuredStudies.map(renderStudySource)}
+                  {!featuredStudies.length && selectedClaimStudySources.length > 0 && <span>No human RCTs identified in the extracted study details.</span>}
+                  {remainingStudies.length > 0 && <details>
+                    <summary>Show all {selectedClaimStudySources.length} studies</summary>
+                    {remainingStudies.map(renderStudySource)}
+                  </details>}
                 </dd></div>
                 <div><dt>Study design</dt><dd>{reportField(selectedClaim.ai_evaluation ?? "", ["Study design", "Study methodology"])}</dd></div>
                 <div><dt>Sample size (n)</dt><dd>{reportField(selectedClaim.ai_evaluation ?? "", ["Sample size", "Sample size (n)"])}</dd></div>
                 <div><dt>Documented clinical outcomes</dt><dd>{reportField(selectedClaim.ai_evaluation ?? "", ["Documented clinical outcomes", "Clinical outcomes"])}</dd></div>
-                <div><dt>Regulatory risk</dt><dd>{reportField(selectedClaim.ai_evaluation ?? "", ["Regulatory risk", "Risk level"])}</dd></div>
+                <div><dt>Regulatory risk</dt><dd>{reportField(selectedClaim.ai_evaluation ?? "", ["Substantiation Risk", "Regulatory risk", "Risk level"])}</dd></div>
                 <div><dt>Confidence level</dt><dd>{reportField(selectedClaim.ai_evaluation ?? "", ["Confidence level", "Confidence"])}</dd></div>
               </dl>
               <div className="fd-dossier-report">
