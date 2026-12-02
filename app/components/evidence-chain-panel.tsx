@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { Session, SupabaseClient } from "@supabase/supabase-js";
+import { groupLabelConnections, summarizeEvidenceChain } from "./evidence-chain-summary";
 
 type Node = {
   id: string;
@@ -47,7 +48,7 @@ function sourceLink(url: string | null) {
 
 function details(properties: Record<string, unknown>): string {
   return Object.entries(properties)
-    .filter(([, value]) => value !== null && value !== "" && value !== undefined)
+    .filter(([name, value]) => name !== "label_observations" && name !== "source_image_url" && value !== null && value !== "" && value !== undefined)
     .map(([name, value]) => `${name.replaceAll("_", " ")}: ${String(value)}`).join(" · ");
 }
 
@@ -154,6 +155,8 @@ export default function EvidenceChainPanel({ supabase, submissionId, claimStatus
   const nodeMap = new Map(graph?.nodes.map((node) => [node.id, node]) ?? []);
   const edgeMap = new Map(graph?.edges.map((edge) => [edge.id, edge]) ?? []);
   const completePaths = graph?.paths.filter((path) => path.hops === 4 && nodeMap.get(path.node_ids[4])?.node_type === "Product") ?? [];
+  const connections = graph ? groupLabelConnections(graph.edges, graph.nodes) : [];
+  const summary = graph ? summarizeEvidenceChain(graph.nodes, graph.edges, graph.warnings) : null;
   const hasLegacyRejections = graph?.nodes.some((node) => node.review_status === "rejected")
     || graph?.edges.some((edge) => edge.review_status === "rejected"
       && edge.relation_type !== "MEASURED_OUTCOME" && edge.relation_type !== "TESTED_INGREDIENT");
@@ -165,7 +168,7 @@ export default function EvidenceChainPanel({ supabase, submissionId, claimStatus
 
   return <section className="gp-embedded" aria-labelledby="evidence-chain-heading">
     <h4 id="evidence-chain-heading">Evidence chain</h4>
-    <p>AI-generated from the claim, the official Supplement Facts label, and retrieved studies. Label images are from the official product page, but AI-extracted facts can be incorrect. Study links require human review; a connected path is not proof of substantiation.</p>
+    {!graph && <p>AI-generated from the claim, official label images, and retrieved studies. Study links require human review.</p>}
     {error && <p className="gp-error" role="alert">{error}</p>}
     {!supabase ? <p>Supabase is not configured.</p> : authLoading ? <p role="status">Checking your session…</p> : !session
       ? <p>Sign in with an authorized Google account (button at the top of the page) to view and review the evidence chain.</p>
@@ -175,11 +178,27 @@ export default function EvidenceChainPanel({ supabase, submissionId, claimStatus
         {state === "none" && claimStatus === "failed" && <div><p>No evidence chain was generated because the audit failed.</p>
           <button type="button" disabled={busy} onClick={() => void regenerate()}>Generate evidence chain</button></div>}
         {waiting && <p role="status">The AI is building the evidence chain for this claim. It will appear here automatically.</p>}
-        {graph && <>
-          {hasLegacyRejections && <div>
-            <p>This older graph contains rejected facts. Regenerating creates a new graph and does not carry over previous reviews.</p>
+        {graph && summary && <>
+          <section className="gp-summary" aria-labelledby="gp-summary-heading">
+            <div className="gp-summary-heading">
+              <h3 id="gp-summary-heading">Marketing Summary</h3>
+              <span className={`gp-summary-badge ${summary.status === "Ready for Review" ? "is-ready" : "is-needs-match"}`}>{summary.status}</span>
+            </div>
+            <p className="gp-bottom-line">{summary.bottomLine}</p>
+            <p className="gp-summary-note">Label facts and study matches are AI-extracted and may be incorrect. A connected path is not proof of substantiation.</p>
+            <h4>Next steps</h4>
+            <ul>{summary.actions.map((action) => <li key={action.label}><strong>{action.label}:</strong> {action.text}</li>)}</ul>
+            <h4>Relevant label ingredients</h4>
+            {summary.ingredients.length
+              ? <ul className="gp-ingredient-list">{summary.ingredients.map((ingredient) => <li key={ingredient}>{ingredient}</li>)}</ul>
+              : <p className="gp-summary-note">No label ingredients are linked to a study of the claim outcome yet.</p>}
+          </section>
+          <details className="gp-technical">
+            <summary>View Full Technical Evidence Graph (R&amp;D / Legal)</summary>
+          <div>
+            <p>{hasLegacyRejections ? "This older graph contains rejected facts. " : ""}Regenerating uses the dossier's studies and creates a new graph without carrying over previous reviews.</p>
             <button type="button" disabled={busy} onClick={() => void regenerate()}>Regenerate evidence chain</button>
-          </div>}
+          </div>
           <section className="gp-panel"><h3>Gaps for human review</h3><ul>{graph.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul></section>
           <section className="gp-panel"><h3>Official label sources</h3>{graph.labels.map((label) => <div key={label.product_page_url}>
             {sourceLink(label.product_page_url)} · Extracted {new Date(label.extracted_at).toLocaleString()}
@@ -201,16 +220,28 @@ export default function EvidenceChainPanel({ supabase, submissionId, claimStatus
             <strong>{node.node_type}: {node.label}</strong><p>{details(node.properties)}</p>{sourceLink(node.source_url)}
             {node.review_status === "rejected" && <span className="gp-status gp-status-rejected">Previously rejected</span>}
           </article>)}</div></section>
-          <section className="gp-panel"><h3>Connections</h3><div className="gp-items">{graph.edges.map((edge) => <article key={edge.id}>
+          <section className="gp-panel"><h3>Connections</h3><div className="gp-items">{connections.map((group) => {
+            const edge = group[0];
+            return <article key={edge.id}>
             <strong>{nodeMap.get(edge.source_id)?.label} — {edge.relation_type} → {nodeMap.get(edge.target_id)?.label}</strong>
-            <p>{details(edge.properties)}</p>{sourceLink(edge.source_url)}
+            {edge.relation_type === "HAS_LABEL_INGREDIENT"
+              ? group.flatMap((label) => {
+                const observations = Array.isArray(label.properties.label_observations)
+                  ? label.properties.label_observations.filter(isRecord) : [];
+                return observations.length ? observations.map((observation, index) => <div key={`${label.id}-${index}`}>
+                  <p>{details(observation)}</p>{sourceLink(typeof observation.source_image_url === "string" ? observation.source_image_url : label.source_url)}
+                </div>) : [<div key={label.id}><p>{details(label.properties)}</p>{sourceLink(label.source_url)}</div>];
+              })
+              : <><p>{details(edge.properties)}</p>{sourceLink(edge.source_url)}</>}
             {(edge.relation_type === "MEASURED_OUTCOME" || edge.relation_type === "TESTED_INGREDIENT") && reviewControls(edge.id, edge.review_status)}
             {edge.relation_type !== "MEASURED_OUTCOME" && edge.relation_type !== "TESTED_INGREDIENT"
-              && edge.review_status === "rejected" && <span className="gp-status gp-status-rejected">Previously rejected</span>}
-          </article>)}</div></section>
+              && group.some((label) => label.review_status === "rejected")
+              && <span className="gp-status gp-status-rejected">Previously rejected</span>}
+          </article>; })}</div></section>
           <section className="gp-panel"><h3>Review history</h3>{graph.reviews.length === 0 ? <p>No reviews yet.</p> : <ul>{graph.reviews.map((entry, index) => <li key={`${entry.target_id}-${entry.reviewed_at}-${index}`}>
             {entry.reviewer_email} {entry.decision} {entry.target_type} {entry.target_id} · {new Date(entry.reviewed_at).toLocaleString()}
           </li>)}</ul>}</section>
+          </details>
         </>}
       </>}
   </section>;

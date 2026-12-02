@@ -111,24 +111,34 @@ export function buildPrototypeGraph(input: GraphInput): { nodes: GraphNode[]; ed
   };
   const claim = addNode("MarketingClaim", input.claim, { population: input.claimPopulation }, null);
   const product = addNode("Product", input.product, { product_page_url: input.productUrl }, input.productUrl);
-  const labelEdges = new Set<string>();
+  const labelEdges = new Map<string, GraphEdge>();
   for (const outcome of Array.from(new Set(input.claimOutcomes))) {
     addEdge(claim, entity("Outcome", outcome), "ASSERTS_OUTCOME", {}, null);
   }
   for (const panel of input.panels) {
     for (const ingredient of panel.ingredients) {
-      const labelKey = JSON.stringify([key(panel.name), panel.source_image_url, key(ingredient.name), ingredient.form, ingredient.dose, panel.serving_size, panel.blend_total, panel.proprietary_blend, panel.form]);
-      if (labelEdges.has(labelKey)) continue;
-      labelEdges.add(labelKey);
-      addEdge(product, entity("Ingredient", ingredient.name), "HAS_LABEL_INGREDIENT", {
+      const labelKey = key(ingredient.name);
+      const observation = {
         panel: panel.name,
         serving_size: panel.serving_size,
         blend_total: panel.blend_total,
         proprietary_blend: panel.proprietary_blend,
         form: ingredient.form || panel.form,
-        product_page_url: input.productUrl,
         ingredient_dose: ingredient.dose,
-      }, panel.source_image_url);
+        source_image_url: panel.source_image_url,
+      };
+      const existing = labelEdges.get(labelKey);
+      if (existing) {
+        const observations = existing.properties.label_observations;
+        if (Array.isArray(observations) && !observations.some((item) => JSON.stringify(item) === JSON.stringify(observation))) {
+          observations.push(observation);
+        }
+      } else {
+        addEdge(product, entity("Ingredient", ingredient.name), "HAS_LABEL_INGREDIENT", {
+          ...observation, product_page_url: input.productUrl, label_observations: [observation],
+        }, panel.source_image_url);
+        labelEdges.set(labelKey, edges[edges.length - 1]);
+      }
     }
   }
   for (const study of input.studies) {
@@ -164,7 +174,16 @@ export function graphWarnings(nodes: GraphNode[], edges: GraphEdge[]): string[] 
   const activeEdges = edges.filter((e) => e.review_status !== "rejected" && activeNodes.has(e.source_id) && activeNodes.has(e.target_id));
   const claims = nodes.filter((n) => n.node_type === "MarketingClaim");
   const studies = nodes.filter((n) => n.node_type === "Study" && activeNodes.has(n.id));
-  const labels = activeEdges.filter((e) => e.relation_type === "HAS_LABEL_INGREDIENT");
+  const labels = activeEdges.filter((e) => e.relation_type === "HAS_LABEL_INGREDIENT").flatMap((edge) => {
+    const observations = edge.properties.label_observations;
+    if (!Array.isArray(observations) || !observations.length) return [edge];
+    return observations.flatMap((observation: unknown) =>
+      typeof observation === "object" && observation !== null && !Array.isArray(observation)
+        ? [{ ...edge, properties: { ...edge.properties, ...observation },
+          source_url: "source_image_url" in observation && typeof observation.source_image_url === "string" ? observation.source_image_url : edge.source_url }]
+        : []);
+  });
+  const labelIngredientCount = new Set(labels.map((label) => label.target_id)).size;
   if (!labels.length) warnings.add("No usable public label ingredients were extracted; the product link is unknown.");
   const panelImages = new Map<string, Set<string>>();
   for (const label of labels) {
@@ -212,7 +231,7 @@ export function graphWarnings(nodes: GraphNode[], edges: GraphEdge[]): string[] 
       warnings.add(`${study.label}: no exact ingredient link to the public product label was found.`);
     }
     if (p.material_kind === "isolated" && tested.some((e) => labels.some((label) =>
-      label.target_id === e.target_id && (label.properties.proprietary_blend === true || labels.length > 1)))) {
+      label.target_id === e.target_id && (label.properties.proprietary_blend === true || labelIngredientCount > 1)))) {
       warnings.add(`${study.label}: isolated compound versus a multi-ingredient product requires form and formulation review.`);
     }
     if (!p.dose || !tested.length || tested.some((e) => labels.some((label) => label.target_id === e.target_id && !label.properties.ingredient_dose))) {

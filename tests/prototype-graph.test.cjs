@@ -9,6 +9,7 @@ require.extensions[".ts"] = (module, filename) => {
   module._compile(compiled.outputText, filename);
 };
 const { buildPrototypeGraph, graphWarnings, isAllowedReviewer, labelImageUrls } = require("../prototype-graph.ts");
+const { groupLabelConnections, summarizeEvidenceChain } = require("../app/components/evidence-chain-summary.ts");
 const { generateClaimEvidenceGraph, handlePrototypeRequest } = require("../prototype-service.ts");
 const worker = require("../worker.ts").default;
 const oauthToken = `header.${Buffer.from(JSON.stringify({ amr: [{ method: "oauth" }] })).toString("base64url")}.signature`;
@@ -78,14 +79,62 @@ test("missing and rejected links cannot count as a complete chain", () => {
   assert.match(graphWarnings(connected.nodes, connected.edges).join("\n"), /chain is incomplete/);
 });
 
-test("duplicate label facts are collapsed without merging conflicting panel evidence", () => {
+test("duplicate label connections preserve images and conflicting facts", () => {
   const input = graphInput();
   input.panels[0].ingredients.push({ ...input.panels[0].ingredients[0], name: " ginger " });
-  input.panels.push({ ...input.panels[0], source_image_url: "https://balanceofnature.com/other.jpg" });
+  input.panels.push({ ...input.panels[0], source_image_url: "https://balanceofnature.com/other.jpg", serving_size: "3 scoops" });
   const { nodes, edges } = buildPrototypeGraph(input);
   assert.equal(nodes.filter((node) => node.node_type === "Ingredient" && node.label.toLowerCase() === "ginger").length, 1);
   const ingredient = nodes.find((node) => node.node_type === "Ingredient" && node.label === "Ginger");
-  assert.equal(edges.filter((edge) => edge.relation_type === "HAS_LABEL_INGREDIENT" && edge.target_id === ingredient.id).length, 2);
+  const links = edges.filter((edge) => edge.relation_type === "HAS_LABEL_INGREDIENT" && edge.target_id === ingredient.id);
+  assert.equal(links.length, 1);
+  assert.deepEqual(links[0].properties.label_observations.map((observation) => [observation.source_image_url, observation.serving_size]), [
+    ["https://balanceofnature.com/facts.jpg", "2 scoops"], ["https://balanceofnature.com/other.jpg", "3 scoops"],
+  ]);
+  assert.match(graphWarnings(nodes, edges).join("\n"), /Multiple public images/);
+});
+
+test("marketing summary groups gaps and does not present unrelated reviews as ingredient trials", () => {
+  const input = graphInput();
+  input.studies[0].study_kind = "human";
+  input.studies[0].design = "systematic review of clinical trials";
+  const graph = buildPrototypeGraph(input);
+  const summary = summarizeEvidenceChain(graph.nodes, graph.edges, graphWarnings(graph.nodes, graph.edges));
+  assert.equal(summary.status, "Needs R&D Study Match");
+  assert.match(summary.bottomLine, /2 label ingredients were extracted/);
+  assert.match(summary.bottomLine, /no ingredient-matched human trial/);
+  assert.deepEqual(summary.ingredients, ["Ginger"]);
+  assert.ok(summary.actions.length <= 4);
+  assert.match(summary.actions.find((action) => action.label === "Dosage check").text, /10 g/);
+});
+
+test("marketing summary counts only active human trials tied to the claim and label", () => {
+  const input = graphInput();
+  input.studies[0].study_kind = "human";
+  input.studies[0].design = "randomized controlled trial";
+  const graph = buildPrototypeGraph(input);
+  let summary = summarizeEvidenceChain(graph.nodes, graph.edges, graphWarnings(graph.nodes, graph.edges));
+  assert.equal(summary.status, "Ready for Review");
+  assert.match(summary.bottomLine, /1 ingredient-matched human trial/);
+  assert.doesNotMatch(summary.bottomLine, /substantiated|verified/i);
+  graph.edges.find((edge) => edge.relation_type === "MEASURED_OUTCOME").review_status = "rejected";
+  summary = summarizeEvidenceChain(graph.nodes, graph.edges, graphWarnings(graph.nodes, graph.edges));
+  assert.equal(summary.status, "Needs R&D Study Match");
+  assert.deepEqual(summary.ingredients, []);
+  graph.edges.find((edge) => edge.relation_type === "MEASURED_OUTCOME").review_status = "unverified";
+  graph.nodes.find((node) => node.node_type === "Study").properties.design = "No human trials found";
+  assert.equal(summarizeEvidenceChain(graph.nodes, graph.edges, []).status, "Needs R&D Study Match");
+});
+
+test("legacy label connections deduplicate by ingredient while retaining both sources", () => {
+  const graph = buildPrototypeGraph(graphInput());
+  const label = graph.edges.find((edge) => edge.relation_type === "HAS_LABEL_INGREDIENT");
+  const ingredient = graph.nodes.find((node) => node.id === label.target_id);
+  const duplicate = { ...ingredient, id: crypto.randomUUID(), label: ` ${ingredient.label.toLowerCase()} ` };
+  const duplicateEdge = { ...label, id: crypto.randomUUID(), target_id: duplicate.id, source_url: "https://balanceofnature.com/other.jpg" };
+  const groups = groupLabelConnections([...graph.edges, duplicateEdge], [...graph.nodes, duplicate]);
+  const group = groups.find((edges) => edges[0].id === label.id);
+  assert.deepEqual(group.map((edge) => edge.source_url), [label.source_url, duplicateEdge.source_url]);
 });
 
 test("non-randomized studies are not treated as human RCTs", () => {
@@ -359,6 +408,7 @@ test("retry uses the saved dossier studies instead of a new search", async () =>
   const originalFetch = global.fetch;
   const writes = [];
   const prompts = [];
+  const graphs = [];
   const background = [];
   const studies = [{ title: "Dossier study", sourceUrl: "https://example.test/study", evidenceId: null, content: "Ginger improved comfort." }];
   global.fetch = async (url, init = {}) => {
@@ -366,11 +416,19 @@ test("retry uses the saved dossier studies instead of a new search", async () =>
     if (target.includes("/auth/v1/user")) return Response.json({
       email: "r@balanceofnature.com", email_confirmed_at: "yes", app_metadata: { provider: "google", providers: ["google"] },
     });
-    if (target.includes("/rest/v1/claim_submissions")) return Response.json([{ proposed_claim: "Supports comfort" }]);
+    if (target.includes("/rest/v1/claim_submissions")) return Response.json([{
+      proposed_claim: "Supports comfort",
+      supporting_study: "Study: Second study\nSource: https://example.test/second\n\nStudy: Missing study\nSource: https://example.test/missing",
+      ai_evaluation: "- **Clinical Outcomes:** improved comfort",
+    }]);
     if (target.includes("/rest/v1/prototype_claim_graphs")) {
       if (init.method === "POST") { writes.push(JSON.parse(init.body)); return new Response(null, { status: 204 }); }
       return Response.json([{ study_sources: studies }]);
     }
+    if (target.includes("/rest/v1/scraped_content")) return Response.json([
+      { url: "https://example.test/second", drive_url: null, evidence_id: null, content: "Ginger improved comfort in the trial.", source_type: "web_scrape", approval_status: "approved" },
+      { url: "https://example.test/missing", drive_url: null, evidence_id: null, content: "Unapproved content", source_type: "rd_study", approval_status: "pending" },
+    ]);
     if (target === "https://api.firecrawl.dev/v2/scrape") return Response.json({
       data: { markdown: "![Supplement Facts](https://balanceofnature.com/facts.jpg)" },
     });
@@ -385,13 +443,16 @@ test("retry uses the saved dossier studies instead of a new search", async () =>
         : text.startsWith("Read the Supplement") ? { panels: [{
           image_index: 0, name: "Fiber", serving_size: null, blend_total: null, proprietary_blend: null, form: null,
           ingredients: [{ name: "Ginger", form: null, dose: null }],
-        }] } : { claim_outcomes: ["comfort"], claim_population: null, studies: [{
-          index: 0, design: null, study_kind: "unknown", sample_size: null, year: null, population: null,
+        }] } : { claim_outcomes: ["comfort"], claim_population: null, studies: [0, 1, 2].map((index) => ({
+          index, design: null, study_kind: "unknown", sample_size: null, year: null, population: null,
           dose: null, form: null, material_kind: "unknown", ingredients: ["Ginger"], outcomes: ["comfort"],
-        }] };
+        })) };
       return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(result) }] } }] });
     }
-    if (target.includes("/rpc/prototype_create_graph")) return new Response(null, { status: 204 });
+    if (target.includes("/rpc/prototype_create_graph")) {
+      graphs.push(JSON.parse(init.body));
+      return new Response(null, { status: 204 });
+    }
     throw new Error(`Unexpected request: ${target}`);
   };
   try {
@@ -407,5 +468,69 @@ test("retry uses the saved dossier studies instead of a new search", async () =>
     await Promise.all(background);
     assert.deepEqual(writes.map((write) => write.status), ["processing", "processing", "completed"]);
     assert.ok(prompts.some((prompt) => prompt.includes("Ginger improved comfort.") && prompt.includes('Label ingredients: ["Ginger"]')));
+    assert.ok(prompts.some((prompt) => prompt.includes("Ginger improved comfort in the trial.") && prompt.includes("Clinical Outcomes")));
+    const graph = graphs[0];
+    const second = graph.p_nodes.find((node) => node.source_url === "https://example.test/second");
+    const missing = graph.p_nodes.find((node) => node.source_url === "https://example.test/missing");
+    assert.equal(graph.p_edges.filter((edge) => edge.source_id === second.id && ["MEASURED_OUTCOME", "TESTED_INGREDIENT"].includes(edge.relation_type)).length, 2);
+    assert.equal(graph.p_edges.filter((edge) => edge.source_id === missing.id).length, 0);
+  } finally { global.fetch = originalFetch; }
+});
+
+test("legacy dossier regeneration retains its cited studies even when the new search misses them", async () => {
+  const originalFetch = global.fetch;
+  const background = [];
+  const graphs = [];
+  global.fetch = async (url, init = {}) => {
+    const target = String(url);
+    if (target.includes("/auth/v1/user")) return Response.json({
+      email: "r@balanceofnature.com", email_confirmed_at: "yes", app_metadata: { provider: "google", providers: ["google"] },
+    });
+    if (target.includes("/rest/v1/claim_submissions")) return Response.json([{
+      proposed_claim: "Supports comfort", supporting_study: "Study: Original study\nSource: https://example.test/original",
+      ai_evaluation: "Clinical Outcomes: improved comfort",
+    }]);
+    if (target.includes("/rest/v1/prototype_claim_graphs")) {
+      return init.method === "POST" ? new Response(null, { status: 204 }) : Response.json([{ study_sources: null }]);
+    }
+    if (target.includes("/rest/v1/scraped_content")) return Response.json([{
+      url: "https://example.test/original", drive_url: null, evidence_id: null,
+      source_type: "web_scrape", approval_status: "approved", content: "Ginger improved comfort.",
+    }]);
+    if (target === "https://api.firecrawl.dev/v2/scrape") return Response.json({
+      data: { markdown: "![Supplement Facts](https://balanceofnature.com/facts.jpg)" },
+    });
+    if (target === "https://balanceofnature.com/facts.jpg") return new Response(new Uint8Array([1]), { headers: { "content-type": "image/jpeg" } });
+    if (target.includes("generativelanguage.googleapis.com")) {
+      const text = JSON.parse(init.body).contents[0].parts[0].text;
+      const extraction = text.startsWith("Choose the single") ? { product: "Fiber & Spice" }
+        : text.startsWith("Read the Supplement") ? { panels: [{
+          image_index: 0, name: "Fiber", serving_size: null, blend_total: null, proprietary_blend: null, form: null,
+          ingredients: [{ name: "Ginger", form: null, dose: null }],
+        }] } : { claim_outcomes: ["comfort"], claim_population: null, studies: [{
+          index: 0, design: null, study_kind: "unknown", sample_size: null, year: null, population: null,
+          dose: null, form: null, material_kind: "unknown", ingredients: ["Ginger"], outcomes: ["comfort"],
+        }] };
+      return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(extraction) }] } }] });
+    }
+    if (target.includes("/rpc/prototype_create_graph")) {
+      graphs.push(JSON.parse(init.body));
+      return new Response(null, { status: 204 });
+    }
+    throw new Error(`Unexpected request: ${target}`);
+  };
+  try {
+    const result = await handlePrototypeRequest(new Request("https://portal.test/api/prototype/graphs", {
+      method: "POST", headers: { authorization: `Bearer ${oauthToken}` },
+      body: JSON.stringify({ submissionId: "11111111-1111-4111-8111-111111111111" }),
+    }), {
+      SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test-service-key",
+      FIRECRAWL_API_KEY: "test-firecrawl-key", GEMINI_API_KEY: "test-gemini-key",
+    }, { searchStudies: async () => [], background: (work) => background.push(work) });
+    assert.equal(result.status, 202);
+    await Promise.all(background);
+    const graph = graphs[0];
+    assert.equal(graph.p_nodes.find((node) => node.node_type === "Study").source_url, "https://example.test/original");
+    assert.doesNotMatch(graphWarnings(graph.p_nodes, graph.p_edges).join("\n"), /chain is incomplete/);
   } finally { global.fetch = originalFetch; }
 });

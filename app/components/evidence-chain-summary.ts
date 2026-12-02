@@ -1,0 +1,100 @@
+export type SummaryNode = {
+  id: string;
+  node_type: string;
+  label: string;
+  properties: Record<string, unknown>;
+  review_status: string;
+};
+
+export type SummaryEdge = {
+  id: string;
+  source_id: string;
+  target_id: string;
+  relation_type: string;
+  properties: Record<string, unknown>;
+  review_status: string;
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isHumanTrial(node: SummaryNode): boolean {
+  const design = typeof node.properties.design === "string" ? node.properties.design : "";
+  return node.properties.study_kind === "human" && /\b(?:trial|rct)\b/i.test(design)
+    && !/\b(?:review|meta[-\s]?analysis|no\s+(?:clinical\s+|human\s+)?trials?|not\s+(?:a\s+)?(?:clinical\s+)?trial)\b/i.test(design);
+}
+
+export function groupLabelConnections<T extends SummaryEdge>(edges: T[], nodes: SummaryNode[]): T[][] {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const groups = new Map<string, T[]>();
+  const result: T[][] = [];
+  for (const edge of edges) {
+    if (edge.relation_type !== "HAS_LABEL_INGREDIENT") {
+      result.push([edge]);
+      continue;
+    }
+    const node = byId.get(edge.target_id);
+    const ingredient = node ? node.label.trim().toLowerCase().replace(/\s+/g, " ") : edge.target_id;
+    const key = `${edge.source_id}:${ingredient}`;
+    const group = groups.get(key);
+    if (group) group.push(edge);
+    else {
+      const newGroup = [edge];
+      groups.set(key, newGroup);
+      result.push(newGroup);
+    }
+  }
+  return result;
+}
+
+export function summarizeEvidenceChain(nodes: SummaryNode[], edges: SummaryEdge[], warnings: string[]) {
+  const activeNodes = new Map(nodes.filter((node) => node.review_status !== "rejected").map((node) => [node.id, node]));
+  const activeEdges = edges.filter((edge) => edge.review_status !== "rejected"
+    && activeNodes.has(edge.source_id) && activeNodes.has(edge.target_id));
+  const labelEdges = activeEdges.filter((edge) => edge.relation_type === "HAS_LABEL_INGREDIENT");
+  const ingredientName = (id: string) => activeNodes.get(id)?.label.trim().toLowerCase().replace(/\s+/g, " ");
+  const ingredients = new Set(labelEdges.map((edge) => ingredientName(edge.target_id)).filter((name): name is string => Boolean(name)));
+  const asserted = new Set(activeEdges.filter((edge) => edge.relation_type === "ASSERTS_OUTCOME").map((edge) => edge.target_id));
+  const studies = Array.from(activeNodes.values()).filter((node) => node.node_type === "Study");
+  const relevantIngredients = new Map<string, string>();
+  const matchedHumanTrials = new Set<string>();
+  for (const study of studies) {
+    const measured = activeEdges.some((edge) => edge.source_id === study.id
+      && edge.relation_type === "MEASURED_OUTCOME" && asserted.has(edge.target_id));
+    if (!measured) continue;
+    const tested = activeEdges.filter((edge) => edge.source_id === study.id && edge.relation_type === "TESTED_INGREDIENT");
+    for (const edge of tested) {
+      const name = ingredientName(edge.target_id);
+      const label = activeNodes.get(edge.target_id)?.label;
+      if (!name || !label || !ingredients.has(name)) continue;
+      relevantIngredients.set(name, label);
+      if (isHumanTrial(study)) matchedHumanTrials.add(study.id);
+    }
+  }
+  const observations = labelEdges.flatMap((edge) => {
+    const values = edge.properties.label_observations;
+    return Array.isArray(values) && values.some(isRecord) ? values.filter(isRecord) : [edge.properties];
+  });
+  const blendTotals = Array.from(new Set(observations.flatMap((observation) =>
+    typeof observation.blend_total === "string" && observation.blend_total.trim() ? [observation.blend_total.trim()] : [])));
+  const missingDose = observations.some((observation) => !observation.ingredient_dose);
+  const doseGap = missingDose || warnings.some((warning) => /dose|formulation|forms differ/i.test(warning));
+  const labelGap = !ingredients.size || warnings.some((warning) => /multiple public images|label.*missing/i.test(warning));
+  const studyCount = studies.length;
+  const status = matchedHumanTrials.size ? "Ready for Review" : "Needs R&D Study Match";
+  const labelSentence = ingredients.size
+    ? `${ingredients.size} label ingredient${ingredients.size === 1 ? " was" : "s were"} extracted from official images; ${relevantIngredients.size} ${relevantIngredients.size === 1 ? "has" : "have"} a candidate link to the claim outcome.`
+    : "No label ingredients were extracted, so a product match cannot be assessed.";
+  const trialSentence = matchedHumanTrials.size
+    ? `${matchedHumanTrials.size} ingredient-matched human trial${matchedHumanTrials.size === 1 ? " was" : "s were"} identified; R&D and Legal must review the evidence and its fit before use.`
+    : `${studyCount} stud${studyCount === 1 ? "y is" : "ies are"} available for matching, but no ingredient-matched human trial for the claim outcome was identified; R&D should investigate the gap.`;
+  const actions: Array<{ label: string; text: string }> = [];
+  if (labelGap) actions.push({ label: "Label check", text: ingredients.size ? "Confirm the current label image and extracted details." : "Locate and verify the official label ingredients." });
+  actions.push({ label: "Study match", text: matchedHumanTrials.size
+    ? "Review the ingredient-matched human trial and its relevance to this claim."
+    : "Find human trials testing label ingredients against the claim outcome." });
+  if (doseGap) actions.push({ label: "Dosage check", text: `${blendTotals.length ? `Label blend total${blendTotals.length === 1 ? "" : "s"}: ${blendTotals.join(", ")}. ` : ""}R&D should compare ingredient amounts and forms with the studies.` });
+  actions.push({ label: "Review", text: "R&D and Legal should verify AI-extracted facts and approve or reject the study links before marketing use." });
+  return { status, bottomLine: `${labelSentence} ${trialSentence}`, actions: actions.slice(0, 4), ingredients: Array.from(relevantIngredients.values()).slice(0, 5) };
+}

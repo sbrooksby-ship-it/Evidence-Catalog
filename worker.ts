@@ -1759,7 +1759,7 @@ Evidence Context:\n${evidenceContext}`;
       throw new Error("Supabase did not update the claim submission; it may no longer be processing.");
     }
     console.info("Audit processing completed.", { submissionId: recordId });
-    await generateClaimEvidenceGraph(env, { searchStudies: (text) => searchPrototypeStudies(text, env) }, claim.id, claim.proposed_claim, graphStudies);
+    await generateClaimEvidenceGraph(env, { searchStudies: (text) => searchPrototypeStudies(text, env) }, claim.id, claim.proposed_claim, graphStudies, evaluation.ai_evaluation);
     return "completed";
   } catch (error) {
     console.error("Audit processing failed.", { submissionId: recordId, error });
