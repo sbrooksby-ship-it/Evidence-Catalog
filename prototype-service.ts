@@ -29,6 +29,7 @@ const products: Record<string, string> = {
   "Whole Health System": "https://balanceofnature.com/products/whole-health-system",
 };
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const GEMINI_GENERATION_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const response = (body: Record<string, unknown>, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
@@ -198,18 +199,34 @@ async function getLabelImages(pageUrl: string, firecrawlKey: string): Promise<{ 
 }
 
 async function geminiJson(key: string, parts: Array<Record<string, unknown>>): Promise<unknown> {
-  const result = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-    body: JSON.stringify({
-      contents: [{ parts }],
-      generationConfig: { responseMimeType: "application/json", temperature: 0.1, maxOutputTokens: 8192 },
-    }),
-    signal: AbortSignal.timeout(90_000),
-  });
-  if (!result.ok) {
-    console.error("Prototype Gemini extraction failed.", { status: result.status, detail: (await result.text()).slice(0, 500) });
-    throw new PrototypeError("Gemini could not extract the prototype evidence.", 502);
+  let result: Response | null = null;
+  for (const model of GEMINI_GENERATION_MODELS) {
+    try {
+      const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+        body: JSON.stringify({
+          contents: [{ parts }],
+          generationConfig: { responseMimeType: "application/json", temperature: 0.1, maxOutputTokens: 8192 },
+        }),
+        signal: AbortSignal.timeout(90_000),
+      });
+      if (response.ok) {
+        result = response;
+        break;
+      }
+      console.error("Prototype Gemini extraction model failed.", {
+        model,
+        status: response.status,
+        detail: (await response.text()).slice(0, 500),
+      });
+      result = response;
+    } catch (error) {
+      console.error("Prototype Gemini extraction model could not be reached.", { model, error });
+    }
+  }
+  if (!result?.ok) {
+    throw new PrototypeError("Gemini could not extract the prototype evidence. The configured Gemini models may be unavailable or out of quota.", 502);
   }
   const payload: unknown = await result.json();
   const candidates = isRecord(payload) && Array.isArray(payload.candidates) ? payload.candidates : [];

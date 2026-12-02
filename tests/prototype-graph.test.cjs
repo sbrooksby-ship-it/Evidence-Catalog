@@ -203,6 +203,9 @@ test("claim audits automatically generate and link an unverified evidence graph"
       headers: { "content-type": "image/jpeg" },
     });
     if (target.includes("generativelanguage.googleapis.com")) {
+      if (target.includes("gemini-3.5-flash-lite")) {
+        return Response.json({ error: { message: "model is unavailable" } }, { status: 404 });
+      }
       const request = JSON.parse(init.body);
       const vision = request.contents[0].parts.some((part) => part.inlineData);
       if (request.contents[0].parts[0].text.startsWith("Choose the single")) {
