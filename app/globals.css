@@ -610,12 +610,29 @@ h1 { font-family: 'Newsreader', Georgia, serif; font-size: clamp(36px, 4vw, 51px
 .gp-summary-badge { display: inline-flex; padding: 6px 10px; border-radius: 20px; font-size: 11px; font-weight: 700; }
 .gp-summary-badge.is-needs-match { color: #80500b; background: #fff0cc; }
 .gp-summary-badge.is-ready { color: #235a83; background: #e2f0fa; }
-.gp-summary .gp-bottom-line { margin: 14px 0 6px; color: #313b34; font-size: 13px; line-height: 1.6; }
 .gp-summary .gp-summary-note { margin: 0; color: #66746a; font-size: 11px; line-height: 1.5; }
-.gp-embedded .gp-summary h4 { margin: 16px 0 7px; font: 700 12px 'DM Sans', sans-serif; }
-.gp-summary ul:not(.gp-ingredient-list) { margin: 0; padding-left: 18px; color: #48534b; font-size: 12px; line-height: 1.65; }
-.gp-ingredient-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.gp-ingredient-list li { padding: 5px 9px; border-radius: 20px; color: #365e4c; background: #e9f1e8; font-size: 11px; }
+.gp-copy-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+.gp-copy-card { min-width: 0; padding: 16px; border: 1px solid; border-radius: 10px; }
+.gp-copy-general { border-color: #b7d7bb; background: #f6fbf5; }
+.gp-copy-targeted { border-color: #ead09b; background: #fffaf0; }
+.gp-copy-card .gp-copy-kicker { margin: 0 0 6px; color: #58695c; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.gp-embedded .gp-copy-card h4 { margin: 0; color: #253b2d; font: 700 15px 'DM Sans', sans-serif; }
+.gp-embedded .gp-copy-card.gp-copy-targeted h4 { color: #694811; }
+.gp-copy-card .gp-copy-type { margin: 4px 0 0; color: #64736a; font-size: 11px; }
+.gp-copy-card .gp-copy-headline { margin: 14px 0 10px; color: #26342b; font: 500 18px/1.35 'Newsreader', Georgia, serif; overflow-wrap: anywhere; }
+.gp-copy-card .gp-copy-explanation, .gp-copy-card .gp-copy-availability { margin: 10px 0 0; color: #526058; font-size: 12px; line-height: 1.5; }
+.gp-copy-card .gp-copy-availability { color: #80500b; }
+.gp-dose-list { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.gp-dose-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 11px; }
+.gp-dose-pill { padding: 5px 8px; border-radius: 14px; background: #f6e8c9; color: #654711; }
+.gp-dose-source { color: #657369; overflow-wrap: anywhere; }
+.gp-more-trials { margin-top: 8px; color: #654711; font-size: 11px; }
+.gp-more-trials summary { cursor: pointer; margin-bottom: 6px; }
+.gp-checklist { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 16px 0 0; padding: 0; list-style: none; color: #4f5c53; font-size: 12px; font-weight: 600; }
+.gp-checklist li { display: flex; align-items: center; gap: 6px; }
+.gp-checklist span { display: inline-grid; place-items: center; width: 21px; height: 21px; border: 1px solid #d5ded3; border-radius: 50%; font-size: 10px; }
+.gp-summary .gp-summary-footer { margin: 14px 0 0; padding-top: 11px; border-top: 1px solid #e8ede7; color: #718076; font-size: 11px; line-height: 1.5; }
+@media (max-width: 700px) { .gp-copy-options { grid-template-columns: 1fr; } }
 .gp-technical { margin-top: 14px; color: #46564b; font-size: 12px; line-height: 1.55; }
 .gp-technical > summary { cursor: pointer; color: #315d49; font-weight: 700; }
 .gp-technical > div, .gp-panel { margin-top: 16px; }

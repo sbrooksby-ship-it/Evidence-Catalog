@@ -76,7 +76,7 @@ type RdCatalogSyncResult = {
 
 const CLAIM_THREAD_COLUMNS = "id, topic_title, proposed_claim, product, dual_track, target_tier, supporting_study, work_email, status, ai_evaluation, created_at";
 const CLAIM_CATEGORIES = ["Clinical Claims", "Substantiated Claims", "Indicative Claims", "Field Claims"] as const;
-const CLAIM_PRODUCTS = ["Fruits & Veggies", "Fiber & Spice", "Whole Health System"] as const;
+const CLAIM_PRODUCTS = ["Fruits & Veggies", "Fruits", "Veggies", "Fiber & Spice", "Whole Health System"] as const;
 const RD_EVIDENCE_TYPES: RdEvidenceType[] = ["Clinical Study", "Ingredient Research", "Product & Lab Testing"];
 const RD_DEFAULT_AUTHOR_SOURCE = "Academic Studies / Internal Research Team";
 const RECENT_THREAD_STORAGE_KEY = "claims-portal:recent-chats";
@@ -218,7 +218,7 @@ export default function MarketingWorkspace() {
   const [chatInput, setChatInput] = useState("");
   const [chatLoading, setChatLoading] = useState(false);
   const [claimStudySearching, setClaimStudySearching] = useState(false);
-  const [claimProduct, setClaimProduct] = useState("");
+  const [claimProduct, setClaimProduct] = useState<string>("Fruits & Veggies");
   const [claimThreads, setClaimThreads] = useState<ClaimThread[]>([]);
   const [threadsLoading, setThreadsLoading] = useState(true);
   const [recentThreadIds, setRecentThreadIds] = useState<string[]>([]);
@@ -1073,8 +1073,7 @@ export default function MarketingWorkspace() {
             <label className="fd-field fd-claim-field">
               <span className="fd-field-label">Product</span>
               <select value={claimProduct} onChange={(event) => { setClaimProduct(event.target.value); setClaim(""); setChatMessages([INITIAL_CHAT_MESSAGE]); }} disabled={chatLoading || claimStudySearching} required>
-                <option value="">Select a product</option>
-                {CLAIM_PRODUCTS.map((product) => <option key={product} value={product}>{product}</option>)}
+                {CLAIM_PRODUCTS.map((product) => <option key={product} value={product}>{product === "Fruits & Veggies" ? "Fruits & Veggies (Set)" : product}</option>)}
               </select>
             </label>
             <div className="fd-chat">

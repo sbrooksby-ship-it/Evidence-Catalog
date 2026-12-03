@@ -36,12 +36,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function sourceLink(url: string | null) {
+function sourceLink(url: string | null, label = "View source") {
   if (!url) return null;
   try {
     const parsed = new URL(url);
     if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
-    return <a href={parsed.toString()} target="_blank" rel="noreferrer">View source</a>;
+    return <a href={parsed.toString()} target="_blank" rel="noreferrer">{label}</a>;
   } catch {
     return null;
   }
@@ -53,23 +53,41 @@ function details(properties: Record<string, unknown>): string {
     .map(([name, value]) => `${name.replaceAll("_", " ")}: ${String(value)}`).join(" · ");
 }
 
-function DualTrackOptions({ track, graph }: { track: DualTrack; graph: GraphResult | null }) {
+export function DualTrackOptions({ track, graph }: { track: DualTrack; graph: GraphResult | null }) {
   const doses = graph ? matchedTrialDoses(graph.nodes, graph.edges) : [];
-  return <div>
-    <h3>Recommended Copy Options</h3>
-    <h4>Targeted Structure/Function Claim (Path A · Requires R&amp;D Dose Check)</h4>
-    <p>{track.path_a.copy}</p>
-    <p><strong>Why this requires R&amp;D review:</strong> {track.path_a.why}</p>
-    <p>R&amp;D should compare the private formulation with each trial&apos;s ingredient, dose, and form; a blend total does not establish an individual ingredient dose.</p>
-    {graph ? doses.length > 0 ? <ul>{doses.map((study) => <li key={study.id}>
-      {study.title} — {study.ingredients.join(", ")}; reported dose: {study.dose} {sourceLink(study.sourceUrl)}
-    </li>)}</ul> : <p>No ingredient-matched human trial doses are available in the graph.</p>
-      : <p>Trial dose details are unavailable until the evidence graph is loaded.</p>}
-    <h4>General Nutritional &amp; Well-Being Claim (Path C · Public-Label Ready)</h4>
-    <p>{track.path_c.copy}</p>
-    <p><strong>Why this works:</strong> {track.path_c.why}</p>
-    <p>General nutrition candidate sources: {track.general_search_status === "completed" ? track.general_sources.length : "search unavailable"}. See the dossier for links and review their relevance.</p>
-    <p className="gp-summary-note">Both options are drafts: verify the official label, evidence, and legal requirements before publication.</p>
+  const labelAvailable = graph?.edges.some((edge) => edge.relation_type === "HAS_LABEL_INGREDIENT" && edge.review_status !== "rejected"
+    && graph.nodes.some((node) => node.id === edge.source_id && node.node_type === "Product" && node.review_status !== "rejected")
+    && graph.nodes.some((node) => node.id === edge.target_id && node.node_type === "Ingredient" && node.review_status !== "rejected"));
+  const generalReady = track.path_c_status !== "label_unavailable" && labelAvailable && track.general_search_status === "completed" && track.general_sources.length > 0;
+  const doseList = (studies: typeof doses) => <ul className="gp-dose-list">{studies.map((study) => <li key={study.id}>
+    <span className="gp-dose-pill">{study.ingredients.join(" + ")} — 1 trial · Trial dose: {study.dose}</span>
+    <span className="gp-dose-source">{sourceLink(study.sourceUrl, study.title) || study.title}</span>
+  </li>)}</ul>;
+  return <div className="gp-copy-options">
+    <article className="gp-copy-card gp-copy-general">
+      <p className="gp-copy-kicker">Option 1 · Path C</p>
+      <h4>{generalReady ? "Ready to advance to review" : "Evidence review needed"}</h4>
+      <p className="gp-copy-type">General nutrition · Public-label draft</p>
+      {track.path_c_status === "label_unavailable"
+        ? <p className="gp-copy-availability">Headline unavailable until label facts can be checked.</p>
+        : <><p className="gp-copy-headline">{track.path_c.copy}</p>
+          <p className="gp-copy-explanation"><strong>Why this works:</strong> {track.path_c.why}</p></>}
+      {track.general_search_status !== "completed" && <p className="gp-copy-availability">General nutrition search unavailable.</p>}
+      {track.general_search_status === "completed" && track.general_sources.length === 0 && <p className="gp-copy-availability">No general nutrition sources were found.</p>}
+      {!labelAvailable && track.path_c_status !== "label_unavailable" && <p className="gp-copy-availability">Label evidence is unavailable in the graph.</p>}
+    </article>
+    <article className="gp-copy-card gp-copy-targeted">
+      <p className="gp-copy-kicker">Option 2 · Path A</p>
+      <h4>Needs R&amp;D dose check</h4>
+      <p className="gp-copy-type">Targeted structure/function claim</p>
+      <p className="gp-copy-headline">{track.path_a.copy}</p>
+      {graph ? doses.length > 0 ? <>
+        {doseList(doses.slice(0, 3))}
+        {doses.length > 3 && <details className="gp-more-trials"><summary>Show {doses.length - 3} more matched trials</summary>{doseList(doses.slice(3))}</details>}
+      </> : <p className="gp-copy-availability">No ingredient-matched human trials found.</p>
+        : <p className="gp-copy-availability">Trial matches are unavailable until the graph is loaded.</p>}
+      <p className="gp-copy-explanation">R&amp;D must compare the private formulation and ingredient forms with each trial dose.</p>
+    </article>
   </div>;
 }
 
@@ -190,9 +208,20 @@ export default function EvidenceChainPanel({ supabase, submissionId, claimStatus
 
   return <section className="gp-embedded" aria-labelledby="evidence-chain-heading">
     <h4 id="evidence-chain-heading">Evidence chain</h4>
-    {dualTrack && <p className="gp-summary-note">The technical graph evaluates Path A. Path C sources are listed in the dossier.</p>}
-    {!graph && dualTrack && <section className="gp-summary"><h3>Marketing Summary</h3><DualTrackOptions track={dualTrack} graph={null} /></section>}
-    {!graph && <p>AI-generated from the claim, official label images, and retrieved studies. Study links require human review.</p>}
+    {(dualTrack || graph) && <section className="gp-summary" aria-labelledby="gp-summary-heading">
+      <div className="gp-summary-heading">
+        <h3 id="gp-summary-heading">Marketing Summary</h3>
+        {summary && <span className={`gp-summary-badge ${summary.status === "Needs R&D Study Match" ? "is-needs-match" : "is-ready"}`}>{summary.status}</span>}
+      </div>
+      {dualTrack ? <DualTrackOptions track={dualTrack} graph={graph} />
+        : <p className="gp-summary-note">Recommended copy options are unavailable for this dossier.</p>}
+      <ol className="gp-checklist" aria-label="Review steps">
+        <li><span>1</span> Label check</li>
+        <li><span>2</span> R&amp;D dose check</li>
+        <li><span>3</span> Legal sign-off</li>
+      </ol>
+      <p className="gp-summary-footer">AI-generated summary — verify label facts and obtain R&amp;D/Legal sign-off before publishing.</p>
+    </section>}
     {error && <p className="gp-error" role="alert">{error}</p>}
     {!supabase ? <p>Supabase is not configured.</p> : authLoading ? <p role="status">Checking your session…</p> : !session
       ? <p>Sign in with an authorized Google account (button at the top of the page) to view and review the evidence chain.</p>
@@ -203,28 +232,11 @@ export default function EvidenceChainPanel({ supabase, submissionId, claimStatus
           <button type="button" disabled={busy} onClick={() => void regenerate()}>Generate evidence chain</button></div>}
         {waiting && <p role="status">The AI is building the evidence chain for this claim. It will appear here automatically.</p>}
         {graph && summary && <>
-          <section className="gp-summary" aria-labelledby="gp-summary-heading">
-            <div className="gp-summary-heading">
-              <h3 id="gp-summary-heading">Marketing Summary</h3>
-              <span className={`gp-summary-badge ${summary.status === "Needs R&D Study Match" ? "is-needs-match" : "is-ready"}`}>{summary.status}</span>
-            </div>
-            {dualTrack && <DualTrackOptions track={dualTrack} graph={graph} />}
-            <p className="gp-bottom-line">{summary.bottomLine}</p>
-            <p className="gp-summary-note">Label facts and study matches are AI-extracted and may be incorrect. A connected path is not proof of substantiation.</p>
-            <h4>Next steps</h4>
-            <ul>{summary.actions.map((action) => <li key={action.label}><strong>{action.label}:</strong> {action.text}</li>)}</ul>
-            <h4>Relevant label ingredients</h4>
-            {summary.ingredients.length
-              ? <ul className="gp-ingredient-list">{summary.ingredients.map((ingredient) => <li key={ingredient.label}>{ingredient.label} ({ingredient.count} {ingredient.count === 1 ? "trial" : "trials"})</li>)}</ul>
-              : <p className="gp-summary-note">No label ingredients are linked to a study of the claim outcome yet.</p>}
-            <p className="gp-summary-note">For older dossiers, refresh the graph to apply updated matching. Refresh creates a new graph and does not carry over existing reviews.</p>
-            <button type="button" disabled={busy} onClick={() => void regenerate()}>Refresh evidence matches</button>
-          </section>
           <details className="gp-technical">
             <summary>View Full Technical Evidence Graph (R&amp;D / Legal)</summary>
           <div>
             <p>{hasLegacyRejections ? "This older graph contains rejected facts. " : ""}Regenerating uses the dossier's studies and creates a new graph without carrying over previous reviews.</p>
-            <button type="button" disabled={busy} onClick={() => void regenerate()}>Regenerate evidence chain</button>
+            <button type="button" disabled={busy} onClick={() => void regenerate()}>Refresh evidence matches</button>
           </div>
           <section className="gp-panel"><h3>Gaps for human review</h3><ul>{graph.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul></section>
           <section className="gp-panel"><h3>Official label sources</h3>{graph.labels.map((label) => <div key={label.product_page_url}>

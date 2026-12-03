@@ -59,6 +59,7 @@ export interface GraphInput {
   productUrl: string;
   panels: LabelPanel[];
   studies: StudyFacts[];
+  labelIngredientsOnly?: boolean;
 }
 
 export function isAllowedReviewer(email: string, domain: string | undefined, allowlist: string | undefined): boolean {
@@ -91,7 +92,7 @@ function key(value: string): string {
 }
 
 function ingredientKey(value: string): string {
-  return key(value).split(" ").map((word) => {
+  return key(value.replace(/\([^)]*\)/g, "")).split(" ").map((word) => {
     if (word.endsWith("berries")) return `${word.slice(0, -7)}berry`;
     if (word.endsWith("cherries")) return `${word.slice(0, -7)}cherry`;
     if (word.length > 3 && word.endsWith("s") && !/(ss|us|is)$/.test(word)) return word.slice(0, -1);
@@ -182,7 +183,9 @@ export function buildPrototypeGraph(input: GraphInput): { nodes: GraphNode[]; ed
     }
     const ingredientTargets = new Set<string>();
     for (const ingredient of Array.from(new Set(study.ingredients))) {
-      const node = entities.get(`Ingredient:${key(ingredient)}`) || labelNodes.get(ingredientKey(ingredient)) || entity("Ingredient", ingredient);
+      const labelNode = labelNodes.get(ingredientKey(ingredient));
+      if (input.labelIngredientsOnly && !labelNode) continue;
+      const node = labelNode || entities.get(`Ingredient:${key(ingredient)}`) || entity("Ingredient", ingredient);
       if (ingredientTargets.has(node.id)) continue;
       ingredientTargets.add(node.id);
       addEdge(studyNode, node, "TESTED_INGREDIENT", {
