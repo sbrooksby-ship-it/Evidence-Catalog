@@ -20,9 +20,91 @@ const { parseDualTrack, parseStudySources, reportField, splitStudySources } = re
 const { DualTrackOptions, default: EvidenceChainPanel } = require("../app/components/evidence-chain-panel.tsx");
 const React = require("react");
 const { renderToStaticMarkup } = require("react-dom/server");
+const { buildReviewRow, parseReviewScreen, REVIEW_HEADERS } = require("../review-package.ts");
 const worker = require("../worker.ts").default;
 const oauthToken = `header.${Buffer.from(JSON.stringify({ amr: [{ method: "oauth" }] })).toString("base64url")}.signature`;
 const passwordToken = `header.${Buffer.from(JSON.stringify({ amr: [{ method: "password" }] })).toString("base64url")}.signature`;
+
+test("review package maps selected variations and study details to the exact queue columns", () => {
+  const c = { path: "C", copy: "Make every day colorful", verdict: "related", explanation: "General wellness." };
+  const a = { path: "A", copy: "Supports digestion", verdict: "related", explanation: "Dose requires review." };
+  const claim = {
+    product: "Fruits",
+    ai_evaluation: "- **Substantiation Risk:** Moderate",
+    supporting_study: "Study: Trial\nSource: https://example.test/trial\nTested ingredients: Apple\nDose: 100 mg\nForm / Preparation: powder\nStudy design: Human randomized controlled trial\nStudy type: human\nSample size: 25",
+    dual_track: { path_c: { copy: c.copy, why: "A colorful food story." }, path_a: { copy: a.copy, why: "Review dose." }, general_sources: [{ title: "Review", url: "https://example.test/review" }], general_search_status: "completed" },
+  };
+  const values = buildReviewRow({ id: "claim-id", date: "2026-12-03", name: "Marketer", department: "Marketing", channel: "Web", rawInput: "", claim, labels: [], nodes: [], edges: [], screening: [c, a] });
+  assert.equal(values.length, 27);
+  const row = Object.fromEntries(REVIEW_HEADERS.map((header, index) => [header, values[index]]));
+  assert.equal(row.Path_C_Headline, "1. Make every day colorful");
+  assert.equal(row.Path_C_Rationale, "1. A colorful food story.");
+  assert.equal(row.Path_A_Headline, "1. Supports digestion");
+  assert.equal(row.Product_SKU, "Fruits");
+  assert.match(row.Raw_Marketing_Input, /not captured/);
+  assert.match(row.Study_1_Title_And_Link, /https:\/\/example.test\/trial/);
+  assert.match(row.Study_1_Design_N, /25/);
+  assert.equal(row.Study_1_Form_Badge, "Not assessed");
+  assert.equal(row.Study_2_Dose, "Not available");
+  assert.match(row.Regulatory_Risk_Summary, /Moderate/);
+});
+
+test("review screening rejects missing or reordered verdicts", () => {
+  const variations = [{ path: "C", copy: "Colorful food" }, { path: "A", copy: "Supports digestion" }];
+  assert.equal(parseReviewScreen({ results: [{ index: 0, verdict: "related", explanation: "Related." }] }, variations), null);
+  assert.equal(parseReviewScreen({ results: [{ index: 1, verdict: "related", explanation: "Related." }, { index: 0, verdict: "related", explanation: "Related." }] }, variations), null);
+  assert.equal(parseReviewScreen({ results: [{ index: 0, verdict: "related", explanation: "Related." }, { index: 1, verdict: "new_search", explanation: "Different outcome." }] }, variations)[1].verdict, "new_search");
+});
+
+test("review package screens every variation before appending one raw row and checks headers", async () => {
+  const { generateKeyPairSync } = require("node:crypto");
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });
+  const originalFetch = global.fetch;
+  const id = "3b724552-4ac4-4454-a35b-54cf3ea379ac";
+  let verdict = "related";
+  let headers = [...REVIEW_HEADERS];
+  const writes = [];
+  global.fetch = async (url, init = {}) => {
+    const target = String(url);
+    if (target.includes("/auth/v1/user")) return Response.json({ email: "r@balanceofnature.com", email_confirmed_at: "yes", app_metadata: { provider: "google", providers: ["google"] } });
+    if (target.includes("/claim_submissions?")) return Response.json([{ status: "completed", proposed_claim: "Supports digestion", product: "Fruits", ai_evaluation: "Substantiation Risk: Moderate", supporting_study: null, dual_track: null }]);
+    if (target.includes("/prototype_claim_graphs?")) return Response.json([]);
+    if (target.includes(":generateContent")) {
+      const results = [{ index: 0, verdict, explanation: "Check label and evidence." }, { index: 1, verdict: "related", explanation: "Dose needs review." }];
+      return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ results }) }] } }] });
+    }
+    if (target.includes("oauth2.googleapis.com/token")) return Response.json({ access_token: "mock-token" });
+    if (target.includes("sheets.googleapis.com") && target.includes(":append")) {
+      writes.push({ target, body: JSON.parse(init.body) });
+      return Response.json({ updates: { updatedRows: 1 } });
+    }
+    if (target.includes("sheets.googleapis.com")) return Response.json({ values: [headers] });
+    throw new Error(`Unexpected request: ${target}`);
+  };
+  const env = { SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test", GEMINI_API_KEY: "test", GOOGLE_SERVICE_ACCOUNT_EMAIL: "writer@example.test", GOOGLE_PRIVATE_KEY: privateKey, RD_SHEET_ID: "sheet-id" };
+  const send = () => worker.fetch(new Request("https://portal.test/api/review-package", {
+    method: "POST", headers: { authorization: `Bearer ${oauthToken}` },
+    body: JSON.stringify({ submissionId: id, name: "=Example", department: "Marketing", channel: "Web", rawInput: "Digestive wellness", variations: [{ path: "C", copy: "Colorful nutrition" }, { path: "A", copy: "Supports digestion" }] }),
+  }), env, { waitUntil() {} });
+  try {
+    verdict = "new_search";
+    assert.equal((await send()).status, 422);
+    assert.equal(writes.length, 0);
+    verdict = "related";
+    headers[0] = "Wrong";
+    assert.equal((await send()).status, 409);
+    assert.equal(writes.length, 0);
+    headers = [...REVIEW_HEADERS];
+    assert.equal((await send()).status, 200);
+    assert.equal(writes.length, 1);
+    assert.match(writes[0].target, /valueInputOption=RAW/);
+    assert.equal(writes[0].body.values.length, 1);
+    assert.equal(writes[0].body.values[0].length, 27);
+    assert.equal(writes[0].body.values[0][2], "=Example");
+    assert.equal(writes[0].body.values[0][8], "1. Colorful nutrition");
+    assert.equal(writes[0].body.values[0][12], "1. Supports digestion");
+  } finally { global.fetch = originalFetch; }
+});
 
 test("reviewer allowlist uses exact email or exact domain", () => {
   assert.equal(isAllowedReviewer("Reviewer@BalanceOfNature.com", undefined, undefined), true);

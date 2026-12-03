@@ -406,6 +406,16 @@ h1 { font-family: 'Newsreader', Georgia, serif; font-size: clamp(36px, 4vw, 51px
 .fd-dossier-report p { margin: 0; color: #535950; font-size: 11px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .fd-dossier-report p.is-pending { color: #88877e; font-style: italic; }
 .fd-dossier-chat { margin-top: 16px; }
+.fd-review-package { margin-top: 20px; padding: 16px; border: 1px solid #e8e3d8; border-radius: 10px; }
+.fd-review-package h4 { margin: 0 0 8px; color: #345744; }
+.fd-review-package > p, .fd-review-package li { color: #536158; font-size: 12px; line-height: 1.5; }
+.fd-review-package fieldset { display: grid; gap: 12px; margin: 12px 0 0; padding: 0; border: 0; }
+.fd-review-package legend { margin-bottom: 8px; color: #345744; font-size: 12px; font-weight: 600; }
+.fd-review-choice { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; line-height: 1.5; }
+.fd-review-choice input { margin-top: 3px; }
+.fd-review-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.fd-review-package .fd-field input, .fd-review-package .fd-field textarea, .fd-review-package .fd-field select { width: 100%; padding: 10px; border: 1px solid var(--fd-line); border-radius: 9px; color: #313a34; background: #fffefa; font: 12px/1.5 'DM Sans', sans-serif; }
+.fd-review-package .fd-field textarea { min-height: 60px; resize: vertical; }
 .fd-dossier-chat-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .fd-dossier-chat-heading h4 { margin: 0; }
 .fd-dossier-chat-heading > span { color: #85877e; font: 9px 'DM Mono', monospace; }

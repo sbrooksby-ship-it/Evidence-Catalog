@@ -622,11 +622,11 @@ export async function loadDiscussionContext(env: Environment, submissionId: stri
   return JSON.stringify({ claim, graph, retrievedStudyExcerpts: record?.study_sources ?? null });
 }
 
-export async function loadCompletedClaimGraph(env: Environment, submissionId: string, claim: string): Promise<{ nodes: GraphNode[]; edges: GraphEdge[]; warnings: string[] } | null> {
+export async function loadCompletedClaimGraph(env: Environment, submissionId: string, claim: string): Promise<{ runId: string; nodes: GraphNode[]; edges: GraphEdge[]; warnings: string[] } | null> {
   const result = await claimGraph(env, submissionId);
   const graph: unknown = await result.json();
   if (!isRecord(graph) || graph.status !== "completed") return null;
-  if (!Array.isArray(graph.nodes) || !graph.nodes.every(isGraphNode)
+  if (typeof graph.runId !== "string" || !Array.isArray(graph.nodes) || !graph.nodes.every(isGraphNode)
     || !Array.isArray(graph.edges) || !graph.edges.every(isGraphEdge)
     || !Array.isArray(graph.warnings) || !graph.warnings.every((warning: unknown) => typeof warning === "string")) {
     throw new PrototypeError("The saved evidence chain is invalid.", 502);
@@ -634,7 +634,7 @@ export async function loadCompletedClaimGraph(env: Environment, submissionId: st
   if (!graph.nodes.some((node) => node.node_type === "MarketingClaim" && node.label === claim.trim().slice(0, 180))) {
     throw new PrototypeError("The saved evidence chain belongs to a different claim. Review it before retrying.", 409);
   }
-  return { nodes: graph.nodes, edges: graph.edges, warnings: graph.warnings };
+  return { runId: graph.runId, nodes: graph.nodes, edges: graph.edges, warnings: graph.warnings };
 }
 
 function mergeDossierStudies(studies: PrototypeStudySource[], supportingStudy: string | null, report: string | null): PrototypeStudySource[] {

@@ -1,0 +1,110 @@
+"use client";
+
+import { useState } from "react";
+import type { DualTrack } from "./dossier-utils";
+
+type Props = {
+  submissionId: string;
+  claim: string;
+  track: DualTrack | null;
+  headers: () => Promise<Record<string, string>>;
+};
+
+type Screening = { path: "A" | "C"; copy: string; verdict: "related" | "new_search"; explanation: string };
+
+function parseScreening(value: unknown): Screening[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item: unknown) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return [];
+    const entry: Record<string, unknown> = Object.fromEntries(Object.entries(item));
+    if ((entry.path !== "A" && entry.path !== "C") || typeof entry.copy !== "string"
+      || (entry.verdict !== "related" && entry.verdict !== "new_search") || typeof entry.explanation !== "string") return [];
+    return [{ path: entry.path, copy: entry.copy, verdict: entry.verdict, explanation: entry.explanation }];
+  });
+}
+
+export default function ReviewPackageForm({ submissionId, claim, track, headers }: Props) {
+  const options = [
+    ...(track?.path_c_status !== "label_unavailable" && track?.path_c ? [track.path_c, ...(track.path_c_alternatives ?? [])] : [])
+      .map((option) => ({ path: "C" as const, copy: option.copy })),
+    { path: "A" as const, copy: track?.path_a.copy || claim },
+  ];
+  const [selected, setSelected] = useState<boolean[]>(() => options.map(() => false));
+  const [name, setName] = useState("");
+  const [department, setDepartment] = useState("");
+  const [channel, setChannel] = useState("");
+  const [rawInput, setRawInput] = useState("");
+  const [additionalC, setAdditionalC] = useState("");
+  const [additionalA, setAdditionalA] = useState("");
+  const [screening, setScreening] = useState<Screening[]>([]);
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const variations = [
+      ...options.filter((_, index) => selected[index]),
+      ...additionalC.split("\n").map((copy) => copy.trim()).filter(Boolean).map((copy) => ({ path: "C" as const, copy })),
+      ...additionalA.split("\n").map((copy) => copy.trim()).filter(Boolean).map((copy) => ({ path: "A" as const, copy })),
+    ];
+    if (!variations.length || variations.length > 10 || variations.some((variation) => variation.copy.length > 500)) {
+      setMessage("Select or enter 1–10 variations, each up to 500 characters.");
+      return;
+    }
+    setBusy(true);
+    setMessage("");
+    setScreening([]);
+    let sent = false;
+    try {
+      const auth = await headers();
+      sent = true;
+      const response = await fetch("/api/review-package", {
+        method: "POST", headers: auth,
+        body: JSON.stringify({ submissionId, name, department, channel, rawInput, variations }),
+      });
+      let payload: unknown;
+      try { payload = await response.json(); } catch { throw new Error("Unreadable response. Check the sheet before retrying to avoid duplicates."); }
+      if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error("Unreadable response. Check the sheet before retrying.");
+      const result = payload as { error?: unknown; screening?: unknown };
+      setScreening(parseScreening(result.screening));
+      if (!response.ok) throw new Error(typeof result.error === "string" ? result.error : "Submission failed. Check the sheet before retrying.");
+      setSubmitted(true);
+      setMessage("Review package sent. R&D and Legal must review the claims and evidence.");
+    } catch (error) {
+      setMessage(error instanceof TypeError && sent ? "Connection lost. Check the sheet before retrying to avoid duplicates."
+        : error instanceof Error ? error.message : "Could not send the review package.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <form className="fd-review-package" onSubmit={submit}>
+    <h4>Send to Review Package</h4>
+    <p>Select dossier copy or paste follow-up variations. Ivy checks each against this dossier; unrelated claims need a new search. This is not approval.</p>
+    <fieldset disabled={busy || submitted}>
+      <legend>Choose copy for this package</legend>
+      {options.map((option, index) => <label className="fd-review-choice" key={`${option.path}-${index}`}>
+        <input type="checkbox" checked={selected[index] || false} onChange={(event) => setSelected((previous) => previous.map((value, i) => i === index ? event.target.checked : value))} />
+        <span><strong>Path {option.path}</strong> · {option.copy}</span>
+      </label>)}
+      <label className="fd-field"><span className="fd-field-label">Additional Path C variations — one per line</span>
+        <textarea value={additionalC} onChange={(event) => setAdditionalC(event.target.value)} maxLength={5000} placeholder="Paste general wellness variations from the discussion" /></label>
+      <label className="fd-field"><span className="fd-field-label">Additional Path A variations — one per line</span>
+        <textarea value={additionalA} onChange={(event) => setAdditionalA(event.target.value)} maxLength={5000} placeholder="Paste targeted claim variations from the discussion" /></label>
+      <div className="fd-review-fields">
+        <label className="fd-field"><span className="fd-field-label">Submitter name</span><input value={name} onChange={(event) => setName(event.target.value)} maxLength={150} required /></label>
+        <label className="fd-field"><span className="fd-field-label">Department</span><input value={department} onChange={(event) => setDepartment(event.target.value)} maxLength={150} required /></label>
+        <label className="fd-field"><span className="fd-field-label">Channel</span><select value={channel} onChange={(event) => setChannel(event.target.value)} required>
+          <option value="">Select a channel</option>{["Packaging", "Web", "Social", "Paid Ads", "Print"].map((item) => <option key={item}>{item}</option>)}
+        </select></label>
+      </div>
+      <label className="fd-field"><span className="fd-field-label">Original marketing input (optional)</span>
+        <textarea value={rawInput} onChange={(event) => setRawInput(event.target.value)} maxLength={3000} placeholder="The original idea is not saved with this dossier; add it here if available." /></label>
+      <button className="fd-find-studies" type="submit">{busy ? "Checking and sending…" : "Send to Review Package"}</button>
+    </fieldset>
+    {message && <p role="status">{message}</p>}
+    {screening.length > 0 && <ul>{screening.map((item, index) => <li key={index}><strong>Path {item.path}: {item.copy}</strong> — {item.verdict === "new_search" ? "New search or different path needed. " : "Within dossier scope; review required. "}{item.explanation}</li>)}</ul>}
+    {submitted && <button type="button" onClick={() => { setSubmitted(false); setSelected(options.map(() => false)); setAdditionalC(""); setAdditionalA(""); setScreening([]); setMessage(""); }}>Start another package</button>}
+  </form>;
+}

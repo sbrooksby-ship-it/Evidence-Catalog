@@ -24,6 +24,7 @@ import {
 import { toast } from "sonner";
 import GlassEvidenceFolder from "./components/glass-evidence-folder";
 import EvidenceChainPanel from "./components/evidence-chain-panel";
+import ReviewPackageForm from "./components/review-package-form";
 import { parseDualTrack, parseStudySources, reportField, splitStudySources, type DualTrack, type StudySourceDisplay } from "./components/dossier-utils";
 
 type ChatMessage = {
@@ -1076,6 +1077,7 @@ export default function MarketingWorkspace() {
                   <button type="submit" disabled={threadSending || !threadInput.trim() || !supabase} aria-label="Send discussion message"><Send aria-hidden="true" /></button>
                 </form>
               </div>
+              {selectedClaim.status === "completed" && <ReviewPackageForm key={selectedClaim.id} submissionId={selectedClaim.id} claim={selectedClaim.proposed_claim} track={selectedClaim.dual_track} headers={verifiedHeaders} />}
             </section>}
           </section>
 
