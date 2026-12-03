@@ -1,5 +1,18 @@
 import { isHumanRct } from "./study-design";
 
+export type DiscussionVariation = { path: "A" | "C"; copy: string };
+
+export function parseDiscussionVariations(content: string): { text: string; variations: DiscussionVariation[] } {
+  const variations: DiscussionVariation[] = [];
+  const text = content.replace(/\[REVIEW_COPY:([AC])\]([\s\S]*?)\[\/REVIEW_COPY\]/g, (tag, path: "A" | "C", value: string) => {
+    const copy = value.trim();
+    if (!copy || copy.length > 500 || /[\r\n]/.test(copy)) return tag;
+    variations.push({ path, copy });
+    return `“${copy}”`;
+  });
+  return { text, variations };
+}
+
 export type StudySourceDisplay = {
   url: string;
   title: string;
@@ -17,7 +30,7 @@ export type StudySourceDisplay = {
 export type DualTrack = {
   path_c: { copy: string; why: string };
   path_c_alternatives?: Array<{ copy: string; why: string }>;
-  path_c_status?: "available" | "label_unavailable";
+  path_c_status?: "available" | "label_unavailable" | "copy_unavailable";
   path_a: { copy: string; why: string };
   selected_track?: "path_c" | "path_a";
   general_sources: StudySourceDisplay[];
@@ -54,7 +67,7 @@ export function parseDualTrack(value: unknown): DualTrack | null {
   const status = record.general_search_status;
   if (status !== "completed" && status !== "failed" && status !== "not_requested") return null;
   if (record.selected_track !== undefined && record.selected_track !== "path_c" && record.selected_track !== "path_a") return null;
-  if (record.path_c_status !== undefined && record.path_c_status !== "available" && record.path_c_status !== "label_unavailable") return null;
+  if (record.path_c_status !== undefined && record.path_c_status !== "available" && record.path_c_status !== "label_unavailable" && record.path_c_status !== "copy_unavailable") return null;
   return { path_c, path_a, general_sources, general_search_status: status,
     ...(record.selected_track ? { selected_track: record.selected_track } : {}),
     ...(path_c_alternatives.length ? { path_c_alternatives } : {}),

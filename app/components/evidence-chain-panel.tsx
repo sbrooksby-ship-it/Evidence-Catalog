@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { Session, SupabaseClient } from "@supabase/supabase-js";
-import { groupLabelConnections, matchedTrialDoses, summarizeEvidenceChain } from "./evidence-chain-summary";
+import { formCompatibilityLabel, groupLabelConnections, matchedTrialDoses, summarizeEvidenceChain } from "./evidence-chain-summary";
 import type { DualTrack } from "./dossier-utils";
 
 type Node = {
@@ -58,20 +58,12 @@ export function DualTrackOptions({ track, graph }: { track: DualTrack; graph: Gr
   const labelAvailable = graph?.edges.some((edge) => edge.relation_type === "HAS_LABEL_INGREDIENT" && edge.review_status !== "rejected"
     && graph.nodes.some((node) => node.id === edge.source_id && node.node_type === "Product" && node.review_status !== "rejected")
     && graph.nodes.some((node) => node.id === edge.target_id && node.node_type === "Ingredient" && node.review_status !== "rejected"));
-  const generalReady = track.path_c_status !== "label_unavailable" && labelAvailable && track.general_search_status === "completed" && track.general_sources.length > 0;
+  const generalReady = track.path_c_status !== "label_unavailable" && track.path_c_status !== "copy_unavailable" && labelAvailable && track.general_search_status === "completed" && track.general_sources.length > 0;
   const doseList = (studies: typeof doses) => <ul className="gp-dose-list">{studies.map((study) => <li key={study.id}>
     <span className="gp-dose-pill">{study.ingredients.join(" + ")} — {study.form} · Trial dose: {study.dose}</span>
     <span className={`gp-form-badge gp-form-${study.compatibility}`}>
-      {study.compatibility === "match" ? "Whole-Food / Powder Match"
-        : study.compatibility === "different" ? "Concentrated Extract / Juice"
-          : study.compatibility === "unspecified" ? "Form Unspecified in Retrieved Excerpt" : "Form Needs Review"}
+      {formCompatibilityLabel(study.compatibility)}
     </span>
-    <span className="gp-form-note">{study.compatibility === "match" ? "Potential form match — verify ingredient part, preparation and dose offline."
-      : study.compatibility === "unspecified" ? "Check the full-text Methods section for form and dose."
-        : study.compatibility === "different" ? study.productIsPowder
-          ? "Different form than product powder — R&D should assess applicability to both paths."
-          : "Compare the study preparation with the product form."
-          : "R&D should compare study and product forms and doses."}</span>
     <span className="gp-dose-source">{sourceLink(study.sourceUrl, study.title) || study.title}</span>
   </li>)}</ul>;
   return <div className="gp-copy-options">
@@ -79,7 +71,9 @@ export function DualTrackOptions({ track, graph }: { track: DualTrack; graph: Gr
       <p className="gp-copy-kicker">Option 1 · Path C</p>
       <h4>{generalReady ? "Ready to advance to review" : "Evidence review needed"}</h4>
       <p className="gp-copy-type">General wellness · Public-label draft</p>
-      {track.path_c_status === "label_unavailable" && /^Product label facts could not be verified/.test(track.path_c.copy)
+      {track.path_c_status === "copy_unavailable"
+        ? <p className="gp-copy-availability">Marketing copy could not be generated. Retry the audit or draft copy for review.</p>
+        : track.path_c_status === "label_unavailable" && /^Product label facts could not be verified/.test(track.path_c.copy)
         ? <p className="gp-copy-availability">Headline unavailable until label facts can be checked.</p>
         : <><p className="gp-copy-headline">{track.path_c.copy}</p>
           <p className="gp-copy-explanation"><strong>Why this works:</strong> {track.path_c.why}</p>

@@ -44,6 +44,7 @@ export interface StudyFacts {
   population: string | null;
   dose: string | null;
   form: string | null;
+  route?: string | null;
   material_kind: "isolated" | "whole_food" | "blend" | "unknown";
   ingredients: string[];
   outcomes: string[];
@@ -168,7 +169,7 @@ export function buildPrototypeGraph(input: GraphInput): { nodes: GraphNode[]; ed
     const studyNode = addNode("Study", study.title, {
       evidence_id: study.evidence_id, design: study.design, study_kind: study.study_kind,
       sample_size: study.sample_size, year: study.year, population: study.population,
-      dose: study.dose, form: study.form, material_kind: study.material_kind,
+      dose: study.dose, form: study.form, route: study.route ?? null, material_kind: study.material_kind,
       tested_ingredient_count: study.ingredients.length,
     }, study.source_url);
     const outcomeTargets = new Set<string>();

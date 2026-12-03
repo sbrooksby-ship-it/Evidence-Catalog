@@ -25,7 +25,7 @@ import { toast } from "sonner";
 import GlassEvidenceFolder from "./components/glass-evidence-folder";
 import EvidenceChainPanel from "./components/evidence-chain-panel";
 import ReviewPackageForm from "./components/review-package-form";
-import { parseDualTrack, parseStudySources, reportField, splitStudySources, type DualTrack, type StudySourceDisplay } from "./components/dossier-utils";
+import { parseDiscussionVariations, parseDualTrack, parseStudySources, reportField, splitStudySources, type DualTrack, type StudySourceDisplay } from "./components/dossier-utils";
 
 type ChatMessage = {
   role: "user" | "assistant" | "system";
@@ -1068,7 +1068,7 @@ export default function MarketingWorkspace() {
                 <div className="fd-dossier-chat-heading"><h4><MessageSquare aria-hidden="true" /> Follow-up discussion</h4><span>{threadMessages.length} messages</span></div>
                 <div className="fd-dossier-chat-log" role="log" aria-live="polite" aria-label="Claim audit discussion">
                   {threadMessages.length === 0 && <p className="fd-thread-empty">Ask the Claims Researcher to clarify a finding or suggest a revision.</p>}
-                  {threadMessages.map((message) => <div key={message.id} className={`fd-dossier-message${message.role === "user" ? " is-user" : ""}`}><span>{message.role === "user" ? "You" : "Claims Researcher"}</span><p>{message.content}</p></div>)}
+                  {threadMessages.map((message) => <div key={message.id} className={`fd-dossier-message${message.role === "user" ? " is-user" : ""}`}><span>{message.role === "user" ? "You" : "Claims Researcher"}</span><p>{message.role === "assistant" ? parseDiscussionVariations(message.content).text : message.content}</p></div>)}
                   {threadSending && <p className="fd-thread-empty" role="status">Preparing a reply…</p>}
                 </div>
                 <form className="fd-thread-compose" onSubmit={sendThreadMessage}>
@@ -1077,7 +1077,9 @@ export default function MarketingWorkspace() {
                   <button type="submit" disabled={threadSending || !threadInput.trim() || !supabase} aria-label="Send discussion message"><Send aria-hidden="true" /></button>
                 </form>
               </div>
-              {selectedClaim.status === "completed" && <ReviewPackageForm key={selectedClaim.id} submissionId={selectedClaim.id} claim={selectedClaim.proposed_claim} track={selectedClaim.dual_track} headers={verifiedHeaders} />}
+              {selectedClaim.status === "completed"
+                ? <ReviewPackageForm key={selectedClaim.id} submissionId={selectedClaim.id} claim={selectedClaim.proposed_claim} track={selectedClaim.dual_track} headers={verifiedHeaders} discussionVariations={threadMessages.filter((message) => message.role === "assistant").flatMap((message) => parseDiscussionVariations(message.content).variations)} />
+                : <div className="fd-review-package"><h4>Send to Review Package</h4><p>{selectedClaim.status === "failed" ? "The dossier could not be completed. Retry the study search before sending it for review." : "The dossier is still being prepared. Review options will appear here when the results are ready."}</p></div>}
             </section>}
           </section>
 

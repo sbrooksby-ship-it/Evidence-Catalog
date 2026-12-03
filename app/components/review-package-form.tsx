@@ -1,12 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import type { DualTrack } from "./dossier-utils";
+import type { DiscussionVariation, DualTrack } from "./dossier-utils";
 
 type Props = {
   submissionId: string;
   claim: string;
   track: DualTrack | null;
+  discussionVariations: DiscussionVariation[];
   headers: () => Promise<Record<string, string>>;
 };
 
@@ -23,13 +24,15 @@ function parseScreening(value: unknown): Screening[] {
   });
 }
 
-export default function ReviewPackageForm({ submissionId, claim, track, headers }: Props) {
+export default function ReviewPackageForm({ submissionId, claim, track, discussionVariations, headers }: Props) {
   const options = [
-    ...(track?.path_c_status !== "label_unavailable" && track?.path_c ? [track.path_c, ...(track.path_c_alternatives ?? [])] : [])
+    ...(track?.path_c_status !== "label_unavailable" && track?.path_c_status !== "copy_unavailable" && track?.path_c ? [track.path_c, ...(track.path_c_alternatives ?? [])] : [])
       .map((option) => ({ path: "C" as const, copy: option.copy })),
     { path: "A" as const, copy: track?.path_a.copy || claim },
-  ];
-  const [selected, setSelected] = useState<boolean[]>(() => options.map(() => false));
+    ...discussionVariations,
+  ].filter((option, index, all) => all.findIndex((other) => other.path === option.path && other.copy === option.copy) === index);
+  const optionKey = (option: DiscussionVariation) => JSON.stringify([option.path, option.copy]);
+  const [selected, setSelected] = useState<string[]>([]);
   const [name, setName] = useState("");
   const [department, setDepartment] = useState("");
   const [channel, setChannel] = useState("");
@@ -44,7 +47,7 @@ export default function ReviewPackageForm({ submissionId, claim, track, headers 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const variations = [
-      ...options.filter((_, index) => selected[index]),
+      ...options.filter((option) => selected.includes(optionKey(option))),
       ...additionalC.split("\n").map((copy) => copy.trim()).filter(Boolean).map((copy) => ({ path: "C" as const, copy })),
       ...additionalA.split("\n").map((copy) => copy.trim()).filter(Boolean).map((copy) => ({ path: "A" as const, copy })),
     ];
@@ -81,11 +84,15 @@ export default function ReviewPackageForm({ submissionId, claim, track, headers 
 
   return <form className="fd-review-package" onSubmit={submit}>
     <h4>Send to Review Package</h4>
-    <p>Select dossier copy or paste follow-up variations. Ivy checks each against this dossier; unrelated claims need a new search. This is not approval.</p>
+    <p>Select dossier copy or Ivy’s suggestions from the discussion. You can also paste variations below. Ivy checks each against this dossier; unrelated claims need a new search. This is not approval.</p>
     <fieldset disabled={busy || submitted}>
       <legend>Choose copy for this package</legend>
-      {options.map((option, index) => <label className="fd-review-choice" key={`${option.path}-${index}`}>
-        <input type="checkbox" checked={selected[index] || false} onChange={(event) => setSelected((previous) => previous.map((value, i) => i === index ? event.target.checked : value))} />
+      {options.map((option) => <label className="fd-review-choice" key={optionKey(option)}>
+        <input type="checkbox" checked={selected.includes(optionKey(option))} onChange={(event) => {
+          const key = optionKey(option);
+          const checked = event.target.checked;
+          setSelected((previous) => checked ? [...previous, key] : previous.filter((value) => value !== key));
+        }} />
         <span><strong>Path {option.path}</strong> · {option.copy}</span>
       </label>)}
       <label className="fd-field"><span className="fd-field-label">Additional Path C variations — one per line</span>
@@ -105,6 +112,6 @@ export default function ReviewPackageForm({ submissionId, claim, track, headers 
     </fieldset>
     {message && <p role="status">{message}</p>}
     {screening.length > 0 && <ul>{screening.map((item, index) => <li key={index}><strong>Path {item.path}: {item.copy}</strong> — {item.verdict === "new_search" ? "New search or different path needed. " : "Within dossier scope; review required. "}{item.explanation}</li>)}</ul>}
-    {submitted && <button type="button" onClick={() => { setSubmitted(false); setSelected(options.map(() => false)); setAdditionalC(""); setAdditionalA(""); setScreening([]); setMessage(""); }}>Start another package</button>}
+    {submitted && <button type="button" onClick={() => { setSubmitted(false); setSelected([]); setAdditionalC(""); setAdditionalA(""); setScreening([]); setMessage(""); }}>Start another package</button>}
   </form>;
 }

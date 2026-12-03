@@ -31,6 +31,17 @@ function isWholePowder(form: string): boolean {
   return /\b(?:powder(?:ed)?|powdering)\b/i.test(form) && !/\b(?:extract|juice|concentrat\w*|isolat\w*)\b/i.test(form);
 }
 
+export function formCompatibilityLabel(compatibility: string): string {
+  switch (compatibility) {
+    case "route_mismatch": return "Route Mismatch (Topical — Not Oral)";
+    case "route_review": return "Oral / Topical Routes — Check Methods";
+    case "match": return "Whole-Food / Powder Match";
+    case "different": return "Concentrated Extract / Juice";
+    case "unspecified": return "Form Unspecified in Retrieved Excerpt";
+    default: return "Form Needs Review";
+  }
+}
+
 export function groupLabelConnections<T extends SummaryEdge>(edges: T[], nodes: SummaryNode[]): T[][] {
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const groups = new Map<string, T[]>();
@@ -70,6 +81,7 @@ export function matchedTrialDoses(nodes: SummaryNode[], edges: SummaryEdge[]) {
     if (!ingredients.length) return [];
     const dose = typeof study.properties.dose === "string" && study.properties.dose.trim() ? study.properties.dose : "Not reported";
     const form = reportedForm(study.properties.form);
+    const route = reportedForm(study.properties.route);
     const productForms = tested.flatMap((edge) => labelEdges.filter((label) => label.target_id === edge.target_id).flatMap((label) => {
       const observations = label.properties.label_observations;
       return Array.isArray(observations) && observations.length
@@ -77,12 +89,22 @@ export function matchedTrialDoses(nodes: SummaryNode[], edges: SummaryEdge[]) {
         : [reportedForm(label.properties.form)];
     }));
     const productIsPowder = productForms.length > 0 && productForms.every((value) => value !== null && isWholePowder(value));
-    const concentrated = form !== null && /\b(?:extract(?:s|ed)?|juice|concentrat\w*|isolat\w*)\b/i.test(form)
-      && !/\b(?:no|not|without|non)[-\s]+(?:\w+[-\s]+){0,2}(?:extract|juice|concentrat\w*|isolat\w*)\b/i.test(form);
-    const compatibility = !form ? "unspecified" : concentrated ? "different"
+    const isConcentrated = (value: string) => /\b(?:extract(?:s|ed)?|juice|concentrat\w*|isolat\w*)\b/i.test(value)
+      && !/\b(?:no|not|without|non)[-\s]+(?:\w+[-\s]+){0,2}(?:extract|juice|concentrat\w*|isolat\w*)\b/i.test(value);
+    const titleForm = isConcentrated(study.label) ? study.label.match(/\b(?:seed\s+extract|extract(?:s|ed)?|juice|concentrat\w*|isolat\w*)\b/i)?.[0] : null;
+    const concentrated = (form !== null && isConcentrated(form)) || Boolean(titleForm);
+    const topical = [route, form, study.label].some((value) => value !== null
+      && /\b(?:topical(?:ly)?|dermal|cream|lotion|ointment|applied to (?:the )?skin)\b/i.test(value)
+      && !/\b(?:not|non|without)[-\s]+(?:topical|dermal)\b/i.test(value));
+    const oral = [route, form, study.label].some((value) => value !== null
+      && /\b(?:oral(?:ly)?|ingest(?:ed|ion)?)\b/i.test(value)
+      && !/\b(?:not|non|without)[-\s]+oral\b/i.test(value));
+    const compatibility = topical ? oral ? "route_review" : "route_mismatch" : concentrated ? "different" : !form ? "unspecified"
       : study.properties.tested_ingredient_count === 1 && tested.length === 1 && study.properties.material_kind === "whole_food"
         && productIsPowder && isWholePowder(form) && /\bwhole\b/i.test(form) ? "match" : "review";
-    return [{ id: study.id, title: study.label, ingredients, dose, form: form || "Not specified", compatibility, productIsPowder, sourceUrl: study.source_url || null }];
+    const displayForm = titleForm && (!form || !isConcentrated(form))
+      ? `${form || "Not specified"} (title mentions ${titleForm}; verify preparation)` : form || "Not specified";
+    return [{ id: study.id, title: study.label, ingredients, dose, form: displayForm, compatibility, productIsPowder, sourceUrl: study.source_url || null }];
   });
 }
 

@@ -16,14 +16,31 @@ require.extensions[".tsx"] = (module, filename) => {
 const { buildPrototypeGraph, graphWarnings, isAllowedReviewer, labelImageUrls } = require("../prototype-graph.ts");
 const { groupLabelConnections, matchedTrialDoses, summarizeEvidenceChain } = require("../app/components/evidence-chain-summary.ts");
 const { extractClaimStudyFacts, generateClaimEvidenceGraph, handlePrototypeRequest, loadCompletedClaimGraph, mergeSavedStudyFacts, prepareClaimResearch, summarizeLabelFacts } = require("../prototype-service.ts");
-const { parseDualTrack, parseStudySources, reportField, splitStudySources } = require("../app/components/dossier-utils.ts");
+const { parseDiscussionVariations, parseDualTrack, parseStudySources, reportField, splitStudySources } = require("../app/components/dossier-utils.ts");
+const ReviewPackageForm = require("../app/components/review-package-form.tsx").default;
 const { DualTrackOptions, default: EvidenceChainPanel } = require("../app/components/evidence-chain-panel.tsx");
 const React = require("react");
 const { renderToStaticMarkup } = require("react-dom/server");
 const { buildReviewRow, parseReviewScreen, REVIEW_HEADERS } = require("../review-package.ts");
-const worker = require("../worker.ts").default;
+const { default: worker, validPathCHeadline } = require("../worker.ts");
 const oauthToken = `header.${Buffer.from(JSON.stringify({ amr: [{ method: "oauth" }] })).toString("base64url")}.signature`;
 const passwordToken = `header.${Buffer.from(JSON.stringify({ amr: [{ method: "password" }] })).toString("base64url")}.signature`;
+
+test("discussion copy variations appear as selectable review options without displaying markup", () => {
+  const parsed = parseDiscussionVariations("Try this: [REVIEW_COPY:C]A brighter daily ritual.[/REVIEW_COPY]\nOr [REVIEW_COPY:A]Supports skin hydration.[/REVIEW_COPY]");
+  assert.equal(parsed.text, "Try this: “A brighter daily ritual.”\nOr “Supports skin hydration.”");
+  assert.deepEqual(parsed.variations, [{ path: "C", copy: "A brighter daily ritual." }, { path: "A", copy: "Supports skin hydration." }]);
+  const invalid = parseDiscussionVariations("[REVIEW_COPY:C][/REVIEW_COPY] [REVIEW_COPY:A]unfinished");
+  assert.equal(invalid.variations.length, 0);
+  assert.match(invalid.text, /unfinished/);
+  const html = renderToStaticMarkup(React.createElement(ReviewPackageForm, {
+    submissionId: "id", claim: "Original claim", track: null, discussionVariations: parsed.variations, headers: async () => ({}),
+  }));
+  assert.match(html, /A brighter daily ritual/);
+  assert.match(html, /Supports skin hydration/);
+  assert.match(html, /Send to Review Package/);
+  assert.equal((html.match(/type="checkbox"/g) || []).length, 3);
+});
 
 test("review package maps selected variations and study details to the exact queue columns", () => {
   const c = { path: "C", copy: "Make every day colorful", verdict: "related", explanation: "General wellness." };
@@ -284,6 +301,40 @@ test("study form triage retains all trials and only suggests a match when produc
   assert.equal(matchedTrialDoses(graph.nodes, graph.edges)[0].compatibility, "review");
 });
 
+test("topical routes and title preparation cues are flagged without removing matched trials", () => {
+  const input = graphInput();
+  input.studies = [
+    { ...input.studies[0], title: "Ginger skin study", route: "topical cream", form: "cream" },
+    { ...input.studies[0], title: "Ginger seed extract clinical trial", route: "oral", form: "supplement" },
+    { ...input.studies[0], title: "Ginger juice clinical trial", route: null, form: null },
+    { ...input.studies[0], title: "Ginger non-extract whole powder trial", route: "oral", form: "whole powder" },
+    { ...input.studies[0], title: "Ginger combined trial", route: "oral and topical", form: "cream and capsules" },
+  ].map((study, index) => ({ ...study, source_url: `https://example.test/route-${index}`, study_kind: "human",
+    design: "Human randomized controlled trial", material_kind: "whole_food" }));
+  const graph = buildPrototypeGraph(input);
+  const trials = matchedTrialDoses(graph.nodes, graph.edges);
+  assert.deepEqual(trials.map((trial) => trial.compatibility), ["route_mismatch", "different", "different", "match", "route_review"]);
+  assert.match(trials[1].form, /supplement \(title mentions seed extract; verify preparation\)/i);
+  assert.match(trials[2].form, /title mentions juice/i);
+  const track = { path_a: { copy: "Supports digestion", why: "Check dose" }, path_c: { copy: "Nourish your day", why: "Made with ginger." }, general_search_status: "completed", general_sources: [] };
+  const html = renderToStaticMarkup(React.createElement(DualTrackOptions, { track, graph }));
+  assert.match(html, /Route Mismatch \(Topical — Not Oral\)/);
+  assert.match(html, /Concentrated Extract \/ Juice/);
+  assert.doesNotMatch(html, /R&amp;D should compare study and product forms and doses/);
+  assert.equal((html.match(/R&amp;D must compare the private formulation/g) || []).length, 1);
+});
+
+test("Path C format checks reject beverage wording, embellished label names, and overlong sentence counts", () => {
+  const names = ["Wild Blueberry", "Papaya"];
+  assert.equal(validPathCHeadline("Nourish your day with Wild Blueberry and Papaya capsules.", names), true);
+  assert.equal(validPathCHeadline("Drink in a brighter day with Papaya.", names), false);
+  assert.equal(validPathCHeadline("Discover fresh Papaya in your daily routine.", names), false);
+  assert.equal(validPathCHeadline("Enjoy raw Wild Blueberry every day.", names), false);
+  assert.equal(validPathCHeadline("One. Two. Three.", names), false);
+  assert.equal(validPathCHeadline("A bright start. A colorful day!", names), true);
+  assert.equal(validPathCHeadline("A 2.5 g daily serving for your day.", names), true);
+});
+
 test("normalized ingredient and cognitive endpoint matches produce candidate paths and trial counts", () => {
   const input = graphInput();
   input.claimOutcomes = ["Cognitive function"];
@@ -314,10 +365,11 @@ test("normalized ingredient and cognitive endpoint matches produce candidate pat
 test("saved dossier facts merge only with the same study source", () => {
   const study = { ...graphInput().studies[0], study_kind: "unknown", design: null, dose: null, sample_size: null, ingredients: [], outcomes: [] };
   const sources = [{ sourceUrl: study.source_url, content: "Study excerpt", title: study.title, evidenceId: study.evidence_id }];
-  const block = "Study: Ginger study\nSource: https://example.test/study\nStudy design: Human RCT\nSample size: 40\nDose: 500 mg\nForm / Preparation: seed extract\nTested ingredients: Ginger\nMeasured outcomes: Digestive comfort";
+  const block = "Study: Ginger study\nSource: https://example.test/study\nStudy design: Human RCT\nSample size: 40\nDose: 500 mg\nForm / Preparation: seed extract\nAdministration route: topical\nTested ingredients: Ginger\nMeasured outcomes: Digestive comfort";
   const [merged] = mergeSavedStudyFacts([study], sources, block);
   assert.deepEqual([merged.study_kind, merged.sample_size, merged.dose, merged.ingredients, merged.outcomes], ["human", "40", "500 mg", ["Ginger"], ["Digestive comfort"]]);
   assert.equal(merged.form, "extract");
+  assert.equal(merged.route, "topical");
   assert.equal(mergeSavedStudyFacts([{ ...study, form: null }], sources, block)[0].form, "seed extract");
   assert.equal(parseStudySources(block, null)[0].form, "seed extract");
   assert.deepEqual(mergeSavedStudyFacts([study], sources, block.replace("example.test/study", "example.test/other")), [study]);
@@ -330,13 +382,14 @@ test("semantic outcome matches refer only to extracted study and claim outcomes"
   const sources = [{ title: "Study", sourceUrl: "https://example.test/study", evidenceId: null, content: "Trial measured exercise endurance." }];
   const result = { claim_outcomes: ["Physical performance"], claim_population: null, studies: [{
     index: 0, design: "Human RCT", study_kind: "human", sample_size: null, year: null, population: null,
-    dose: null, form: null, material_kind: "unknown", ingredients: ["Ginger"], outcomes: ["exercise endurance"],
+    dose: null, form: null, route: "topical cream", material_kind: "unknown", ingredients: ["Ginger"], outcomes: ["exercise endurance"],
     outcome_matches: [{ measured: "exercise endurance", claim: "Physical performance" }],
   }] };
   global.fetch = async () => Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(result) }] } }] });
   try {
     const extracted = await extractClaimStudyFacts({ GEMINI_API_KEY: "test" }, "Supports physical performance", sources, input.panels);
     const graph = buildPrototypeGraph({ ...input, claimOutcomes: extracted.outcomes, studies: extracted.studies });
+    assert.equal(graph.nodes.find((node) => node.node_type === "Study").properties.route, "topical cream");
     const outcomeEdge = graph.edges.find((edge) => edge.relation_type === "MEASURED_OUTCOME");
     assert.equal(outcomeEdge.properties.measured_outcome, "exercise endurance");
     assert.equal(graph.nodes.find((node) => node.id === outcomeEdge.target_id).label, "Physical performance");
@@ -452,6 +505,8 @@ test("follow-up uses authorized saved dossier, graph, reviews and both study tra
     assert.equal(result.status, 200);
     const prompt = JSON.parse(calls.find((call) => call.target.includes(":generateContent")).init.body).systemInstruction.parts[0].text;
     for (const value of ["Supports digestion", "Whole-food nutrition", "Ginger trial excerpt", "General nutrition review excerpt", "10 g", "50 mg", "approved", "No new search was run"]) assert.ok(prompt.includes(value), value);
+    assert.match(prompt, /\[REVIEW_COPY:C\]/);
+    assert.match(prompt, /\[REVIEW_COPY:A\]/);
     assert.ok(!calls.some((call) => /firecrawl|batchEmbedContents/.test(call.target)));
     const saved = await loadCompletedClaimGraph(env, claimId, "Supports digestion");
     assert.equal(saved.edges.find((edge) => edge.relation_type === "TESTED_INGREDIENT").review_status, "approved");
@@ -782,7 +837,7 @@ for (const [selectedTrack, generalFails, graphFails, retryHeadline] of [["path_a
     assert.equal(JSON.parse(calls.find((call) => call.target.endsWith("/v2/scrape")).init.body).url, "https://balanceofnature.com/products/fruits-veggies");
     const completion = calls.filter((call) => call.target.includes("/rest/v1/claim_submissions") && call.init.method === "PATCH").map((call) => JSON.parse(call.init.body)).find((body) => body.status === "completed");
     assert.ok(completion.supporting_study.indexOf("Spinach trial") < completion.supporting_study.indexOf("General review"));
-    assert.match(completion.supporting_study, /Tested ingredients: Spinach\nDose: 500 mg\nForm \/ Preparation: freeze-dried whole powder\nStudy design: Human randomized controlled trial\nStudy type: human\nSample size: 40/);
+    assert.match(completion.supporting_study, /Tested ingredients: Spinach\nDose: 500 mg\nForm \/ Preparation: freeze-dried whole powder\nAdministration route: Not reported\nStudy design: Human randomized controlled trial\nStudy type: human\nSample size: 40/);
     assert.equal(completion.dual_track.path_c.copy, retryHeadline ? Array(24).fill("spinach").join(" ") : "Contains spinach");
     assert.equal(auditAttempts, retryHeadline ? 2 : 1);
     assert.equal(completion.dual_track.path_a.copy, "Feel your best every day");
@@ -896,8 +951,8 @@ for (const [product, names, other, amount] of [
 });
 
 for (const [product, names, other] of [
-  ["Fruits", ["Apple", "Banana", "Wild Blueberry", "Grape", "Tomato"], "Spinach"],
-  ["Veggies", ["Broccoli", "Spinach", "Garlic", "Kale", "Carrot"], "Wild Blueberry"],
+  ["Fruits", ["Apple", "Banana", "Wild Blueberry", "Grape", "Tomato", "Papaya"], "Spinach"],
+  ["Veggies", ["Broccoli", "Spinach", "Garlic", "Kale", "Carrot", "Celery"], "Wild Blueberry"],
 ]) test(`${product} audit scopes both searches, graph and Path C facts to that bottle`, async () => {
   const originalFetch = global.fetch;
   const calls = [];
@@ -924,7 +979,7 @@ for (const [product, names, other] of [
       const prompt = parts[0].text;
       let result;
       if (parts.some((part) => part.inlineData)) result = { panels: [panel(product, 0, names), panel("Other bottle", 1, [other])] };
-      else if (prompt.startsWith("Select the 5 or 6")) result = { ingredients: names, outcomes: ["fatigue"] };
+      else if (prompt.startsWith("Select the 5 or 6")) result = { ingredients: names.slice(0, 5), outcomes: ["fatigue"] };
       else if (prompt.startsWith("Extract candidate graph facts")) {
         const studies = JSON.parse(prompt.split("\nStudies: ")[1]);
         result = { claim_outcomes: ["fatigue"], claim_population: null, studies: studies.map((study) => ({
@@ -936,6 +991,10 @@ for (const [product, names, other] of [
         topic_title: "Vitality", ai_evaluation: "Review the label and evidence.",
         dual_track: { path_a: { copy: "Supports vitality", why: "Check dose" }, path_c: { copy: "Whole-food nutrition", why: "Check the label" } },
       };
+      else if (prompt.startsWith("You are a seasoned health")) result = { options: [
+        { copy: "Drink in the day.", why: "Copy." },
+        { copy: `A colorful day with ${names[5]} capsules.`, why: "Label facts." },
+      ] };
       else throw new Error(`Unexpected Gemini prompt: ${prompt.slice(0, 60)}`);
       return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(result) }] } }] });
     }
@@ -968,7 +1027,12 @@ for (const [product, names, other] of [
     assert.ok(!labelSection.includes(other));
     const completion = calls.filter((call) => call.target.includes("/rest/v1/claim_submissions") && call.init.method === "PATCH")
       .map((call) => JSON.parse(call.init.body)).find((body) => body.status === "completed");
-    assert.equal(completion.dual_track.path_c.copy, "Whole-food nutrition");
+    const copyPrompt = JSON.parse(calls.find((call) => call.target.includes(":generateContent")
+      && JSON.parse(call.init.body).contents[0].parts[0].text.startsWith("You are a seasoned health")).init.body).contents[0].parts[0].text;
+    assert.ok(copyPrompt.includes(names[5]));
+    assert.ok(!copyPrompt.includes(other));
+    assert.match(copyPrompt, /capsule supplement, not a drink/);
+    assert.equal(completion.dual_track.path_c.copy, `A colorful day with ${names[5]} capsules.`);
   } finally { global.fetch = originalFetch; }
 });
 

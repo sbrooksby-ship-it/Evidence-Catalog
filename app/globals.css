@@ -640,6 +640,8 @@ h1 { font-family: 'Newsreader', Georgia, serif; font-size: clamp(36px, 4vw, 51px
 .gp-form-badge { padding: 4px 8px; border-radius: 12px; color: #6a4d16; background: #f8eaca; font-weight: 700; }
 .gp-form-match { color: #285d3b; background: #e0f0df; }
 .gp-form-different { color: #8a4332; background: #fae4db; }
+.gp-form-route_mismatch { color: #8d3224; background: #fae3de; }
+.gp-form-route_review { color: #8d3224; background: #fae3de; }
 .gp-form-note { flex-basis: 100%; color: #59665c; line-height: 1.4; }
 .gp-dose-source { color: #657369; overflow-wrap: anywhere; }
 .gp-more-trials { margin-top: 8px; color: #654711; font-size: 11px; }

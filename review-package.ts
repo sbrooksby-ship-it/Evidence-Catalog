@@ -1,5 +1,5 @@
 import { parseDualTrack, parseStudySources, reportField, splitStudySources } from "./app/components/dossier-utils";
-import { matchedTrialDoses, type SummaryEdge, type SummaryNode } from "./app/components/evidence-chain-summary";
+import { formCompatibilityLabel, matchedTrialDoses, type SummaryEdge, type SummaryNode } from "./app/components/evidence-chain-summary";
 
 export const REVIEW_HEADERS = [
   "Claim_ID", "Submission_Date", "Submitter_Name", "Department", "Product_SKU", "Public_Label_Facts", "Channel",
@@ -64,12 +64,11 @@ export function buildReviewRow(data: ReviewData): string[] {
   const studyColumns = (study: typeof studies[number] | undefined) => {
     if (!study) return Array<string>(6).fill("Not available");
     const match = matched.find((item) => item.sourceUrl === study.url);
-    const badges: Record<string, string> = { match: "Whole-Food / Powder Match", unspecified: "Form Unspecified in Retrieved Excerpt", different: "Concentrated Extract / Juice", review: "Form Needs Review" };
     return [
       studyLink(study),
       `${study.design || "Design not reported"}; n: ${study.sampleSize || "Not reported"}`,
-      study.testedIngredients || "Not reported", study.dose || "Not reported", study.form || "Not reported",
-      match ? badges[match.compatibility] : "Not assessed",
+      study.testedIngredients || "Not reported", study.dose || "Not reported", match?.form || study.form || "Not reported",
+      match ? formCompatibilityLabel(match.compatibility) : "Not assessed",
     ];
   };
   const general = track?.general_sources ?? [];
