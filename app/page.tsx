@@ -717,11 +717,14 @@ export default function MarketingWorkspace() {
 
       const reply = payload.reply.trim();
       const auditReady = reply.match(/\[AUDIT_READY:\s*([^\]]+)\]\s*$/);
-      const assistantContent = auditReady ? reply.slice(0, auditReady.index).trim() : reply;
+      const strippedContent = auditReady ? reply.slice(0, auditReady.index).trim() : reply;
       const replyWorkshoppedClaim = typeof payload.workshoppedClaim === "string"
         && payload.workshoppedClaim.trim().length <= 180
         ? payload.workshoppedClaim.trim()
         : auditReady?.[1].trim();
+      const assistantContent = replyWorkshoppedClaim && !strippedContent.includes(replyWorkshoppedClaim)
+        ? `${strippedContent}\n\n“${replyWorkshoppedClaim}”`.trim()
+        : strippedContent;
       const studySources = parseChatStudySources(payload.studySources);
       const assistantMessage: ChatMessage = {
         role: "assistant",
