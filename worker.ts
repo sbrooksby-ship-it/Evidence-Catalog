@@ -1682,6 +1682,51 @@ function studyPriority(study: StudyFacts, plan: ClaimResearchPlan, claimOutcomes
   return (matched ? 100 : 0) + (randomized ? 30 : intervention ? 20 : human ? 10 : 0);
 }
 
+async function writePathCHeadline(
+  geminiApiKey: string,
+  claim: string,
+  labelFacts: unknown,
+  ingredients: string[],
+): Promise<{ copy: string; why: string } | null> {
+  const prompt = `You are a seasoned health & wellness advertising copywriter. Write ONE consumer-facing ad headline for a whole-food supplement, themed on this marketer's idea: ${JSON.stringify(claim)}.
+Anchor it to these public label facts only: ${JSON.stringify(labelFacts)}. Product ingredients: ${JSON.stringify(ingredients.slice(0, 40))}.
+Write it the way a great ad copywriter would: vivid, warm and benefit-led, in the voice of a consumer brand rather than a label or a legal notice. Keep it short and punchy, and lean on the whole-food story and a real label number where it helps. Stay with supportive structure/function language and don't invent ingredients or doses. Leave out research caveats and disclaimers; those live elsewhere in the report.
+Style examples (match the tone, not the words):
+- "Nourish your natural glow from within with whole-food phytonutrients from 31 fruits and vegetables."
+- "Fuel your body's natural antioxidant defenses with colorful whole fruits and vegetables."
+- "Bridge your daily nutrition gap with whole-food plant bioactives to support everyday vitality."
+Also write "why": a short, plain-English note for the marketer on why this copy works and rests on public label facts.
+Return JSON: {"copy": string, "why": string}.`;
+  for (const model of GEMINI_GENERATION_MODELS) {
+    try {
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": geminiApiKey },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { responseMimeType: "application/json", temperature: 0.8, maxOutputTokens: 1024 },
+          }),
+          signal: AbortSignal.timeout(15_000),
+        },
+      );
+      if (!response.ok) continue;
+      const text = extractReply(await response.json() as unknown);
+      const parsed: unknown = text ? JSON.parse(text) : null;
+      if (!isRecord(parsed) || typeof parsed.copy !== "string" || typeof parsed.why !== "string") continue;
+      const copy = parsed.copy.trim().replace(/^["“]|["”]$/g, "");
+      const why = parsed.why.trim();
+      if (copy && why && copy.length <= 300 && why.length <= 600) {
+        return { copy, why };
+      }
+    } catch (error) {
+      console.warn("Path C copywriter pass failed.", { model, error });
+    }
+  }
+  return null;
+}
+
 async function processAudit(
   recordId: string,
   env: WorkerEnvironment,
@@ -1868,6 +1913,11 @@ General nutrition search (candidate sources, not proof of product benefit):\n${g
         .every((value) => typeof value === "string" && value.trim().length > 0 && value.length <= 2000)) {
       throw new Error("Gemini returned an incomplete audit.");
     }
+
+    const polishedPathC = plan
+      ? await writePathCHeadline(geminiApiKey, claim.proposed_claim, summarizeLabelFacts(plan.panels), plan.ingredients)
+      : null;
+    if (polishedPathC) evaluation.dual_track.path_c = polishedPathC;
 
     const completeResponse = await fetch(auditRecordUrl(supabaseUrl, claim.id, "processing"), {
       method: "PATCH",
