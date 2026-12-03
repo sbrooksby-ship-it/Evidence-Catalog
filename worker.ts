@@ -1690,7 +1690,7 @@ async function writePathCHeadline(
 ): Promise<Array<{ copy: string; why: string }> | null> {
   const prompt = `You are a seasoned health & wellness advertising copywriter. Write 3 different consumer-facing ad headline options for a whole-food supplement, themed on this marketer's idea: ${JSON.stringify(claim)}.
 These are general wellness / lifestyle messages (puffery and whole-food nutrition storytelling), NOT structure/function claims. They should evoke the theme and the feeling of the brand without stating that the product affects a specific body function, organ, or health outcome (no "supports focus", "supports skin hydration", "promotes sleep" and the like). Lean on the whole-food story, the "from within" feeling, colorful produce, nourishment, daily ritual and everyday wellness.
-Anchor them to these public label facts only: ${JSON.stringify(labelFacts)}. Product ingredients: ${JSON.stringify(ingredients.slice(0, 40))}. Use a real label number where it helps, and don't invent ingredients or doses.
+Anchor them to these public label facts only: ${JSON.stringify(labelFacts)}. If the label facts are null, use no numbers or ingredient names. Product ingredients: ${JSON.stringify(ingredients.slice(0, 40))}. Use a real label number where it helps, and don't invent ingredients or doses.
 Write the way a great ad copywriter would: vivid, warm and benefit-led, in the voice of a consumer brand rather than a label or a legal notice. Give the three options distinct angles and tones. Leave out research caveats and disclaimers; those live elsewhere in the report.
 Style examples (match the tone, not the words):
 - "Nourish your natural glow from within with whole-food phytonutrients from 31 fruits and vegetables."
@@ -1916,9 +1916,12 @@ General nutrition search (candidate sources, not proof of product benefit):\n${g
       throw new Error("Gemini returned an incomplete audit.");
     }
 
-    const polishedPathC = plan
-      ? await writePathCHeadline(geminiApiKey, claim.proposed_claim, summarizeLabelFacts(plan.panels), plan.ingredients)
-      : null;
+    const polishedPathC = await writePathCHeadline(
+      geminiApiKey,
+      claim.proposed_claim,
+      plan ? summarizeLabelFacts(plan.panels) : null,
+      plan?.ingredients ?? [],
+    );
     if (polishedPathC) evaluation.dual_track.path_c = polishedPathC[0];
 
     const completeResponse = await fetch(auditRecordUrl(supabaseUrl, claim.id, "processing"), {
@@ -1927,7 +1930,7 @@ General nutrition search (candidate sources, not proof of product benefit):\n${g
       body: JSON.stringify({
         status: "completed",
         dual_track: {
-          path_c: !plan
+          path_c: !plan && !polishedPathC
             ? { copy: "Product label facts could not be verified.", why: "Review the selected product's official label before preparing or using copy." }
             : evaluation.dual_track.path_c,
           ...(polishedPathC && polishedPathC.length > 1 ? { path_c_alternatives: polishedPathC.slice(1) } : {}),
@@ -1941,6 +1944,7 @@ General nutrition search (candidate sources, not proof of product benefit):\n${g
         topic_title: claim.topic_title || (typeof evaluation.topic_title === "string" ? evaluation.topic_title : "") || "Claim Audit",
         ai_evaluation: [
           evaluation.ai_evaluation,
+          plan?.label_saved_at ? `Label facts could not be re-read from the official page, so the last saved label extraction (${plan.label_saved_at.slice(0, 10)}) was used. Confirm it against the current label.` : "",
           researchError ? `Ingredient-driven external search unavailable: ${researchError}` : "",
           targetedEvidence.externalSearchStatus === "failed" ? "Targeted external study search failed or was unavailable." : "",
           !generalEvidence || generalEvidence.externalSearchStatus === "failed" ? "General nutrition study search failed or was unavailable." : "",

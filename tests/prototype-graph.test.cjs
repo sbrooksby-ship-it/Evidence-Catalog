@@ -169,8 +169,10 @@ test("marketing options show sourced trial doses and honest missing-evidence sta
   assert.match(html, /No ingredient-matched human trials found/);
   assert.doesNotMatch(html, /Ready to advance to review/);
   html = renderToStaticMarkup(React.createElement(DualTrackOptions, { track: { ...track, path_c_status: "label_unavailable" }, graph }));
+  assert.match(html, /Label facts could not be read, so confirm any figures/);
+  html = renderToStaticMarkup(React.createElement(DualTrackOptions, { track: { ...track, path_c: { copy: "Product label facts could not be verified.", why: "Review the label." }, path_c_status: "label_unavailable" }, graph }));
   assert.match(html, /Headline unavailable until label facts can be checked/);
-  assert.doesNotMatch(html, /Nourish your day|Why this works/);
+  assert.doesNotMatch(html, /Why this works/);
   const panel = renderToStaticMarkup(React.createElement(EvidenceChainPanel, { supabase: null, submissionId: "test", claimStatus: "completed", dualTrack: track }));
   assert.equal((panel.match(/AI-generated summary/g) || []).length, 1);
   for (const step of ["Label check", "R&amp;D dose &amp; form check", "Legal sign-off"]) assert.ok(panel.includes(step));
@@ -731,7 +733,7 @@ for (const [selectedTrack, generalFails, graphFails, retryHeadline] of [["path_a
   } finally { global.fetch = originalFetch; }
 });
 
-test("ingredient search requires five distinct label ingredients and rejects invented choices", async () => {
+test("ingredient search drops invented choices and tops up from the label", async () => {
   const originalFetch = global.fetch;
   const names = ["Spinach", "Kale", "Broccoli", "Tomato", "Grape", "Blueberry"];
   let selected = ["Ginger"];
@@ -746,9 +748,13 @@ test("ingredient search requires five distinct label ingredients and rejects inv
     return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(result) }] } }] });
   };
   try {
-    await assert.rejects(prepareClaimResearch({ FIRECRAWL_API_KEY: "test", GEMINI_API_KEY: "test" }, "Supports energy", "Fruits & Veggies"), /not present on the extracted label/);
+    const topped = await prepareClaimResearch({ FIRECRAWL_API_KEY: "test", GEMINI_API_KEY: "test" }, "Supports energy", "Fruits & Veggies");
+    assert.ok(!topped.ingredients.includes("Ginger"));
+    assert.deepEqual(topped.ingredients, names.slice(0, 5));
     selected = [...names.slice(0, 4), "spinach"];
-    await assert.rejects(prepareClaimResearch({ FIRECRAWL_API_KEY: "test", GEMINI_API_KEY: "test" }, "Supports energy", "Fruits & Veggies"), /enough label ingredients/);
+    const deduped = await prepareClaimResearch({ FIRECRAWL_API_KEY: "test", GEMINI_API_KEY: "test" }, "Supports energy", "Fruits & Veggies");
+    assert.equal(new Set(deduped.ingredients).size, deduped.ingredients.length);
+    assert.ok(deduped.ingredients.length >= 5);
     selected = names.slice(0, 5);
     const plan = await prepareClaimResearch({ FIRECRAWL_API_KEY: "test", GEMINI_API_KEY: "test" }, "Supports energy", "Fruits & Veggies");
     assert.deepEqual(plan.ingredients, selected);
@@ -1086,5 +1092,28 @@ test("legacy dossier regeneration retains its cited studies even when the new se
     const graph = graphs[0];
     assert.equal(graph.p_nodes.find((node) => node.node_type === "Study").source_url, "https://example.test/original");
     assert.doesNotMatch(graphWarnings(graph.p_nodes, graph.p_edges).join("\n"), /chain is incomplete/);
+  } finally { global.fetch = originalFetch; }
+});
+
+test("label read failure falls back to the last saved label extraction", async () => {
+  const originalFetch = global.fetch;
+  const names = ["Spinach", "Kale", "Broccoli", "Tomato", "Grape", "Blueberry"];
+  const savedPanel = { name: "Panel", source_image_url: "https://balanceofnature.com/facts.jpg", serving_size: "6 capsules", blend_total: "4,021 mg", proprietary_blend: true, form: null, ingredients: names.map((name) => ({ name, form: null, dose: null })) };
+  global.fetch = async (url, init = {}) => {
+    const target = String(url);
+    if (target.includes("/v2/scrape")) throw new Error("scrape down");
+    if (target.includes("prototype_label_extractions")) {
+      assert.match(target, /product_page_url=eq\./);
+      return Response.json([{ image_urls: [savedPanel.source_image_url], extracted_facts: [savedPanel], extracted_at: "2026-12-01T10:00:00Z" }]);
+    }
+    const result = { ingredients: names.slice(0, 5), outcomes: ["fatigue"] };
+    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(result) }] } }] });
+  };
+  try {
+    const env = { FIRECRAWL_API_KEY: "test", GEMINI_API_KEY: "test", SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test" };
+    const plan = await prepareClaimResearch(env, "Supports energy", "Fruits & Veggies");
+    assert.equal(plan.label_saved_at, "2026-12-01T10:00:00Z");
+    assert.equal(plan.panels[0].blend_total, "4,021 mg");
+    assert.deepEqual(plan.ingredients, names.slice(0, 5));
   } finally { global.fetch = originalFetch; }
 });

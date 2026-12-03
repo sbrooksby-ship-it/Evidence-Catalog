@@ -79,7 +79,7 @@ export function DualTrackOptions({ track, graph }: { track: DualTrack; graph: Gr
       <p className="gp-copy-kicker">Option 1 · Path C</p>
       <h4>{generalReady ? "Ready to advance to review" : "Evidence review needed"}</h4>
       <p className="gp-copy-type">General wellness · Public-label draft</p>
-      {track.path_c_status === "label_unavailable"
+      {track.path_c_status === "label_unavailable" && /^Product label facts could not be verified/.test(track.path_c.copy)
         ? <p className="gp-copy-availability">Headline unavailable until label facts can be checked.</p>
         : <><p className="gp-copy-headline">{track.path_c.copy}</p>
           <p className="gp-copy-explanation"><strong>Why this works:</strong> {track.path_c.why}</p>
@@ -89,6 +89,7 @@ export function DualTrackOptions({ track, graph }: { track: DualTrack; graph: Gr
           </div>)}</>}
       {track.general_search_status !== "completed" && <p className="gp-copy-availability">General nutrition search unavailable.</p>}
       {track.general_search_status === "completed" && track.general_sources.length === 0 && <p className="gp-copy-availability">No general nutrition sources were found.</p>}
+      {track.path_c_status === "label_unavailable" && !/^Product label facts could not be verified/.test(track.path_c.copy) && <p className="gp-copy-availability">Label facts could not be read, so confirm any figures against the official label.</p>}
       {!labelAvailable && track.path_c_status !== "label_unavailable" && <p className="gp-copy-availability">Label evidence is unavailable in the graph.</p>}
     </article>
     <article className="gp-copy-card gp-copy-targeted">
