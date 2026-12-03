@@ -1023,7 +1023,15 @@ export default function MarketingWorkspace() {
                   {!selectedClaim.dual_track && <span>Not available for this dossier.</span>}
                   {selectedClaim.dual_track && <>
                     <span>Candidate sources for review; relevance and peer-review status are not verified.</span>
-                    {selectedClaim.dual_track.general_sources.map(renderStudySource)}
+                    {[...selectedClaim.dual_track.general_sources]
+                      .sort((a, b) => (b.authoritativeScore ?? 0) - (a.authoritativeScore ?? 0))
+                      .slice(0, 3).map(renderStudySource)}
+                    {selectedClaim.dual_track.general_sources.length > 3 && <details>
+                      <summary>Show all {selectedClaim.dual_track.general_sources.length} studies</summary>
+                      {[...selectedClaim.dual_track.general_sources]
+                        .sort((a, b) => (b.authoritativeScore ?? 0) - (a.authoritativeScore ?? 0))
+                        .slice(3).map(renderStudySource)}
+                    </details>}
                     {selectedClaim.dual_track.general_search_status !== "completed" && <span>General evidence search unavailable; retry the claim audit.</span>}
                     {selectedClaim.dual_track.general_search_status === "completed" && !selectedClaim.dual_track.general_sources.length && <span>No candidate sources were found.</span>}
                   </>}
