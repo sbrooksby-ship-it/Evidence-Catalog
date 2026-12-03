@@ -636,7 +636,7 @@ export default function MarketingWorkspace() {
   const renderStudySource = (study: StudySourceDisplay) => <div className="fd-study-source" key={study.url}>
     <a href={study.url} target="_blank" rel="noreferrer">{study.title}</a>
     <span>Authoritative score: {study.authoritativeScore === null ? "Not available" : study.authoritativeScore.toFixed(2)}</span>
-    {study.design && <span>AI-extracted, unverified: {study.design} · n: {study.sampleSize} · Dose: {study.dose} · Tested: {study.testedIngredients} · Outcomes: {study.outcomes}</span>}
+    {study.design && <span>AI-extracted, unverified: {study.design} · n: {study.sampleSize} · Dose: {study.dose} · Form: {study.form || "Not specified"} · Tested: {study.testedIngredients} · Outcomes: {study.outcomes}</span>}
   </div>;
   const selectedClaimStudyNotes = selectedClaim ? supportingStudyNotes(selectedClaim.supporting_study) : "";
   const claimCategoryCount = new Set(claimThreads.map((thread) => claimCategory(thread.target_tier))).size;

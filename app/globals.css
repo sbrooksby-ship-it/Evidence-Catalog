@@ -625,6 +625,10 @@ h1 { font-family: 'Newsreader', Georgia, serif; font-size: clamp(36px, 4vw, 51px
 .gp-dose-list { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
 .gp-dose-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 11px; }
 .gp-dose-pill { padding: 5px 8px; border-radius: 14px; background: #f6e8c9; color: #654711; }
+.gp-form-badge { padding: 4px 8px; border-radius: 12px; color: #6a4d16; background: #f8eaca; font-weight: 700; }
+.gp-form-match { color: #285d3b; background: #e0f0df; }
+.gp-form-different { color: #8a4332; background: #fae4db; }
+.gp-form-note { flex-basis: 100%; color: #59665c; line-height: 1.4; }
 .gp-dose-source { color: #657369; overflow-wrap: anywhere; }
 .gp-more-trials { margin-top: 8px; color: #654711; font-size: 11px; }
 .gp-more-trials summary { cursor: pointer; margin-bottom: 6px; }

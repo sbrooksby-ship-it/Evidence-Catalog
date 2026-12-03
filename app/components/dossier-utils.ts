@@ -7,6 +7,7 @@ export type StudySourceDisplay = {
   evidenceId?: string | null;
   testedIngredients?: string;
   dose?: string;
+  form?: string;
   design?: string;
   studyType?: string;
   sampleSize?: string;
@@ -81,7 +82,7 @@ export function parseStudySources(supportingStudy: string | null, evaluation: st
       const field = (name: string) => block.match(new RegExp(`^${name}:\\s*(.+)$`, "im"))?.[1]?.trim();
       sources.set(url, {
         url, title, authoritativeScore: score !== null && Number.isFinite(score) ? score : null,
-        testedIngredients: field("(?:Tested ingredients|Tested)"), dose: field("Dose"),
+        testedIngredients: field("(?:Tested ingredients|Tested)"), dose: field("Dose"), form: field("(?:Form / Preparation|Form)"),
         design: field("Study design"), studyType: field("Study type"),
         sampleSize: field("Sample size"), outcomes: field("(?:Measured outcomes|Outcomes)"),
       });

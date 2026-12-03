@@ -60,7 +60,18 @@ export function DualTrackOptions({ track, graph }: { track: DualTrack; graph: Gr
     && graph.nodes.some((node) => node.id === edge.target_id && node.node_type === "Ingredient" && node.review_status !== "rejected"));
   const generalReady = track.path_c_status !== "label_unavailable" && labelAvailable && track.general_search_status === "completed" && track.general_sources.length > 0;
   const doseList = (studies: typeof doses) => <ul className="gp-dose-list">{studies.map((study) => <li key={study.id}>
-    <span className="gp-dose-pill">{study.ingredients.join(" + ")} — 1 trial · Trial dose: {study.dose}</span>
+    <span className="gp-dose-pill">{study.ingredients.join(" + ")} — {study.form} · Trial dose: {study.dose}</span>
+    <span className={`gp-form-badge gp-form-${study.compatibility}`}>
+      {study.compatibility === "match" ? "Whole-Food / Powder Match"
+        : study.compatibility === "different" ? "Concentrated Extract / Juice"
+          : study.compatibility === "unspecified" ? "Form Unspecified in Retrieved Excerpt" : "Form Needs Review"}
+    </span>
+    <span className="gp-form-note">{study.compatibility === "match" ? "Potential form match — verify ingredient part, preparation and dose offline."
+      : study.compatibility === "unspecified" ? "Check the full-text Methods section for form and dose."
+        : study.compatibility === "different" ? study.productIsPowder
+          ? "Different form than product powder — R&D should assess applicability to both paths."
+          : "Compare the study preparation with the product form."
+          : "R&D should compare study and product forms and doses."}</span>
     <span className="gp-dose-source">{sourceLink(study.sourceUrl, study.title) || study.title}</span>
   </li>)}</ul>;
   return <div className="gp-copy-options">
@@ -78,7 +89,7 @@ export function DualTrackOptions({ track, graph }: { track: DualTrack; graph: Gr
     </article>
     <article className="gp-copy-card gp-copy-targeted">
       <p className="gp-copy-kicker">Option 2 · Path A</p>
-      <h4>Needs R&amp;D dose check</h4>
+      <h4>Needs R&amp;D dose &amp; form check</h4>
       <p className="gp-copy-type">Targeted structure/function claim</p>
       <p className="gp-copy-headline">{track.path_a.copy}</p>
       {graph ? doses.length > 0 ? <>
@@ -217,7 +228,7 @@ export default function EvidenceChainPanel({ supabase, submissionId, claimStatus
         : <p className="gp-summary-note">Recommended copy options are unavailable for this dossier.</p>}
       <ol className="gp-checklist" aria-label="Review steps">
         <li><span>1</span> Label check</li>
-        <li><span>2</span> R&amp;D dose check</li>
+        <li><span>2</span> R&amp;D dose &amp; form check</li>
         <li><span>3</span> Legal sign-off</li>
       </ol>
       <p className="gp-summary-footer">AI-generated summary — verify label facts and obtain R&amp;D/Legal sign-off before publishing.</p>

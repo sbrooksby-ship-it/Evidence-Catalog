@@ -123,7 +123,7 @@ test("marketing summary counts only active human trials tied to the claim and la
   input.studies[0].design = "randomized controlled trial";
   const graph = buildPrototypeGraph(input);
   let summary = summarizeEvidenceChain(graph.nodes, graph.edges, graphWarnings(graph.nodes, graph.edges));
-  assert.equal(summary.status, "Candidate Studies Matched — Pending R&D Dosage Review");
+  assert.equal(summary.status, "Candidate Studies Matched — Pending R&D Dose & Form Review");
   assert.match(summary.bottomLine, /1 ingredient-matched human trial/);
   assert.doesNotMatch(summary.bottomLine, /substantiated|verified/i);
   graph.edges.find((edge) => edge.relation_type === "MEASURED_OUTCOME").review_status = "rejected";
@@ -160,7 +160,8 @@ test("marketing options show sourced trial doses and honest missing-evidence sta
   let html = renderToStaticMarkup(React.createElement(DualTrackOptions, { track, graph }));
   assert.ok(html.indexOf("Option 1") < html.indexOf("Option 2"));
   assert.match(html, /Ready to advance to review/);
-  assert.match(html, /Ginger — 1 trial · Trial dose: 50 mg/);
+  assert.match(html, /Ginger — extract · Trial dose: 50 mg/);
+  assert.match(html, /Concentrated Extract \/ Juice/);
   assert.match(html, /href="https:\/\/example.test\/study"[^>]*>Ginger study/);
   graph.edges.find((edge) => edge.relation_type === "TESTED_INGREDIENT").review_status = "rejected";
   html = renderToStaticMarkup(React.createElement(DualTrackOptions, { track: { ...track, general_search_status: "failed" }, graph }));
@@ -172,8 +173,31 @@ test("marketing options show sourced trial doses and honest missing-evidence sta
   assert.doesNotMatch(html, /Nourish your day|Why this works/);
   const panel = renderToStaticMarkup(React.createElement(EvidenceChainPanel, { supabase: null, submissionId: "test", claimStatus: "completed", dualTrack: track }));
   assert.equal((panel.match(/AI-generated summary/g) || []).length, 1);
-  for (const step of ["Label check", "R&amp;D dose check", "Legal sign-off"]) assert.ok(panel.includes(step));
+  for (const step of ["Label check", "R&amp;D dose &amp; form check", "Legal sign-off"]) assert.ok(panel.includes(step));
   assert.doesNotMatch(panel, /Label Verified|Public-Label Safe/);
+});
+
+test("study form triage retains all trials and only suggests a match when product and study preparations are known", () => {
+  const input = graphInput();
+  input.studies = ["freeze-dried whole powder", "seed extract", "whole juice", null, "capsule", "non-extract whole powder"].map((form, index) => ({
+    ...input.studies[0], title: `Study ${index}`, source_url: `https://example.test/${index}`, evidence_id: `EV-${index}`,
+    study_kind: "human", design: "Human randomized controlled trial", material_kind: "whole_food", form,
+  }));
+  const graph = buildPrototypeGraph(input);
+  const trials = matchedTrialDoses(graph.nodes, graph.edges);
+  assert.deepEqual(trials.map((trial) => trial.compatibility), ["match", "different", "different", "unspecified", "review", "review"]);
+  const track = { path_a: { copy: "Supports digestion", why: "Check dose" }, path_c: { copy: "Nourish your day", why: "Made with ginger." },
+    general_search_status: "completed", general_sources: [{ url: "https://example.test/review", title: "Review" }] };
+  const html = renderToStaticMarkup(React.createElement(DualTrackOptions, { track, graph }));
+  for (const text of ["Whole-Food / Powder Match", "Concentrated Extract / Juice", "Form Unspecified in Retrieved Excerpt", "Form Needs Review", "Show 3 more matched trials"]) assert.ok(html.includes(text), text);
+  assert.match(html, /seed extract · Trial dose: 50 mg/);
+  assert.match(html, /whole juice · Trial dose: 50 mg/);
+  const label = graph.edges.find((edge) => edge.relation_type === "HAS_LABEL_INGREDIENT" && graph.nodes.find((node) => node.id === edge.target_id)?.label === "Ginger");
+  label.properties.label_observations.push({ ...label.properties.label_observations[0], form: null });
+  assert.equal(matchedTrialDoses(graph.nodes, graph.edges)[0].compatibility, "review");
+  label.properties.label_observations.pop();
+  graph.nodes.find((node) => node.label === "Study 0").properties.tested_ingredient_count = 2;
+  assert.equal(matchedTrialDoses(graph.nodes, graph.edges)[0].compatibility, "review");
 });
 
 test("normalized ingredient and cognitive endpoint matches produce candidate paths and trial counts", () => {
@@ -187,7 +211,7 @@ test("normalized ingredient and cognitive endpoint matches produce candidate pat
   const graph = buildPrototypeGraph(input);
   assert.doesNotMatch(graphWarnings(graph.nodes, graph.edges).join("\n"), /chain is incomplete/);
   const summary = summarizeEvidenceChain(graph.nodes, graph.edges, []);
-  assert.equal(summary.status, "Candidate Studies Matched — Pending R&D Dosage Review");
+  assert.equal(summary.status, "Candidate Studies Matched — Pending R&D Dose & Form Review");
   assert.deepEqual(summary.ingredients, [{ label: "Wild Blueberry", count: 2 }, { label: "Grape", count: 1 }]);
   const memoryEdge = graph.edges.find((edge) => edge.properties.measured_outcome === "episodic memory");
   assert.equal(graph.nodes.find((node) => node.id === memoryEdge.target_id).label, "Cognitive function");
@@ -206,9 +230,12 @@ test("normalized ingredient and cognitive endpoint matches produce candidate pat
 test("saved dossier facts merge only with the same study source", () => {
   const study = { ...graphInput().studies[0], study_kind: "unknown", design: null, dose: null, sample_size: null, ingredients: [], outcomes: [] };
   const sources = [{ sourceUrl: study.source_url, content: "Study excerpt", title: study.title, evidenceId: study.evidence_id }];
-  const block = "Study: Ginger study\nSource: https://example.test/study\nStudy design: Human RCT\nSample size: 40\nDose: 500 mg\nTested ingredients: Ginger\nMeasured outcomes: Digestive comfort";
+  const block = "Study: Ginger study\nSource: https://example.test/study\nStudy design: Human RCT\nSample size: 40\nDose: 500 mg\nForm / Preparation: seed extract\nTested ingredients: Ginger\nMeasured outcomes: Digestive comfort";
   const [merged] = mergeSavedStudyFacts([study], sources, block);
   assert.deepEqual([merged.study_kind, merged.sample_size, merged.dose, merged.ingredients, merged.outcomes], ["human", "40", "500 mg", ["Ginger"], ["Digestive comfort"]]);
+  assert.equal(merged.form, "extract");
+  assert.equal(mergeSavedStudyFacts([{ ...study, form: null }], sources, block)[0].form, "seed extract");
+  assert.equal(parseStudySources(block, null)[0].form, "seed extract");
   assert.deepEqual(mergeSavedStudyFacts([study], sources, block.replace("example.test/study", "example.test/other")), [study]);
   assert.deepEqual(mergeSavedStudyFacts([study], [{ ...sources[0], content: "" }], block), [study]);
 });
@@ -572,7 +599,7 @@ for (const [selectedTrack, generalFails, graphFails, retryHeadline] of [["path_a
   const studyFacts = (index, trial) => ({
     index, design: trial ? "Human randomized controlled trial" : "Narrative review",
     study_kind: "human", sample_size: trial ? "40" : null, year: null,
-    population: trial ? "adults" : null, dose: trial ? "500 mg" : null, form: null,
+    population: trial ? "adults" : null, dose: trial ? "500 mg" : null, form: trial ? "freeze-dried whole powder" : null,
     material_kind: "whole_food", ingredients: trial ? ["Spinach"] : [], outcomes: trial ? ["fatigue"] : [],
   });
   global.fetch = async (url, init = {}) => {
@@ -659,7 +686,7 @@ for (const [selectedTrack, generalFails, graphFails, retryHeadline] of [["path_a
     assert.equal(JSON.parse(calls.find((call) => call.target.endsWith("/v2/scrape")).init.body).url, "https://balanceofnature.com/products/fruits-veggies");
     const completion = calls.filter((call) => call.target.includes("/rest/v1/claim_submissions") && call.init.method === "PATCH").map((call) => JSON.parse(call.init.body)).find((body) => body.status === "completed");
     assert.ok(completion.supporting_study.indexOf("Spinach trial") < completion.supporting_study.indexOf("General review"));
-    assert.match(completion.supporting_study, /Tested ingredients: Spinach\nDose: 500 mg\nStudy design: Human randomized controlled trial\nStudy type: human\nSample size: 40/);
+    assert.match(completion.supporting_study, /Tested ingredients: Spinach\nDose: 500 mg\nForm \/ Preparation: freeze-dried whole powder\nStudy design: Human randomized controlled trial\nStudy type: human\nSample size: 40/);
     assert.equal(completion.dual_track.path_c.copy, retryHeadline ? Array(24).fill("spinach").join(" ") : "Contains spinach");
     assert.equal(auditAttempts, retryHeadline ? 2 : 1);
     assert.equal(completion.dual_track.path_a.copy, "Feel your best every day");
@@ -684,6 +711,7 @@ for (const [selectedTrack, generalFails, graphFails, retryHeadline] of [["path_a
     assert.ok(!graph.p_nodes.some((node) => node.label === "Pending R&D"));
     assert.equal(trial.properties.sample_size, "40");
     assert.equal(trial.properties.dose, "500 mg");
+    assert.equal(trial.properties.form, "freeze-dried whole powder");
     assert.ok(graph.p_edges.some((edge) => edge.source_id === trial.id && edge.relation_type === "TESTED_INGREDIENT"));
     assert.ok(graph.p_edges.some((edge) => edge.source_id === trial.id && edge.relation_type === "MEASURED_OUTCOME"));
     assert.doesNotMatch(graphWarnings(graph.p_nodes, graph.p_edges).join("\n"), /chain is incomplete/);

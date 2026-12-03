@@ -169,6 +169,7 @@ export function buildPrototypeGraph(input: GraphInput): { nodes: GraphNode[]; ed
       evidence_id: study.evidence_id, design: study.design, study_kind: study.study_kind,
       sample_size: study.sample_size, year: study.year, population: study.population,
       dose: study.dose, form: study.form, material_kind: study.material_kind,
+      tested_ingredient_count: study.ingredients.length,
     }, study.source_url);
     const outcomeTargets = new Set<string>();
     for (const outcome of Array.from(new Set(study.outcomes))) {

@@ -22,6 +22,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function reportedForm(value: unknown): string | null {
+  if (typeof value !== "string" || !value.trim() || /^(?:unknown|not (?:reported|specified|available)|n\/a|none)$/i.test(value.trim())) return null;
+  return value.trim();
+}
+
+function isWholePowder(form: string): boolean {
+  return /\b(?:powder(?:ed)?|powdering)\b/i.test(form) && !/\b(?:extract|juice|concentrat\w*|isolat\w*)\b/i.test(form);
+}
+
 export function groupLabelConnections<T extends SummaryEdge>(edges: T[], nodes: SummaryNode[]): T[][] {
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const groups = new Map<string, T[]>();
@@ -48,17 +57,32 @@ export function groupLabelConnections<T extends SummaryEdge>(edges: T[], nodes: 
 export function matchedTrialDoses(nodes: SummaryNode[], edges: SummaryEdge[]) {
   const activeNodes = new Map(nodes.filter((node) => node.review_status !== "rejected").map((node) => [node.id, node]));
   const activeEdges = edges.filter((edge) => edge.review_status !== "rejected" && activeNodes.has(edge.source_id) && activeNodes.has(edge.target_id));
-  const labelIngredients = new Set(activeEdges.filter((edge) => edge.relation_type === "HAS_LABEL_INGREDIENT").map((edge) => edge.target_id));
+  const labelEdges = activeEdges.filter((edge) => edge.relation_type === "HAS_LABEL_INGREDIENT");
+  const labelIngredients = new Set(labelEdges.map((edge) => edge.target_id));
   const outcomes = new Set(activeEdges.filter((edge) => edge.relation_type === "ASSERTS_OUTCOME").map((edge) => edge.target_id));
   return Array.from(activeNodes.values()).flatMap((study) => {
     if (study.node_type !== "Study" || !isHumanTrial(
       typeof study.properties.design === "string" ? study.properties.design : "", study.properties.study_kind === "human",
     ) || !activeEdges.some((edge) => edge.source_id === study.id && edge.relation_type === "MEASURED_OUTCOME" && outcomes.has(edge.target_id))) return [];
-    const ingredients = activeEdges.filter((edge) => edge.source_id === study.id && edge.relation_type === "TESTED_INGREDIENT" && labelIngredients.has(edge.target_id))
+    const tested = activeEdges.filter((edge) => edge.source_id === study.id && edge.relation_type === "TESTED_INGREDIENT" && labelIngredients.has(edge.target_id));
+    const ingredients = tested
       .map((edge) => activeNodes.get(edge.target_id)?.label).filter((label): label is string => Boolean(label));
     if (!ingredients.length) return [];
     const dose = typeof study.properties.dose === "string" && study.properties.dose.trim() ? study.properties.dose : "Not reported";
-    return [{ id: study.id, title: study.label, ingredients, dose, sourceUrl: study.source_url || null }];
+    const form = reportedForm(study.properties.form);
+    const productForms = tested.flatMap((edge) => labelEdges.filter((label) => label.target_id === edge.target_id).flatMap((label) => {
+      const observations = label.properties.label_observations;
+      return Array.isArray(observations) && observations.length
+        ? observations.map((observation) => isRecord(observation) ? reportedForm(observation.form) : null)
+        : [reportedForm(label.properties.form)];
+    }));
+    const productIsPowder = productForms.length > 0 && productForms.every((value) => value !== null && isWholePowder(value));
+    const concentrated = form !== null && /\b(?:extract(?:s|ed)?|juice|concentrat\w*|isolat\w*)\b/i.test(form)
+      && !/\b(?:no|not|without|non)[-\s]+(?:\w+[-\s]+){0,2}(?:extract|juice|concentrat\w*|isolat\w*)\b/i.test(form);
+    const compatibility = !form ? "unspecified" : concentrated ? "different"
+      : study.properties.tested_ingredient_count === 1 && tested.length === 1 && study.properties.material_kind === "whole_food"
+        && productIsPowder && isWholePowder(form) && /\bwhole\b/i.test(form) ? "match" : "review";
+    return [{ id: study.id, title: study.label, ingredients, dose, form: form || "Not specified", compatibility, productIsPowder, sourceUrl: study.source_url || null }];
   });
 }
 
@@ -102,7 +126,7 @@ export function summarizeEvidenceChain(nodes: SummaryNode[], edges: SummaryEdge[
   const doseGap = missingDose || warnings.some((warning) => /dose|formulation|forms differ/i.test(warning));
   const labelGap = !ingredients.size || warnings.some((warning) => /multiple public images|label.*missing/i.test(warning));
   const studyCount = studies.length;
-  const status = matchedHumanTrials.size ? "Candidate Studies Matched — Pending R&D Dosage Review" : "Needs R&D Study Match";
+  const status = matchedHumanTrials.size ? "Candidate Studies Matched — Pending R&D Dose & Form Review" : "Needs R&D Study Match";
   const labelSentence = ingredients.size
     ? `${ingredients.size} label ingredient${ingredients.size === 1 ? " was" : "s were"} extracted from official images; ${relevantIngredients.size} ${relevantIngredients.size === 1 ? "has" : "have"} a candidate link to the claim outcome.`
     : "No label ingredients were extracted, so a product match cannot be assessed.";
