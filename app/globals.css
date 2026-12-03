@@ -620,6 +620,8 @@ h1 { font-family: 'Newsreader', Georgia, serif; font-size: clamp(36px, 4vw, 51px
 .gp-embedded .gp-copy-card.gp-copy-targeted h4 { color: #694811; }
 .gp-copy-card .gp-copy-type { margin: 4px 0 0; color: #64736a; font-size: 11px; }
 .gp-copy-card .gp-copy-headline { margin: 14px 0 10px; color: #26342b; font: 500 18px/1.35 'Newsreader', Georgia, serif; overflow-wrap: anywhere; }
+.gp-copy-card .gp-copy-alt { margin-top: 12px; padding-top: 4px; border-top: 1px solid rgba(74, 124, 89, 0.25); }
+.gp-copy-card .gp-copy-headline-alt { margin-top: 10px; }
 .gp-copy-card .gp-copy-explanation, .gp-copy-card .gp-copy-availability { margin: 10px 0 0; color: #526058; font-size: 12px; line-height: 1.5; }
 .gp-copy-card .gp-copy-availability { color: #80500b; }
 .gp-dose-list { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }

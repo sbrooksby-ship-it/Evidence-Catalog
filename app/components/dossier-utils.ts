@@ -16,6 +16,7 @@ export type StudySourceDisplay = {
 
 export type DualTrack = {
   path_c: { copy: string; why: string };
+  path_c_alternatives?: Array<{ copy: string; why: string }>;
   path_c_status?: "available" | "label_unavailable";
   path_a: { copy: string; why: string };
   selected_track?: "path_c" | "path_a";
@@ -47,12 +48,16 @@ export function parseDualTrack(value: unknown): DualTrack | null {
     general_sources.push({ url: url.toString(), title: item.title,
       authoritativeScore: typeof item.authoritativeScore === "number" && Number.isFinite(item.authoritativeScore) ? item.authoritativeScore : null });
   }
+  const path_c_alternatives = Array.isArray(record.path_c_alternatives)
+    ? record.path_c_alternatives.map(option).filter((item): item is { copy: string; why: string } => item !== null).slice(0, 2)
+    : [];
   const status = record.general_search_status;
   if (status !== "completed" && status !== "failed" && status !== "not_requested") return null;
   if (record.selected_track !== undefined && record.selected_track !== "path_c" && record.selected_track !== "path_a") return null;
   if (record.path_c_status !== undefined && record.path_c_status !== "available" && record.path_c_status !== "label_unavailable") return null;
   return { path_c, path_a, general_sources, general_search_status: status,
     ...(record.selected_track ? { selected_track: record.selected_track } : {}),
+    ...(path_c_alternatives.length ? { path_c_alternatives } : {}),
     ...(record.path_c_status ? { path_c_status: record.path_c_status } : {}) };
 }
 
