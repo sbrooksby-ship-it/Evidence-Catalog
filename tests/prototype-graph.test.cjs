@@ -284,6 +284,7 @@ test("workshop formulates one claim without scraping or searching", async () => 
   const originalFetch = global.fetch;
   const calls = [];
   let invalid = false;
+  let truncated = false;
   global.fetch = async (url, init = {}) => {
     const target = String(url);
     calls.push({ target, init });
@@ -291,6 +292,11 @@ test("workshop formulates one claim without scraping or searching", async () => 
       email: "r@balanceofnature.com", email_confirmed_at: "yes", app_metadata: { provider: "google", providers: ["google"] },
     });
     if (target.includes(":generateContent")) {
+      if (truncated) {
+        const rescue = String(init.body).includes("Output only the claim text");
+        const text = rescue ? "Supports healthy blood pressure levels already within the normal range" : "\"Supports healthy blood pressure\" is a high-risk claim because";
+        return Response.json({ candidates: [{ content: { parts: [{ text }] } }] });
+      }
       const text = invalid ? "Please provide more details." : "Treats inflammation may imply disease treatment.\n[AUDIT_READY: Supports healthy function]";
       return Response.json({ candidates: [{ content: { parts: [{ text }] } }] });
     }
@@ -314,6 +320,12 @@ test("workshop formulates one claim without scraping or searching", async () => 
     assert.match(prompt, /one persuasive, conservative structure\/function claim/);
     assert.doesNotMatch(prompt, /Option 1|Option 2/);
     assert.ok(!calls.some((call) => /firecrawl|facts\.jpg/.test(call.target)));
+    truncated = true;
+    const rescued = await worker.fetch(request("Fruits & Veggies"), env, { waitUntil() {} });
+    const rescuedBody = await rescued.json();
+    assert.equal(rescuedBody.workshoppedClaim, "Supports healthy blood pressure levels already within the normal range");
+    assert.match(rescuedBody.reply, /\[AUDIT_READY: Supports healthy blood pressure levels already within the normal range\]$/);
+    truncated = false;
     invalid = true;
     const failed = await worker.fetch(request("Fruits & Veggies"), env, { waitUntil() {} });
     assert.equal(failed.status, 200);

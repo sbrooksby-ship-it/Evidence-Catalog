@@ -1100,10 +1100,10 @@ export default function MarketingWorkspace() {
               </form>
               <p className="fd-chat-foot">AI brainstorming is not legal advice. Claims need human review.</p>
             </div>
-            {claim && <div className="fd-form fd-claim-review">
+            <div className="fd-form fd-claim-review">
               <label className="fd-field fd-claim-field">
                 <span className="fd-field-head"><span className="fd-field-label">Proposed claim</span><span className="fd-field-meta">{claim.length} / 180</span></span>
-                <textarea value={claim} onChange={(event) => setClaim(event.target.value)} maxLength={180} required />
+                <textarea value={claim} onChange={(event) => setClaim(event.target.value)} maxLength={180} placeholder="Type a claim, or let Ivy suggest one above..." required />
               </label>
               <button
                 className="fd-find-studies"
@@ -1114,7 +1114,7 @@ export default function MarketingWorkspace() {
                 {claimStudySearching ? "Starting study search..." : "Find Studies"}
                 {claimStudySearching ? <LoaderCircle aria-hidden="true" /> : <Search aria-hidden="true" />}
               </button>
-            </div>}
+            </div>
           </section>
         </div>
         <footer className="fd-footer"><span>Claims Portal · Ivy Evergreen</span><span>Research informed · Copy ready</span></footer>
