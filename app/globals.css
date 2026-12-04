@@ -634,6 +634,7 @@ h1 { font-family: 'Newsreader', Georgia, serif; font-size: clamp(36px, 4vw, 51px
 .gp-copy-card .gp-copy-headline-alt { margin-top: 10px; }
 .gp-copy-card .gp-copy-explanation, .gp-copy-card .gp-copy-availability { margin: 10px 0 0; color: #526058; font-size: 12px; line-height: 1.5; }
 .gp-copy-card .gp-copy-availability { color: #80500b; }
+.gp-label-warning { padding: 10px 12px; border: 1px solid #e8c98d; border-radius: 8px; color: #80500b; background: #fff7e6; font-size: 12px; line-height: 1.5; }
 .gp-dose-list { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
 .gp-dose-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 11px; }
 .gp-dose-pill { padding: 5px 8px; border-radius: 14px; background: #f6e8c9; color: #654711; }

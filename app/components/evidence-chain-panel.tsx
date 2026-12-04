@@ -223,6 +223,10 @@ export default function EvidenceChainPanel({ supabase, submissionId, claimStatus
         <h3 id="gp-summary-heading">Marketing Summary</h3>
         {summary && <span className={`gp-summary-badge ${summary.status === "Needs R&D Study Match" ? "is-needs-match" : "is-ready"}`}>{summary.status}</span>}
       </div>
+      {graph?.nodes.filter((node) => node.node_type === "Product" && node.review_status !== "rejected")
+        .flatMap((node) => Array.isArray(node.properties.label_warnings) ? node.properties.label_warnings.filter((warning): warning is string => typeof warning === "string" && Boolean(warning.trim())) : [])
+        .filter((warning, index, warnings) => warnings.indexOf(warning) === index)
+        .map((warning) => <p className="gp-label-warning" role="status" key={warning}>{warning}</p>)}
       {dualTrack ? <DualTrackOptions track={dualTrack} graph={graph} />
         : <p className="gp-summary-note">Recommended copy options are unavailable for this dossier.</p>}
       <ol className="gp-checklist" aria-label="Review steps">

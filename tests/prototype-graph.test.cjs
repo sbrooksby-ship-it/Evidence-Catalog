@@ -950,6 +950,52 @@ for (const [product, names, other, amount] of [
   } finally { global.fetch = originalFetch; }
 });
 
+test("Fruits accepts the public image's three blends and flags the Tart Cherry page discrepancy", async () => {
+  const originalFetch = global.fetch;
+  const names = ["Aloe Vera", "Apple", "Banana", "Wild Blueberry", "Sweet Cherry", "Cranberry", "Grape", "Grapefruit", "Lemon", "Mango", "Orange", "Papaya", "Pineapple", "Raspberry", "Strawberry", "Tomato"];
+  const blends = [
+    { name: "Maintain Blend", blend_total: "731 mg", ingredients: ["Tomato", "Banana", "Papaya", "Apple", "Grape", "Wild Blueberry", "Strawberry", "Aloe Vera"] },
+    { name: "Fend Blend", blend_total: "719 mg", ingredients: ["Orange", "Tart Cherry", "Cranberry", "Wild Blueberry", "Grape", "Apple", "Grapefruit", "Aloe Vera"] },
+    { name: "Refresh Blend", blend_total: "561 mg", ingredients: ["Raspberry", "Pineapple", "Mango", "Sweet Cherry", "Lemon", "Aloe Vera"] },
+  ];
+  let mode = "valid";
+  global.fetch = async (url, init = {}) => {
+    const target = String(url);
+    if (target.includes("/v2/scrape")) return Response.json({ data: { markdown:
+      `![Supplement Facts](https://balanceofnature.com/fruits.jpg)\n![Supplement Facts](https://balanceofnature.com/second.jpg)\nThe 16 ingredients of whole fruits in the Balance of Nature Fruits supplement are ${names.join(", ")}.` } });
+    if (target.endsWith(".jpg")) return new Response(new Uint8Array([1]), { headers: { "content-type": "image/jpeg" } });
+    const parts = JSON.parse(init.body).contents[0].parts;
+    const result = parts.some((part) => part.inlineData)
+      ? { panels: (mode === "incomplete" ? blends.slice(0, 2) : blends).map((blend, index) => ({
+        image_index: mode === "split-images" && index > 0 ? 1 : 0, name: blend.name, blend_total: blend.blend_total, serving_size: "3 capsules", proprietary_blend: true, form: "powder",
+        ingredients: [...blend.ingredients, ...(mode === "mixed" && index === 0 ? ["Spinach"] : [])].map((name) => ({ name, form: null, dose: null })),
+      })) }
+      : { ingredients: ["Tomato", "Banana", "Papaya", "Tart Cherry", "Grape"], outcomes: ["vitality"] };
+    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(result) }] } }] });
+  };
+  try {
+    const env = { FIRECRAWL_API_KEY: "test", GEMINI_API_KEY: "test" };
+    const plan = await prepareClaimResearch(env, "Supports vitality", "Fruits");
+    assert.equal(plan.panels.length, 3);
+    assert.deepEqual(summarizeLabelFacts(plan.panels), { ingredient_count: null, combined_blend_mg: 2011, serving_size: "3 capsules" });
+    assert.ok(plan.panels.some((panel) => panel.ingredients.some((item) => item.name === "Tart Cherry")));
+    assert.match(plan.panels[0].verification_warning, /omits Tart Cherry/);
+    const input = graphInput();
+    input.product = "Fruits";
+    input.panels = plan.panels;
+    input.labelIngredientsOnly = true;
+    const graph = buildPrototypeGraph(input);
+    assert.match(graphWarnings(graph.nodes, graph.edges).join("\n"), /omits Tart Cherry/);
+    assert.ok(graph.nodes.some((node) => node.node_type === "Ingredient" && node.label === "Tart Cherry"));
+    mode = "mixed";
+    await assert.rejects(prepareClaimResearch(env, "Supports vitality", "Fruits"), /do not match/);
+    mode = "incomplete";
+    await assert.rejects(prepareClaimResearch(env, "Supports vitality", "Fruits"), /incomplete/);
+    mode = "split-images";
+    await assert.rejects(prepareClaimResearch(env, "Supports vitality", "Fruits"), /incomplete/);
+  } finally { global.fetch = originalFetch; }
+});
+
 for (const [product, names, other] of [
   ["Fruits", ["Apple", "Banana", "Wild Blueberry", "Grape", "Tomato", "Papaya"], "Spinach"],
   ["Veggies", ["Broccoli", "Spinach", "Garlic", "Kale", "Carrot", "Celery"], "Wild Blueberry"],
@@ -1244,7 +1290,7 @@ test("legacy dossier regeneration retains its cited studies even when the new se
 test("label read failure falls back to the last saved label extraction", async () => {
   const originalFetch = global.fetch;
   const names = ["Spinach", "Kale", "Broccoli", "Tomato", "Grape", "Blueberry"];
-  const savedPanel = { name: "Panel", source_image_url: "https://balanceofnature.com/facts.jpg", serving_size: "6 capsules", blend_total: "4,021 mg", proprietary_blend: true, form: null, ingredients: names.map((name) => ({ name, form: null, dose: null })) };
+  const savedPanel = { name: "Panel", source_image_url: "https://balanceofnature.com/facts.jpg", serving_size: "6 capsules", blend_total: "4,021 mg", proprietary_blend: true, form: null, verification_warning: "Confirm the label discrepancy.", ingredients: names.map((name) => ({ name, form: null, dose: null })) };
   global.fetch = async (url, init = {}) => {
     const target = String(url);
     if (target.includes("/v2/scrape")) throw new Error("scrape down");
@@ -1260,6 +1306,8 @@ test("label read failure falls back to the last saved label extraction", async (
     const plan = await prepareClaimResearch(env, "Supports energy", "Fruits & Veggies");
     assert.equal(plan.label_saved_at, "2026-12-01T10:00:00Z");
     assert.equal(plan.panels[0].blend_total, "4,021 mg");
+    assert.equal(plan.panels[0].verification_warning, "Confirm the label discrepancy.");
+    assert.equal(summarizeLabelFacts(plan.panels).ingredient_count, null);
     assert.deepEqual(plan.ingredients, names.slice(0, 5));
   } finally { global.fetch = originalFetch; }
 });

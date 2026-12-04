@@ -26,6 +26,7 @@ export interface GraphEdge {
 export interface LabelPanel {
   name: string;
   source_image_url: string;
+  verification_warning?: string;
   serving_size: string | null;
   blend_total: string | null;
   proprietary_blend: boolean | null;
@@ -130,7 +131,8 @@ export function buildPrototypeGraph(input: GraphInput): { nodes: GraphNode[]; ed
     edges.push({ id: crypto.randomUUID(), run_id: input.runId, source_id: source.id, target_id: target.id, relation_type: relation, properties, source_url: sourceUrl });
   };
   const claim = addNode("MarketingClaim", input.claim, { population: input.claimPopulation }, null);
-  const product = addNode("Product", input.product, { product_page_url: input.productUrl }, input.productUrl);
+  const labelWarnings = Array.from(new Set(input.panels.flatMap((panel) => panel.verification_warning ? [panel.verification_warning] : [])));
+  const product = addNode("Product", input.product, { product_page_url: input.productUrl, ...(labelWarnings.length ? { label_warnings: labelWarnings } : {}) }, input.productUrl);
   const labelEdges = new Map<string, GraphEdge>();
   const labelNodes = new Map<string, GraphNode>();
   for (const outcome of Array.from(new Set(input.claimOutcomes))) {
@@ -210,6 +212,13 @@ export function graphWarnings(nodes: GraphNode[], edges: GraphEdge[]): string[] 
     warnings.add("This older graph contains rejected facts; regenerate it if those facts need to be reconsidered.");
   }
   const activeNodes = new Map(nodes.filter((n) => n.review_status !== "rejected").map((n) => [n.id, n]));
+  for (const node of Array.from(activeNodes.values())) {
+    if (node.node_type === "Product" && Array.isArray(node.properties.label_warnings)) {
+      for (const warning of node.properties.label_warnings) {
+        if (typeof warning === "string" && warning.trim()) warnings.add(warning);
+      }
+    }
+  }
   const activeEdges = edges.filter((e) => e.review_status !== "rejected" && activeNodes.has(e.source_id) && activeNodes.has(e.target_id));
   const claims = nodes.filter((n) => n.node_type === "MarketingClaim");
   const studies = nodes.filter((n) => n.node_type === "Study" && activeNodes.has(n.id));

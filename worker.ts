@@ -1968,6 +1968,7 @@ General nutrition search (candidate sources, not proof of product benefit):\n${g
         topic_title: claim.topic_title || (typeof evaluation.topic_title === "string" ? evaluation.topic_title : "") || "Claim Audit",
         ai_evaluation: [
           evaluation.ai_evaluation,
+          ...(plan ? Array.from(new Set(plan.panels.flatMap((panel) => panel.verification_warning ? [panel.verification_warning] : []))) : []),
           plan?.label_saved_at ? `Label facts could not be re-read from the official page, so the last saved label extraction (${plan.label_saved_at.slice(0, 10)}) was used. Confirm it against the current label.` : "",
           researchError ? `Ingredient-driven external search unavailable: ${researchError}` : "",
           targetedEvidence.externalSearchStatus === "failed" ? "Targeted external study search failed or was unavailable." : "",
