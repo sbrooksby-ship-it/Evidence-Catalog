@@ -250,6 +250,7 @@ export default function MarketingWorkspace() {
   const [rdDragOver, setRdDragOver] = useState(false);
   const claimThreadsRef = useRef<ClaimThread[]>([]);
   const activeThreadIdRef = useRef("main");
+  const titleAttemptedRef = useRef("");
   const unreadThreadIdsRef = useRef(new Set<string>());
   const rdFileInputRef = useRef<HTMLInputElement>(null);
 
@@ -630,6 +631,42 @@ export default function MarketingWorkspace() {
     .map((id) => claimThreads.find((thread) => thread.id === id))
     .filter((thread): thread is ClaimThread => thread !== undefined);
   const selectedClaim = claimThreads.find((thread) => thread.id === selectedClaimId);
+  const selectedPathA = selectedClaim?.dual_track?.path_a.copy;
+  const selectedPathATitle = selectedClaim?.dual_track?.path_a_title;
+  useEffect(() => {
+    if (!selectedClaimId || selectedClaim?.status !== "completed" || !selectedPathA || selectedPathATitle) {
+      titleAttemptedRef.current = "";
+      return;
+    }
+    if (titleAttemptedRef.current === selectedClaimId) return;
+    titleAttemptedRef.current = selectedClaimId;
+    const submissionId = selectedClaimId;
+    void (async () => {
+      try {
+        const response = await fetch("/api/claim-title", {
+          method: "POST",
+          headers: await authenticatedHeaders(),
+          body: JSON.stringify({ submissionId }),
+        });
+        const payload: unknown = await response.json();
+        if (!response.ok || !isRecord(payload) || typeof payload.title !== "string" || !payload.title.trim()) {
+          throw new Error(isRecord(payload) && typeof payload.error === "string" ? payload.error : "The title service returned an invalid response.");
+        }
+        const title = payload.title;
+        const current = claimThreadsRef.current.find((thread) => thread.id === submissionId);
+        if (!current?.dual_track || current.dual_track.path_a.copy !== selectedPathA) return;
+        const nextThreads = upsertClaimThread(claimThreadsRef.current, {
+          ...current, topic_title: title, dual_track: { ...current.dual_track, path_a_title: title },
+        });
+        claimThreadsRef.current = nextThreads;
+        setClaimThreads(nextThreads);
+      } catch (error) {
+        toast.error("Could not update the dossier title", {
+          description: error instanceof Error ? error.message : "Reopen the dossier to try again.",
+        });
+      }
+    })();
+  }, [selectedClaimId, selectedClaim?.status, selectedPathA, selectedPathATitle]);
   const selectedClaimStudySources = selectedClaim
     ? parseStudySources(selectedClaim.supporting_study, selectedClaim.ai_evaluation)
     : [];

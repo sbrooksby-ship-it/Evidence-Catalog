@@ -32,6 +32,7 @@ export type DualTrack = {
   path_c_alternatives?: Array<{ copy: string; why: string }>;
   path_c_status?: "available" | "label_unavailable" | "copy_unavailable";
   path_a: { copy: string; why: string };
+  path_a_title?: string;
   selected_track?: "path_c" | "path_a";
   general_sources: StudySourceDisplay[];
   general_search_status: "completed" | "failed" | "not_requested";
@@ -69,6 +70,7 @@ export function parseDualTrack(value: unknown): DualTrack | null {
   if (record.selected_track !== undefined && record.selected_track !== "path_c" && record.selected_track !== "path_a") return null;
   if (record.path_c_status !== undefined && record.path_c_status !== "available" && record.path_c_status !== "label_unavailable" && record.path_c_status !== "copy_unavailable") return null;
   return { path_c, path_a, general_sources, general_search_status: status,
+    ...(typeof record.path_a_title === "string" && record.path_a_title.trim() ? { path_a_title: record.path_a_title.trim() } : {}),
     ...(record.selected_track ? { selected_track: record.selected_track } : {}),
     ...(path_c_alternatives.length ? { path_c_alternatives } : {}),
     ...(record.path_c_status ? { path_c_status: record.path_c_status } : {}) };
