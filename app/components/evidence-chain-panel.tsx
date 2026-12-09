@@ -77,10 +77,13 @@ export function DualTrackOptions({ track, graph }: { track: DualTrack; graph: Gr
         ? <p className="gp-copy-availability">Headline unavailable until label facts can be checked.</p>
         : <><p className="gp-copy-headline">{track.path_c.copy}</p>
           <p className="gp-copy-explanation"><strong>Why this works:</strong> {track.path_c.why}</p>
-          {track.path_c_alternatives?.map((alt) => <div className="gp-copy-alt" key={alt.copy}>
-            <p className="gp-copy-headline gp-copy-headline-alt">{alt.copy}</p>
-            <p className="gp-copy-explanation"><strong>Why this works:</strong> {alt.why}</p>
-          </div>)}</>}
+          {!!track.path_c_alternatives?.length && <details className="gp-alternatives">
+            <summary>Show {track.path_c_alternatives.length} more Path C {track.path_c_alternatives.length === 1 ? "option" : "options"}</summary>
+            {track.path_c_alternatives.map((alt) => <div className="gp-copy-alt" key={alt.copy}>
+              <p className="gp-copy-headline gp-copy-headline-alt">{alt.copy}</p>
+              <p className="gp-copy-explanation"><strong>Why this works:</strong> {alt.why}</p>
+            </div>)}
+          </details>}</>}
       {track.general_search_status !== "completed" && <p className="gp-copy-availability">General nutrition search unavailable.</p>}
       {track.general_search_status === "completed" && track.general_sources.length === 0 && <p className="gp-copy-availability">No general nutrition sources were found.</p>}
       {track.path_c_status === "label_unavailable" && !/^Product label facts could not be verified/.test(track.path_c.copy) && <p className="gp-copy-availability">Label facts could not be read, so confirm any figures against the official label.</p>}
@@ -218,6 +221,9 @@ export default function EvidenceChainPanel({ supabase, submissionId, claimStatus
 
   return <section className="gp-embedded" aria-labelledby="evidence-chain-heading">
     <h4 id="evidence-chain-heading">Evidence chain</h4>
+    {error && <p className="gp-error" role="alert">{error}</p>}
+    {supabase && !authLoading && session && state === "failed" && <div><p className="gp-error" role="alert">{stateError || "The evidence chain could not be generated."}</p>
+      <button type="button" disabled={busy} onClick={() => void regenerate()}>Try again</button></div>}
     {(dualTrack || graph) && <section className="gp-summary" aria-labelledby="gp-summary-heading">
       <div className="gp-summary-heading">
         <h3 id="gp-summary-heading">Marketing Summary</h3>
@@ -236,12 +242,9 @@ export default function EvidenceChainPanel({ supabase, submissionId, claimStatus
       </ol>
       <p className="gp-summary-footer">AI-generated summary — verify label facts and obtain R&amp;D/Legal sign-off before publishing.</p>
     </section>}
-    {error && <p className="gp-error" role="alert">{error}</p>}
     {!supabase ? <p>Supabase is not configured.</p> : authLoading ? <p role="status">Checking your session…</p> : !session
       ? <p>Sign in with an authorized Google account (button at the top of the page) to view and review the evidence chain.</p>
       : <>
-        {state === "failed" && <div><p className="gp-error" role="alert">{stateError || "The evidence chain could not be generated."}</p>
-          <button type="button" disabled={busy} onClick={() => void regenerate()}>Try again</button></div>}
         {state === "none" && claimStatus === "failed" && <div><p>No evidence chain was generated because the audit failed.</p>
           <button type="button" disabled={busy} onClick={() => void regenerate()}>Generate evidence chain</button></div>}
         {waiting && <p role="status">The AI is building the evidence chain for this claim. It will appear here automatically.</p>}

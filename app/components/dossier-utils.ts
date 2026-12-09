@@ -85,6 +85,16 @@ export function reportField(report: string, labels: string[]): string {
   return "Not specified in audit report";
 }
 
+export function readableAuditReport(report: string): string {
+  return report.replace(/^(\s*)#{1,6}\s+/gm, "$1").replace(/\*\*/g, "");
+}
+
+export function auditAvailabilityWarnings(report: string): string[] {
+  return report.split(/\n\s*\n/)
+    .map((paragraph) => paragraph.trim())
+    .filter((paragraph) => /^(?:Ingredient-driven external search unavailable:|Targeted external study search failed|General nutrition study search failed|Evidence chain generation failed|Label facts could not be re-read)/i.test(paragraph));
+}
+
 function reportUrls(report: string): string[] {
   return Array.from(new Set(Array.from(report.matchAll(/https?:\/\/[^\s)<>"']+/g), ([url]) => url.replace(/[.,;]+$/, ""))));
 }

@@ -16,7 +16,7 @@ require.extensions[".tsx"] = (module, filename) => {
 const { buildPrototypeGraph, graphWarnings, isAllowedReviewer, labelImageUrls } = require("../prototype-graph.ts");
 const { groupLabelConnections, matchedTrialDoses, summarizeEvidenceChain } = require("../app/components/evidence-chain-summary.ts");
 const { extractClaimStudyFacts, generateClaimEvidenceGraph, handlePrototypeRequest, loadCompletedClaimGraph, mergeSavedStudyFacts, prepareClaimResearch, summarizeLabelFacts } = require("../prototype-service.ts");
-const { parseDiscussionVariations, parseDualTrack, parseStudySources, reportField, splitStudySources } = require("../app/components/dossier-utils.ts");
+const { auditAvailabilityWarnings, parseDiscussionVariations, parseDualTrack, parseStudySources, readableAuditReport, reportField, splitStudySources } = require("../app/components/dossier-utils.ts");
 const ReviewPackageForm = require("../app/components/review-package-form.tsx").default;
 const { DualTrackOptions, default: EvidenceChainPanel } = require("../app/components/evidence-chain-panel.tsx");
 const React = require("react");
@@ -40,6 +40,41 @@ test("discussion copy variations appear as selectable review options without dis
   assert.match(html, /Supports skin hydration/);
   assert.match(html, /Send to Review Package/);
   assert.equal((html.match(/type="checkbox"/g) || []).length, 3);
+});
+
+test("review choices stay available in separate Path C and Path A groups", () => {
+  const track = {
+    path_c: { copy: "A colorful daily ritual", why: "Whole foods." },
+    path_c_alternatives: [{ copy: "Every day is colorful", why: "A daily routine." }],
+    path_a: { copy: "Supports digestion", why: "Check dose." },
+    general_sources: [], general_search_status: "failed",
+  };
+  const html = renderToStaticMarkup(React.createElement(ReviewPackageForm, {
+    submissionId: "id", claim: track.path_a.copy, track,
+    discussionVariations: [{ path: "C", copy: track.path_c.copy }, { path: "A", copy: "Supports digestive comfort" }],
+    headers: async () => ({}),
+  }));
+  assert.match(html, /Path C<\/strong> · General wellness/);
+  assert.match(html, /2 options · 0 selected/);
+  assert.match(html, /Path A<\/strong> · Targeted claim/);
+  assert.equal((html.match(/type="checkbox"/g) || []).length, 4);
+  assert.match(html, /Paste additional variations/);
+  const cards = renderToStaticMarkup(React.createElement(DualTrackOptions, { track, graph: null }));
+  assert.match(cards, /Show 1 more Path C option/);
+  assert.match(cards, /Every day is colorful/);
+  assert.match(cards, /General nutrition search unavailable/);
+  assert.match(cards, /Trial matches are unavailable/);
+});
+
+test("audit report formatting retains content and surfaces availability warnings", () => {
+  const report = "### Regulatory & Evidence Summary\n- **Substantiation Risk:** High risk\n\nIngredient-driven external search unavailable: Label could not be read.\n\nTargeted external study search failed or was unavailable.\n\nGeneral nutrition study search failed or was unavailable.\n\nEvidence chain generation failed; graph-based gap analysis is unavailable.";
+  assert.match(readableAuditReport(report), /^Regulatory & Evidence Summary\n- Substantiation Risk: High risk/);
+  assert.deepEqual(auditAvailabilityWarnings(report), [
+    "Ingredient-driven external search unavailable: Label could not be read.",
+    "Targeted external study search failed or was unavailable.",
+    "General nutrition study search failed or was unavailable.",
+    "Evidence chain generation failed; graph-based gap analysis is unavailable.",
+  ]);
 });
 
 test("existing dossier titles summarize saved Path A once and preserve the dossier", async () => {

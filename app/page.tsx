@@ -25,7 +25,7 @@ import { toast } from "sonner";
 import GlassEvidenceFolder from "./components/glass-evidence-folder";
 import EvidenceChainPanel from "./components/evidence-chain-panel";
 import ReviewPackageForm from "./components/review-package-form";
-import { parseDiscussionVariations, parseDualTrack, parseStudySources, reportField, splitStudySources, type DualTrack, type StudySourceDisplay } from "./components/dossier-utils";
+import { auditAvailabilityWarnings, parseDiscussionVariations, parseDualTrack, parseStudySources, readableAuditReport, reportField, splitStudySources, type DualTrack, type StudySourceDisplay } from "./components/dossier-utils";
 
 type ChatMessage = {
   role: "user" | "assistant" | "system";
@@ -677,6 +677,8 @@ export default function MarketingWorkspace() {
     {study.design && <span>AI-extracted, unverified: {study.design} · n: {study.sampleSize} · Dose: {study.dose} · Form: {study.form || "Not specified"} · Tested: {study.testedIngredients} · Outcomes: {study.outcomes}</span>}
   </div>;
   const selectedClaimStudyNotes = selectedClaim ? supportingStudyNotes(selectedClaim.supporting_study) : "";
+  const selectedClaimRisk = reportField(selectedClaim?.ai_evaluation ?? "", ["Substantiation Risk", "Regulatory risk", "Risk level"]);
+  const selectedClaimWarnings = auditAvailabilityWarnings(selectedClaim?.ai_evaluation ?? "");
   const claimCategoryCount = new Set(claimThreads.map((thread) => claimCategory(thread.target_tier))).size;
   const pendingClaimCount = claimThreads.filter((thread) => thread.status === "pending" || thread.status === "processing").length;
 
@@ -1109,51 +1111,60 @@ export default function MarketingWorkspace() {
           </div>
           <div className="fd-dossier-layout">
             <div className="fd-dossier-evidence">
+              {(selectedClaimRisk !== "Not specified in audit report" || selectedClaimWarnings.length > 0 || selectedClaim.status === "failed") && <section className="fd-dossier-alert" aria-label="Review and availability alerts">
+                <h4><ShieldAlert aria-hidden="true" /> Review alerts</h4>
+                {selectedClaim.status === "failed" && <p>The background audit failed. Check the worker logs before retrying.</p>}
+                {selectedClaimRisk !== "Not specified in audit report" && <p><strong>Regulatory risk:</strong> {selectedClaimRisk}</p>}
+                {selectedClaimWarnings.map((warning) => <p key={warning}>{warning}</p>)}
+              </section>}
               <EvidenceChainPanel supabase={supabase} submissionId={selectedClaim.id} claimStatus={selectedClaim.status} dualTrack={selectedClaim.dual_track} />
-              <dl className="fd-dossier-properties">
-                <div><dt>Category</dt><dd>{claimCategory(selectedClaim.target_tier)}{selectedClaim.target_tier ? ` · ${selectedClaim.target_tier}` : ""}</dd></div>
-                <div><dt>Product</dt><dd>{selectedClaim.product || "Not selected (legacy dossier)"}</dd></div>
-                <div><dt>Audited claim copy</dt><dd className="fd-dossier-claim">{selectedClaim.proposed_claim}</dd></div>
-                <div><dt>General Nutritional &amp; Well-Being Evidence (Path C)</dt><dd>
-                  {!selectedClaim.dual_track && <span>Not available for this dossier.</span>}
-                  {selectedClaim.dual_track && <>
-                    <span>Candidate sources for review; relevance and peer-review status are not verified.</span>
-                    {[...selectedClaim.dual_track.general_sources]
-                      .sort((a, b) => (b.authoritativeScore ?? 0) - (a.authoritativeScore ?? 0))
-                      .slice(0, 3).map(renderStudySource)}
-                    {selectedClaim.dual_track.general_sources.length > 3 && <details>
-                      <summary>Show all {selectedClaim.dual_track.general_sources.length} studies</summary>
+              <details className="fd-dossier-details">
+                <summary>Study and dossier details</summary>
+                <dl className="fd-dossier-properties">
+                  <div><dt>Category</dt><dd>{claimCategory(selectedClaim.target_tier)}{selectedClaim.target_tier ? ` · ${selectedClaim.target_tier}` : ""}</dd></div>
+                  <div><dt>Product</dt><dd>{selectedClaim.product || "Not selected (legacy dossier)"}</dd></div>
+                  <div><dt>Audited claim copy</dt><dd className="fd-dossier-claim">{selectedClaim.proposed_claim}</dd></div>
+                  <div><dt>General Nutritional &amp; Well-Being Evidence (Path C)</dt><dd>
+                    {!selectedClaim.dual_track && <span>Not available for this dossier.</span>}
+                    {selectedClaim.dual_track && <>
+                      <span>Candidate sources for review; relevance and peer-review status are not verified.</span>
                       {[...selectedClaim.dual_track.general_sources]
                         .sort((a, b) => (b.authoritativeScore ?? 0) - (a.authoritativeScore ?? 0))
-                        .slice(3).map(renderStudySource)}
+                        .slice(0, 3).map(renderStudySource)}
+                      {selectedClaim.dual_track.general_sources.length > 3 && <details>
+                        <summary>Show all {selectedClaim.dual_track.general_sources.length} studies</summary>
+                        {[...selectedClaim.dual_track.general_sources]
+                          .sort((a, b) => (b.authoritativeScore ?? 0) - (a.authoritativeScore ?? 0))
+                          .slice(3).map(renderStudySource)}
+                      </details>}
+                      {selectedClaim.dual_track.general_search_status !== "completed" && <span>General evidence search unavailable; retry the claim audit.</span>}
+                      {selectedClaim.dual_track.general_search_status === "completed" && !selectedClaim.dual_track.general_sources.length && <span>No candidate sources were found.</span>}
+                    </>}
+                  </dd></div>
+                  <div><dt>Targeted Structure/Function Clinical Trials (Path A)</dt><dd>
+                    {selectedClaimStudyNotes && <p>{selectedClaimStudyNotes}</p>}
+                    {selectedClaimStudySources.length === 0 && <span>No supporting study was linked directly.</span>}
+                    {featuredStudies.map(renderStudySource)}
+                    {!featuredStudies.length && selectedClaimStudySources.length > 0 && <span>No human RCTs identified in the extracted study details.</span>}
+                    {remainingStudies.length > 0 && <details>
+                      <summary>Show all {selectedClaimStudySources.length} studies</summary>
+                      <span>Other retrieved studies may include reviews, non-human research, or unclassified records.</span>
+                      {remainingStudies.map(renderStudySource)}
                     </details>}
-                    {selectedClaim.dual_track.general_search_status !== "completed" && <span>General evidence search unavailable; retry the claim audit.</span>}
-                    {selectedClaim.dual_track.general_search_status === "completed" && !selectedClaim.dual_track.general_sources.length && <span>No candidate sources were found.</span>}
-                  </>}
-                </dd></div>
-                <div><dt>Targeted Structure/Function Clinical Trials (Path A)</dt><dd>
-                  {selectedClaimStudyNotes && <p>{selectedClaimStudyNotes}</p>}
-                  {selectedClaimStudySources.length === 0 && <span>No supporting study was linked directly.</span>}
-                  {featuredStudies.map(renderStudySource)}
-                  {!featuredStudies.length && selectedClaimStudySources.length > 0 && <span>No human RCTs identified in the extracted study details.</span>}
-                  {remainingStudies.length > 0 && <details>
-                    <summary>Show all {selectedClaimStudySources.length} studies</summary>
-                    <span>Other retrieved studies may include reviews, non-human research, or unclassified records.</span>
-                    {remainingStudies.map(renderStudySource)}
-                  </details>}
-                </dd></div>
-                <div><dt>Study design</dt><dd>{reportField(selectedClaim.ai_evaluation ?? "", ["Study design", "Study methodology"])}</dd></div>
-                <div><dt>Sample size (n)</dt><dd>{reportField(selectedClaim.ai_evaluation ?? "", ["Sample size", "Sample size (n)"])}</dd></div>
-                <div><dt>Documented clinical outcomes</dt><dd>{reportField(selectedClaim.ai_evaluation ?? "", ["Documented clinical outcomes", "Clinical outcomes"])}</dd></div>
-                <div><dt>Regulatory risk</dt><dd>{reportField(selectedClaim.ai_evaluation ?? "", ["Substantiation Risk", "Regulatory risk", "Risk level"])}</dd></div>
-                <div><dt>Confidence level</dt><dd>{reportField(selectedClaim.ai_evaluation ?? "", ["Confidence level", "Confidence"])}</dd></div>
-              </dl>
-              <div className="fd-dossier-report">
-                <h4><ShieldAlert aria-hidden="true" /> Regulatory assessment</h4>
+                  </dd></div>
+                  <div><dt>Study design</dt><dd>{reportField(selectedClaim.ai_evaluation ?? "", ["Study design", "Study methodology"])}</dd></div>
+                  <div><dt>Sample size (n)</dt><dd>{reportField(selectedClaim.ai_evaluation ?? "", ["Sample size", "Sample size (n)"])}</dd></div>
+                  <div><dt>Documented clinical outcomes</dt><dd>{reportField(selectedClaim.ai_evaluation ?? "", ["Documented clinical outcomes", "Clinical outcomes"])}</dd></div>
+                  <div><dt>Regulatory risk</dt><dd>{reportField(selectedClaim.ai_evaluation ?? "", ["Substantiation Risk", "Regulatory risk", "Risk level"])}</dd></div>
+                  <div><dt>Confidence level</dt><dd>{reportField(selectedClaim.ai_evaluation ?? "", ["Confidence level", "Confidence"])}</dd></div>
+                </dl>
+              </details>
+              <details className="fd-dossier-report">
+                <summary>Full regulatory assessment</summary>
                 {selectedClaim.ai_evaluation
-                  ? <p>{selectedClaim.ai_evaluation}</p>
+                  ? <p>{readableAuditReport(selectedClaim.ai_evaluation)}</p>
                   : <p className="is-pending">{selectedClaim.status === "failed" ? "The background audit failed. Check the worker logs before retrying." : "The background worker is researching this claim. Findings will appear here when the audit completes."}</p>}
-              </div>
+              </details>
             </div>
             <div className="fd-dossier-actions">
               <div className="fd-dossier-chat">

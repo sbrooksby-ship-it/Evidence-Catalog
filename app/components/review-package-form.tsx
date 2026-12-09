@@ -84,21 +84,35 @@ export default function ReviewPackageForm({ submissionId, claim, track, discussi
 
   return <form className="fd-review-package" onSubmit={submit}>
     <h4>Send to Review Package</h4>
-    <p>Select dossier copy or Ivy’s suggestions from the discussion. You can also paste variations below. Ivy checks each against this dossier; unrelated claims need a new search. This is not approval.</p>
+    <p>Choose the copy you want reviewed. Ivy checks each selection against this dossier; unrelated claims need a new search. This is not approval.</p>
     <fieldset disabled={busy || submitted}>
       <legend>Choose copy for this package</legend>
-      {options.map((option) => <label className="fd-review-choice" key={optionKey(option)}>
-        <input type="checkbox" checked={selected.includes(optionKey(option))} onChange={(event) => {
-          const key = optionKey(option);
-          const checked = event.target.checked;
-          setSelected((previous) => checked ? [...previous, key] : previous.filter((value) => value !== key));
-        }} />
-        <span><strong>Path {option.path}</strong> · {option.copy}</span>
-      </label>)}
-      <label className="fd-field"><span className="fd-field-label">Additional Path C variations — one per line</span>
-        <textarea value={additionalC} onChange={(event) => setAdditionalC(event.target.value)} maxLength={5000} placeholder="Paste general wellness variations from the discussion" /></label>
-      <label className="fd-field"><span className="fd-field-label">Additional Path A variations — one per line</span>
-        <textarea value={additionalA} onChange={(event) => setAdditionalA(event.target.value)} maxLength={5000} placeholder="Paste targeted claim variations from the discussion" /></label>
+      {(["C", "A"] as const).map((path) => {
+        const pathOptions = options.filter((option) => option.path === path);
+        const selectedCount = pathOptions.filter((option) => selected.includes(optionKey(option))).length;
+        return <details className={`fd-review-group is-path-${path.toLowerCase()}`} key={path}>
+          <summary><span><strong>Path {path}</strong> · {path === "C" ? "General wellness" : "Targeted claim"}</span>
+            <span>{pathOptions.length} {pathOptions.length === 1 ? "option" : "options"} · {selectedCount} selected</span></summary>
+          <div className="fd-review-options">
+            {pathOptions.length === 0 && <p>No generated copy is available for this path.</p>}
+            {pathOptions.map((option) => <label className="fd-review-choice" key={optionKey(option)}>
+              <input type="checkbox" checked={selected.includes(optionKey(option))} onChange={(event) => {
+                const key = optionKey(option);
+                const checked = event.target.checked;
+                setSelected((previous) => checked ? [...previous, key] : previous.filter((value) => value !== key));
+              }} />
+              <span>{option.copy}</span>
+            </label>)}
+          </div>
+        </details>;
+      })}
+      <details className="fd-review-extra">
+        <summary>Paste additional variations</summary>
+        <label className="fd-field"><span className="fd-field-label">Additional Path C variations — one per line</span>
+          <textarea value={additionalC} onChange={(event) => setAdditionalC(event.target.value)} maxLength={5000} placeholder="Paste general wellness variations from the discussion" /></label>
+        <label className="fd-field"><span className="fd-field-label">Additional Path A variations — one per line</span>
+          <textarea value={additionalA} onChange={(event) => setAdditionalA(event.target.value)} maxLength={5000} placeholder="Paste targeted claim variations from the discussion" /></label>
+      </details>
       <div className="fd-review-fields">
         <label className="fd-field"><span className="fd-field-label">Submitter name</span><input value={name} onChange={(event) => setName(event.target.value)} maxLength={150} required /></label>
         <label className="fd-field"><span className="fd-field-label">Department</span><input value={department} onChange={(event) => setDepartment(event.target.value)} maxLength={150} required /></label>
