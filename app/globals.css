@@ -382,6 +382,10 @@ h1 { font-family: 'Newsreader', Georgia, serif; font-size: clamp(36px, 4vw, 51px
 .fd-find-studies svg { width: 15px; height: 15px; }
 .fd-find-studies svg.lucide-loader-circle { animation: fd-spin 1.2s linear infinite; }
 .fd-dossier { margin-top: 27px; padding: 17px; border: 1px solid var(--fd-line); border-radius: 15px; background: #fbfaf6; }
+.fd-dossier-layout { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, .88fr); align-items: start; gap: 20px; margin-top: 16px; }
+.fd-dossier-evidence, .fd-dossier-actions { min-width: 0; }
+.fd-dossier-evidence { container-type: inline-size; }
+.fd-dossier-actions .fd-dossier-chat { margin-top: 0; }
 .fd-dossier-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid #e8e3d8; }
 .fd-dossier-header .fd-field-label { margin-bottom: 5px; }
 .fd-dossier-header h3 { margin: 0; color: #26332d; font: 500 23px/1.1 'Newsreader', Georgia, serif; }
@@ -443,6 +447,7 @@ h1 { font-family: 'Newsreader', Georgia, serif; font-size: clamp(36px, 4vw, 51px
 @media (max-width: 900px) {
   .fd-workspace { grid-template-columns: 176px minmax(0, 1fr); }
   .fd-content-grid { grid-template-columns: 1fr; }
+  .fd-dossier-layout { grid-template-columns: 1fr; }
   .fd-hero { grid-template-columns: 1fr; align-items: start; }
   .fd-hero-aside { padding: 0; }
   .fd-hero-aside > p { max-width: 520px; }
@@ -622,6 +627,7 @@ h1 { font-family: 'Newsreader', Georgia, serif; font-size: clamp(36px, 4vw, 51px
 .gp-summary-badge.is-ready { color: #235a83; background: #e2f0fa; }
 .gp-summary .gp-summary-note { margin: 0; color: #66746a; font-size: 11px; line-height: 1.5; }
 .gp-copy-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+@container (max-width: 600px) { .gp-copy-options { grid-template-columns: 1fr; } }
 .gp-copy-card { min-width: 0; padding: 16px; border: 1px solid; border-radius: 10px; }
 .gp-copy-general { border-color: #b7d7bb; background: #f6fbf5; }
 .gp-copy-targeted { border-color: #ead09b; background: #fffaf0; }
