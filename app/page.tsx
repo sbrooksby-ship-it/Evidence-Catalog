@@ -25,7 +25,7 @@ import { toast } from "sonner";
 import GlassEvidenceFolder from "./components/glass-evidence-folder";
 import EvidenceChainPanel from "./components/evidence-chain-panel";
 import ReviewPackageForm from "./components/review-package-form";
-import { auditAvailabilityWarnings, parseDiscussionVariations, parseDualTrack, parseStudySources, readableAuditReport, reportField, splitStudySources, type DualTrack, type StudySourceDisplay } from "./components/dossier-utils";
+import { auditAvailabilityWarnings, marketingContext, parseDiscussionVariations, parseDualTrack, parseStudySources, readableAuditReport, reportField, splitStudySources, type DualTrack, type StudySourceDisplay } from "./components/dossier-utils";
 
 type ChatMessage = {
   role: "user" | "assistant" | "system";
@@ -216,6 +216,7 @@ export default function MarketingWorkspace() {
   const [openFolder, setOpenFolder] = useState("");
   const [claim, setClaim] = useState("");
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([INITIAL_CHAT_MESSAGE]);
+  const [firstMarketingMessage, setFirstMarketingMessage] = useState("");
   const [chatInput, setChatInput] = useState("");
   const [chatLoading, setChatLoading] = useState(false);
   const [claimStudySearching, setClaimStudySearching] = useState(false);
@@ -773,6 +774,7 @@ export default function MarketingWorkspace() {
         ...(studySources.length > 0 ? { studySources } : {}),
       };
       if (replyWorkshoppedClaim) setClaim(replyWorkshoppedClaim);
+      setFirstMarketingMessage((first) => first || content);
       setChatMessages([...conversation, assistantMessage].slice(-20));
     } catch (error) {
       setChatMessages(chatMessages);
@@ -809,12 +811,15 @@ export default function MarketingWorkspace() {
     setClaimStudySearching(true);
     try {
       await verifiedHeaders();
+      const contextMessages = firstMarketingMessage && !chatMessages.some((message) => message.role === "user" && message.content === firstMarketingMessage)
+        ? [{ role: "user", content: firstMarketingMessage }, ...chatMessages] : chatMessages;
+      const originalMarketingContext = marketingContext(contextMessages);
       const { data, error } = await supabase
         .from("claim_submissions")
         .insert({
           proposed_claim: proposedClaim,
           product: claimProduct,
-          dual_track: null,
+          dual_track: originalMarketingContext ? { marketing_context: originalMarketingContext } : null,
           topic_title: claimTopicTitle(proposedClaim),
           target_tier: "T2",
           supporting_study: null,
@@ -1063,7 +1068,7 @@ export default function MarketingWorkspace() {
             <div className="fd-section-head"><div><h2 id="draft-heading">Workshop a claim</h2><p>Talk through your idea, then prepare a claim for review.</p></div></div>
             <label className="fd-field fd-claim-field">
               <span className="fd-field-label">Product</span>
-              <select value={claimProduct} onChange={(event) => { setClaimProduct(event.target.value); setClaim(""); setChatMessages([INITIAL_CHAT_MESSAGE]); }} disabled={chatLoading || claimStudySearching} required>
+              <select value={claimProduct} onChange={(event) => { setClaimProduct(event.target.value); setClaim(""); setFirstMarketingMessage(""); setChatMessages([INITIAL_CHAT_MESSAGE]); }} disabled={chatLoading || claimStudySearching} required>
                 {CLAIM_PRODUCTS.map((product) => <option key={product} value={product}>{product === "Fruits & Veggies" ? "Fruits & Veggies (Set)" : product}</option>)}
               </select>
             </label>

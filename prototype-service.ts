@@ -457,26 +457,32 @@ export async function selectGeneralSearchTerms(env: Environment, claim: string, 
   return terms;
 }
 
+export function savedLabelPanels(value: unknown): LabelPanel[] {
+  const savedText = (value: unknown): string | null => typeof value === "string" && value.trim() ? value.trim() : null;
+  if (!Array.isArray(value)) return [];
+  const panels: LabelPanel[] = [];
+  for (const panel of value) {
+    if (!isRecord(panel) || typeof panel.name !== "string" || typeof panel.source_image_url !== "string" || !Array.isArray(panel.ingredients)) continue;
+    const ingredients = panel.ingredients.filter(isRecord).filter((item) => typeof item.name === "string" && item.name.trim())
+      .map((item) => ({ name: String(item.name), form: savedText(item.form), dose: savedText(item.dose) }));
+    panels.push({
+      name: panel.name, source_image_url: panel.source_image_url, serving_size: savedText(panel.serving_size),
+      blend_total: savedText(panel.blend_total), proprietary_blend: typeof panel.proprietary_blend === "boolean" ? panel.proprietary_blend : null,
+      form: savedText(panel.form), ingredients,
+      ...(typeof panel.verification_warning === "string" && panel.verification_warning.trim() ? { verification_warning: panel.verification_warning } : {}),
+    });
+  }
+  return panels;
+}
+
 // Reuses the newest label extraction saved by an earlier evidence graph for this product page.
 async function loadSavedLabel(env: Environment, productUrl: string): Promise<{ panels: LabelPanel[]; imageUrls: string[]; savedAt: string } | null> {
-  const savedText = (value: unknown): string | null => typeof value === "string" && value.trim() ? value.trim() : null;
   try {
     const rows = await dbRequest(env, `/rest/v1/prototype_label_extractions?product_page_url=eq.${encodeURIComponent(productUrl)}&select=image_urls,extracted_facts,extracted_at&order=extracted_at.desc&limit=5`);
     if (!Array.isArray(rows)) return null;
     for (const row of rows) {
       if (!isRecord(row) || !Array.isArray(row.extracted_facts) || !Array.isArray(row.image_urls) || typeof row.extracted_at !== "string") continue;
-      const panels: LabelPanel[] = [];
-      for (const panel of row.extracted_facts) {
-        if (!isRecord(panel) || typeof panel.name !== "string" || typeof panel.source_image_url !== "string" || !Array.isArray(panel.ingredients)) continue;
-        const ingredients = panel.ingredients.filter(isRecord).filter((item) => typeof item.name === "string" && item.name.trim())
-          .map((item) => ({ name: String(item.name), form: savedText(item.form), dose: savedText(item.dose) }));
-        panels.push({
-          name: panel.name, source_image_url: panel.source_image_url, serving_size: savedText(panel.serving_size),
-          blend_total: savedText(panel.blend_total), proprietary_blend: typeof panel.proprietary_blend === "boolean" ? panel.proprietary_blend : null,
-          form: savedText(panel.form), ingredients,
-          ...(typeof panel.verification_warning === "string" && panel.verification_warning.trim() ? { verification_warning: panel.verification_warning } : {}),
-        });
-      }
+      const panels = savedLabelPanels(row.extracted_facts);
       if (panels.some((panel) => panel.ingredients.length)) {
         return { panels, imageUrls: row.image_urls.filter((url): url is string => typeof url === "string"), savedAt: row.extracted_at };
       }

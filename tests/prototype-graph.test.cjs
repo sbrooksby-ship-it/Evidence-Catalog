@@ -16,14 +16,14 @@ require.extensions[".tsx"] = (module, filename) => {
 const { buildPrototypeGraph, graphWarnings, isAllowedReviewer, labelImageUrls } = require("../prototype-graph.ts");
 const { groupLabelConnections, matchedTrialDoses, summarizeEvidenceChain } = require("../app/components/evidence-chain-summary.ts");
 const { extractClaimStudyFacts, generateClaimEvidenceGraph, handlePrototypeRequest, loadCompletedClaimGraph, mergeSavedStudyFacts, prepareClaimResearch, summarizeLabelFacts } = require("../prototype-service.ts");
-const { auditAvailabilityWarnings, parseDiscussionVariations, parseDualTrack, parseStudySources, readableAuditReport, reportField, splitStudySources } = require("../app/components/dossier-utils.ts");
+const { auditAvailabilityWarnings, marketingContext, parseDiscussionVariations, parseDualTrack, parseStudySources, readableAuditReport, reportField, splitStudySources } = require("../app/components/dossier-utils.ts");
 const ReviewPackageForm = require("../app/components/review-package-form.tsx").default;
 const { DualTrackOptions, default: EvidenceChainPanel } = require("../app/components/evidence-chain-panel.tsx");
 const React = require("react");
 const { renderToStaticMarkup } = require("react-dom/server");
 const { buildReviewRow, parseReviewScreen, REVIEW_HEADERS } = require("../review-package.ts");
 const { default: worker, validPathCHeadline } = require("../worker.ts");
-const { prohibitedCopyTerms } = require("../compliance-policy.ts");
+const { isCalibrationCopy, prohibitedCopyTerms, removeCalibrationCopy } = require("../compliance-policy.ts");
 const oauthToken = `header.${Buffer.from(JSON.stringify({ amr: [{ method: "oauth" }] })).toString("base64url")}.signature`;
 const passwordToken = `header.${Buffer.from(JSON.stringify({ amr: [{ method: "password" }] })).toString("base64url")}.signature`;
 
@@ -34,6 +34,11 @@ test("discussion copy variations appear as selectable review options without dis
   const invalid = parseDiscussionVariations("[REVIEW_COPY:C][/REVIEW_COPY] [REVIEW_COPY:A]unfinished");
   assert.equal(invalid.variations.length, 0);
   assert.match(invalid.text, /unfinished/);
+  assert.doesNotMatch(invalid.text, /REVIEW_COPY/i);
+  const mixed = parseDiscussionVariations("[ REVIEW_Copy : c ]A new option.[ / review_copy ] [REVIEW_COPY:C]too\nlong[/REVIEW_COPY] [AUDIT_READY:hidden] [REVIEW_COPY:C");
+  assert.deepEqual(mixed.variations, [{ path: "C", copy: "A new option." }]);
+  assert.doesNotMatch(mixed.text, /REVIEW_COPY|AUDIT_READY/i);
+  assert.match(mixed.text, /Not available for selection/);
   const html = renderToStaticMarkup(React.createElement(ReviewPackageForm, {
     submissionId: "id", claim: "Original claim", track: null, discussionVariations: parsed.variations, headers: async () => ({}),
   }));
@@ -41,6 +46,26 @@ test("discussion copy variations appear as selectable review options without dis
   assert.match(html, /Supports skin hydration/);
   assert.match(html, /Send to Review Package/);
   assert.equal((html.match(/type="checkbox"/g) || []).length, 3);
+});
+
+test("marketing intake context preserves the first and most recent user messages within a bound", () => {
+  const context = marketingContext([
+    { role: "user", content: "Busy afternoons at work" },
+    { role: "assistant", content: "Supports energy" },
+    { role: "user", content: "x".repeat(2000) + " after the gym" },
+  ]);
+  assert.ok(context.startsWith("Busy afternoons at work"));
+  assert.ok(context.endsWith("after the gym"));
+  assert.ok(context.length <= 3001);
+  assert.doesNotMatch(context, /Supports energy/);
+});
+
+test("stock calibration copy is rejected without blocking original copy", () => {
+  const stock = "ADD a convenient blend of ingredients of fruit and vegetable powder supplements to your daily routine!";
+  assert.equal(isCalibrationCopy(stock), true);
+  assert.equal(validPathCHeadline(stock, [], "Fruits & Veggies"), false);
+  assert.doesNotMatch(removeCalibrationCopy(`Here's an idea: ${stock}`), /convenient blend/i);
+  assert.equal(isCalibrationCopy("Fruit-powder supplements fit into busy afternoons."), false);
 });
 
 test("review choices stay available in separate Path C and Path A groups", () => {
@@ -229,8 +254,13 @@ test("Ivy flags redlined wording and withholds unsafe Path C suggestions", async
     if (target.includes("/rest/v1/claim_submissions?")) return Response.json([{ proposed_claim: "A daily routine", product: "Fruits", status: "completed" }]);
     if (target.includes("/prototype_claim_graphs?")) return Response.json([]);
     if (target.includes(":generateContent")) {
-      prompt = JSON.parse(init.body).systemInstruction.parts[0].text;
-      return Response.json({ candidates: [{ content: { parts: [{ text: "[REVIEW_COPY:C]Vibrant fruit capsules[/REVIEW_COPY]\n[REVIEW_COPY:C]Our fruit-powder supplements fit your routine.[/REVIEW_COPY]\n[REVIEW_COPY:A]Supports natural energy and vitality.[/REVIEW_COPY]" }] } }] });
+      const request = JSON.parse(init.body);
+      if (request.contents[0].parts[0].text.startsWith("Screen Path C headline candidates")) {
+        const candidates = JSON.parse(request.contents[0].parts[0].text.split("\nCandidates: ")[1]);
+        return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ accepted: candidates.map(() => true) }) }] } }] });
+      }
+      prompt = request.systemInstruction.parts[0].text;
+      return Response.json({ candidates: [{ content: { parts: [{ text: "[REVIEW_Copy:c]Vibrant fruit capsules[/review_copy]\n[REVIEW_Copy:c]Our fruit-powder supplements fit your routine.[/review_copy]\n[REVIEW_COPY:A]Supports natural energy and vitality.[/REVIEW_COPY]" }] } }] });
     }
     throw new Error(`Unexpected request: ${target}`);
   };
@@ -241,13 +271,16 @@ test("Ivy flags redlined wording and withholds unsafe Path C suggestions", async
     }), { SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test", GEMINI_API_KEY: "test" }, { waitUntil() {} });
     assert.equal(result.status, 200);
     const body = await result.json();
-    assert.match(body.reply, /Compliance wording to review: “colorful”/);
+    assert.doesNotMatch(body.reply, /Compliance wording to review/);
     assert.doesNotMatch(body.reply, /Vibrant fruit capsules/);
     assert.match(body.reply, /Path C suggestion withheld/);
-    assert.match(body.reply, /\[REVIEW_COPY:C\]Our fruit-powder supplements fit your routine/);
+    assert.match(body.reply, /\[REVIEW_Copy:c\]Our fruit-powder supplements fit your routine/);
     assert.match(body.reply, /\[REVIEW_COPY:A\]Supports natural energy and vitality/);
     assert.match(prompt, /Selected product for this conversation: "Fruits"/);
     assert.match(prompt, /DSHEA disclaimer cannot cure/);
+    assert.match(prompt, /at most 1–2 short, plain-English sentences/);
+    assert.match(prompt, /time, setting or occasion/);
+    assert.doesNotMatch(prompt, /Discuss both recommended paths/);
     const pathAResponse = await worker.fetch(new Request("https://portal.test/api/chat", {
       method: "POST", headers: { authorization: `Bearer ${oauthToken}` },
       body: JSON.stringify({ submissionId: id, messages: [{ role: "user", content: "Revise Path A to support natural vitality" }] }),
@@ -262,12 +295,17 @@ test("dossier chat retries incomplete Path C suggestions and exposes three selec
   const originalFetch = global.fetch;
   const id = "11111111-1111-4111-8111-111111111111";
   let calls = 0;
-  global.fetch = async (url) => {
+  global.fetch = async (url, init = {}) => {
     const target = String(url);
     if (target.includes("/auth/v1/user")) return Response.json({ email: "r@balanceofnature.com", email_confirmed_at: "yes", app_metadata: { provider: "google", providers: ["google"] } });
     if (target.includes("/rest/v1/claim_submissions?")) return Response.json([{ proposed_claim: "Supports energy", product: "Fruits", status: "completed" }]);
     if (target.includes("/prototype_claim_graphs?")) return Response.json([]);
     if (target.includes(":generateContent")) {
+      const request = JSON.parse(init.body);
+      if (request.contents[0].parts[0].text.startsWith("Screen Path C headline candidates")) {
+        const candidates = JSON.parse(request.contents[0].parts[0].text.split("\nCandidates: ")[1]);
+        return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ accepted: candidates.map(() => true) }) }] } }] });
+      }
       calls += 1;
       const text = calls === 1
         ? "[REVIEW_COPY:C]Our fruit-powder supplements fit your routine.[/REVIEW_COPY]"
@@ -288,6 +326,80 @@ test("dossier chat retries incomplete Path C suggestions and exposes three selec
     assert.equal(variations.length, 3);
     const html = renderToStaticMarkup(React.createElement(ReviewPackageForm, { submissionId: id, claim: "Supports energy", track: null, product: "Fruits", discussionVariations: variations, headers: async () => ({}) }));
     assert.match(html, /3 options · 0 selected/);
+  } finally { global.fetch = originalFetch; }
+});
+
+test("dossier chat withholds unverified label claims and stock wording", async () => {
+  const originalFetch = global.fetch;
+  const id = "11111111-1111-4111-8111-111111111111";
+  let screeningPrompt = "";
+  global.fetch = async (url, init = {}) => {
+    const target = String(url);
+    if (target.includes("/auth/v1/user")) return Response.json({ email: "r@balanceofnature.com", email_confirmed_at: "yes", app_metadata: { provider: "google", providers: ["google"] } });
+    if (target.includes("/rest/v1/claim_submissions?")) return Response.json([{ proposed_claim: "Supports energy", product: "Fruits", status: "completed" }]);
+    if (target.includes("/prototype_claim_graphs?")) return Response.json([]);
+    if (target.includes(":generateContent")) {
+      const request = JSON.parse(init.body);
+      if (request.contents[0].parts[0].text.startsWith("Screen Path C headline candidates")) {
+        screeningPrompt = request.contents[0].parts[0].text;
+        return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ accepted: [false] }) }] } }] });
+      }
+      const text = "Add a convenient blend of ingredients of fruit and vegetable powder supplements to your daily routine.\n[REVIEW_Copy:c]Our fruit-powder supplements have zero added sugars.[/review_copy]";
+      return Response.json({ candidates: [{ content: { parts: [{ text }] } }] });
+    }
+    throw new Error(`Unexpected request: ${target}`);
+  };
+  try {
+    const response = await worker.fetch(new Request("https://portal.test/api/chat", {
+      method: "POST", headers: { authorization: `Bearer ${oauthToken}` },
+      body: JSON.stringify({ submissionId: id, messages: [{ role: "user", content: "Try a Path C option" }] }),
+    }), { SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test", GEMINI_API_KEY: "test" }, { waitUntil() {} });
+    const result = await response.json();
+    assert.match(screeningPrompt, /"ingredient_count":null/);
+    assert.match(screeningPrompt, /clean-label fact not present/);
+    assert.doesNotMatch(result.reply, /zero added sugars|convenient blend/i);
+    assert.match(result.reply, /suggestion withheld/);
+    assert.equal(parseDiscussionVariations(result.reply).variations.length, 0);
+  } finally { global.fetch = originalFetch; }
+});
+
+test("dossier chat screens suggestions against the saved selected-label extraction", async () => {
+  const originalFetch = global.fetch;
+  const id = "11111111-1111-4111-8111-111111111111";
+  const runId = "22222222-2222-4222-8222-222222222222";
+  const panel = { name: "Fruits", source_image_url: "https://balanceofnature.com/facts.jpg", serving_size: "3 capsules", blend_total: "2 g", proprietary_blend: true, form: "powder", ingredients: [{ name: "Papaya", dose: null, form: "powder" }] };
+  const graph = buildPrototypeGraph({ runId, claim: "Supports energy", claimOutcomes: [], claimPopulation: null, product: "Fruits", productUrl: "https://balanceofnature.com/products/fruits", panels: [panel], studies: [] });
+  let screeningPrompt = "";
+  global.fetch = async (url, init = {}) => {
+    const target = String(url);
+    if (target.includes("/auth/v1/user")) return Response.json({ email: "r@balanceofnature.com", email_confirmed_at: "yes", app_metadata: { provider: "google", providers: ["google"] } });
+    if (target.includes("/rest/v1/claim_submissions?")) return Response.json([{ proposed_claim: "Supports energy", product: "Fruits", status: "completed", dual_track: { marketing_context: "Busy afternoons" } }]);
+    if (target.includes("/prototype_claim_graphs?")) return Response.json(target.includes("select=status") ? [{ status: "completed", run_id: runId }] : []);
+    if (target.includes("/prototype_graph_nodes?")) return Response.json(graph.nodes.map((node) => ({ ...node, review_status: "unverified" })));
+    if (target.includes("/prototype_graph_edges?")) return Response.json(graph.edges.map((edge) => ({ ...edge, review_status: "unverified" })));
+    if (target.includes("/prototype_label_extractions?")) return Response.json([{ extracted_facts: [panel] }]);
+    if (target.includes("/prototype_review_log?") || target.includes("/rpc/prototype_traverse_graph")) return Response.json([]);
+    if (target.includes(":generateContent")) {
+      const request = JSON.parse(init.body);
+      if (request.contents[0].parts[0].text.startsWith("Screen Path C headline candidates")) {
+        screeningPrompt = request.contents[0].parts[0].text;
+        return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ accepted: [true, false] }) }] } }] });
+      }
+      const text = "[ REVIEW_Copy : c ]Pack fruit-powder supplements with Papaya for busy afternoons.[ / review_copy ]\n[REVIEW_COPY:C]Our fruit-powder supplements have zero added sugars.[/REVIEW_COPY]";
+      return Response.json({ candidates: [{ content: { parts: [{ text }] } }] });
+    }
+    throw new Error(`Unexpected request: ${target}`);
+  };
+  try {
+    const response = await worker.fetch(new Request("https://portal.test/api/chat", {
+      method: "POST", headers: { authorization: `Bearer ${oauthToken}` },
+      body: JSON.stringify({ submissionId: id, messages: [{ role: "user", content: "Try a Path C option" }] }),
+    }), { SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test", GEMINI_API_KEY: "test" }, { waitUntil() {} });
+    const result = await response.json();
+    assert.match(screeningPrompt, /"ingredient_count":1,"combined_blend_mg":2000/);
+    assert.match(screeningPrompt, /\["Papaya"\]/);
+    assert.doesNotMatch(result.reply, /zero added sugars/);
+    assert.deepEqual(parseDiscussionVariations(result.reply).variations, [{ path: "C", copy: "Pack fruit-powder supplements with Papaya for busy afternoons." }]);
   } finally { global.fetch = originalFetch; }
 });
 
@@ -512,11 +624,9 @@ test("compliance redlines enforce banned wording and SKU-specific supplement ide
   assert.equal(validPathCHeadline("Dietary fiber", [], "Fiber & Spice"), true);
   assert.equal(validPathCHeadline("Nutrients", [], "Fruits & Veggies"), false);
   for (const [product, headline] of [
-    ["Fruits & Veggies", "Add a convenient blend of ingredients of fruit and vegetable powder supplements to your daily routine."],
-    ["Fruits & Veggies", "Complement your everyday active lifestyle with a thoughtfully crafted blend of ingredients of fruit and vegetable powder supplements in every capsule."],
-    ["Fruits", "Complement your daily routine with a blend of powdered fruit supplements crafted to fit seamlessly into your everyday lifestyle."],
-    ["Fruits", "Make botanicals part of your day with a simple fruit-powder supplement ritual for your daily routine."],
-    ["Fruits", "Our fruit-powder supplements make it simple to stay consistent with your daily routine."],
+    ["Fruits & Veggies", "Make ingredients of fruit and vegetable powder supplements part of a busy afternoon."],
+    ["Fruits", "Keep powdered fruit supplements on hand for your routine."],
+    ["Fruits", "Pack fruit-powder supplements for travel days."],
     ["Veggies", "Add powdered vegetable supplements to your daily routine."],
   ]) assert.equal(validPathCHeadline(headline, [], product), true, headline);
   assert.equal(validPathCHeadline("Add fruit capsules to your routine.", [], "Fruits"), false);
@@ -974,7 +1084,7 @@ for (const [selectedTrack, generalFails, graphFails, retryHeadline, rejectCopy, 
       return Response.json(body.status === "processing"
         ? [{ id: claimId, topic_title: "Feel your best every", proposed_claim: selectedTrack === "path_c" ? "Workshop label copy" : "Feel your best every day", product: "Fruits & Veggies",
           dual_track: { path_c: { copy: "Workshop label copy", why: "Verify the label." },
-            path_a: { copy: "Feel your best every day", why: "Compare doses." }, selected_track: selectedTrack, general_sources: [], general_search_status: "not_requested" } }]
+            path_a: { copy: "Feel your best every day", why: "Compare doses." }, marketing_context: "Packed afternoons at work", selected_track: selectedTrack, general_sources: [], general_search_status: "not_requested" } }]
         : [{ id: claimId }]);
     }
     if (target === "https://api.firecrawl.dev/v2/scrape") return Response.json({
@@ -1003,9 +1113,12 @@ for (const [selectedTrack, generalFails, graphFails, retryHeadline, rejectCopy, 
         result = { claim_outcomes: ["fatigue"], claim_population: null,
           studies: studies.map((study) => studyFacts(study.index, study.title === "Spinach trial")) };
       } else if (prompt.startsWith("Screen Path C headline candidates")) {
+        assert.match(prompt, /Unverified label facts: \{"ingredient_count":1,"combined_blend_mg":2000/);
         const candidates = JSON.parse(prompt.split("\nCandidates: ")[1]);
         result = { accepted: rejectCopy === "invalid" ? [] : candidates.map((copy) => !rejectCopy && (!refill || (!copy.startsWith("Exclude") && copy !== "Contains spinach"))) };
       } else if (refill && prompt.startsWith("You are an advertising copywriter")) {
+        assert.match(prompt, /Packed afternoons at work/);
+        assert.match(prompt, /time of day, setting, or occasion/);
         writerCalls += 1;
         const copies = writerCalls === 1 ? ["A simple daily routine", "Exclude this first", "Exclude this second"] : ["A thoughtful daily ritual", "Make each day your own"];
         result = { options: copies.map((copy) => ({ copy, why: "A lifestyle idea." })) };
@@ -1056,6 +1169,7 @@ for (const [selectedTrack, generalFails, graphFails, retryHeadline, rejectCopy, 
     assert.ok(calls.findIndex((call) => call.target.endsWith("/v2/scrape")) < calls.indexOf(search));
     assert.equal(JSON.parse(calls.find((call) => call.target.endsWith("/v2/scrape")).init.body).url, "https://balanceofnature.com/products/fruits-veggies");
     const completion = calls.filter((call) => call.target.includes("/rest/v1/claim_submissions") && call.init.method === "PATCH").map((call) => JSON.parse(call.init.body)).find((body) => body.status === "completed");
+    assert.equal(completion.dual_track.marketing_context, "Packed afternoons at work");
     assert.ok(completion.supporting_study.indexOf("Spinach trial") < completion.supporting_study.indexOf("General review"));
     assert.match(completion.supporting_study, /Tested ingredients: Spinach\nDose: 500 mg\nForm \/ Preparation: freeze-dried whole powder\nAdministration route: Not reported\nStudy design: Human randomized controlled trial\nStudy type: human\nSample size: 40/);
     assert.equal(completion.dual_track.path_c.copy, rejectCopy ? "Marketing copy could not be generated or pass compliance screening." : refill ? "A simple daily routine" : retryHeadline ? Array(24).fill("spinach").join(" ") : "Contains spinach");

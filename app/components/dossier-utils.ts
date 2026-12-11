@@ -4,13 +4,23 @@ export type DiscussionVariation = { path: "A" | "C"; copy: string };
 
 export function parseDiscussionVariations(content: string): { text: string; variations: DiscussionVariation[] } {
   const variations: DiscussionVariation[] = [];
-  const text = content.replace(/\[REVIEW_COPY:([AC])\]([\s\S]*?)\[\/REVIEW_COPY\]/g, (tag, path: "A" | "C", value: string) => {
+  const text = content.replace(/\[\s*REVIEW_COPY\s*:\s*([AC])\s*\]([\s\S]*?)\[\s*\/\s*REVIEW_COPY\s*\]/gi, (_tag, path: string, value: string) => {
     const copy = value.trim();
-    if (!copy || copy.length > 500 || /[\r\n]/.test(copy)) return tag;
-    variations.push({ path, copy });
+    if (!copy || copy.length > 500 || /[\r\n]/.test(copy)) return `${copy} (Not available for selection.)`;
+    variations.push({ path: path.toUpperCase() === "A" ? "A" : "C", copy });
     return `“${copy}”`;
-  });
+  }).replace(/\[\s*REVIEW_COPY\b[^\]\r\n]*(?:\]|$)/gim, "(Copy unavailable for selection) ")
+    .replace(/\[\s*\/\s*REVIEW_COPY\b[^\]\r\n]*(?:\]|$)/gim, "")
+    .replace(/\[(?:AUDIT_READY|AUDIT_READINESS):[^\]]*\]/gi, "");
   return { text, variations };
+}
+
+export function marketingContext(messages: Array<{ role: string; content: string }>): string {
+  const entries = messages.filter((message) => message.role === "user").map((message) => message.content.trim()).filter(Boolean);
+  if (!entries.length) return "";
+  const first = entries[0].slice(0, 1500);
+  const recent = entries.slice(1).join("\n").slice(-1500);
+  return [first, recent].filter(Boolean).join("\n");
 }
 
 export type StudySourceDisplay = {
@@ -33,6 +43,7 @@ export type DualTrack = {
   path_c_status?: "available" | "label_unavailable" | "copy_unavailable";
   path_a: { copy: string; why: string };
   path_a_title?: string;
+  marketing_context?: string;
   selected_track?: "path_c" | "path_a";
   general_sources: StudySourceDisplay[];
   general_search_status: "completed" | "failed" | "not_requested";
@@ -71,6 +82,7 @@ export function parseDualTrack(value: unknown): DualTrack | null {
   if (record.path_c_status !== undefined && record.path_c_status !== "available" && record.path_c_status !== "label_unavailable" && record.path_c_status !== "copy_unavailable") return null;
   return { path_c, path_a, general_sources, general_search_status: status,
     ...(typeof record.path_a_title === "string" && record.path_a_title.trim() ? { path_a_title: record.path_a_title.trim() } : {}),
+    ...(typeof record.marketing_context === "string" && record.marketing_context.trim() ? { marketing_context: record.marketing_context } : {}),
     ...(record.selected_track ? { selected_track: record.selected_track } : {}),
     ...(path_c_alternatives.length ? { path_c_alternatives } : {}),
     ...(record.path_c_status ? { path_c_status: record.path_c_status } : {}) };
