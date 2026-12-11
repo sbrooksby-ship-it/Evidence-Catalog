@@ -3017,7 +3017,9 @@ async function handleReviewPackage(request: Request, env: WorkerEnvironment): Pr
 
   try {
     const actor = await pipelineActor(request, env);
-    if (!actor.teams.includes("Marketing")) return jsonResponse({ error: "Only Marketing can submit a review package." }, 403);
+    if (!actor.google && !actor.teams.includes("Marketing") && !actor.teams.includes("Admin")) {
+      return jsonResponse({ error: "Use a verified Google account to submit a review package." }, 403);
+    }
     const context: unknown = JSON.parse(await loadDiscussionContext(env, body.submissionId));
     if (!isRecord(context) || !isRecord(context.claim) || context.claim.status !== "completed"
       || typeof context.claim.proposed_claim !== "string") {

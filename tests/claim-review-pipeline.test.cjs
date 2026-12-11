@@ -7,7 +7,7 @@ require.extensions[".ts"] = (module, filename) => {
   const source = fs.readFileSync(filename, "utf8");
   module._compile(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, filename);
 };
-const { handleClaimReview, handleSheetReview, processReviewOutbox } = require("../review-pipeline.ts");
+const { handleClaimReview, handlePipeline, handleSheetReview, processReviewOutbox } = require("../review-pipeline.ts");
 const token = (method) => `header.${Buffer.from(JSON.stringify({ amr: [{ method }] })).toString("base64url")}.signature`;
 const itemId = "11111111-1111-4111-8111-111111111111";
 const packageId = "22222222-2222-4222-8222-222222222222";
@@ -27,7 +27,10 @@ test("review links require a verified assigned-team session and sheet edits veri
     const target = String(url);
     if (target.includes("/auth/v1/user")) return Response.json({ email: "person@example.test", email_confirmed_at: "yes",
       app_metadata: { provider: "email", providers: ["email"] } });
-    if (target.includes("/review_team_memberships?")) return Response.json(team === "Compliance" ? [{ team }] : []);
+    if (target.includes("/review_team_memberships?")) {
+      const filter = new URL(target).searchParams.get("team");
+      return Response.json(!filter || team === "Compliance" || team === "Admin" ? [{ team }] : []);
+    }
     if (target.includes("/claim_items?")) {
       return Response.json(new URL(target).searchParams.get("review_token") === `eq.${reviewToken}` || !target.includes("review_token=") ? [item] : []);
     }
@@ -48,8 +51,90 @@ test("review links require a verified assigned-team session and sheet edits veri
     assert.equal((await review(token("magiclink"), itemId)).status, 404);
     assert.equal((await review(token("magiclink"))).status, 200);
     assert.equal((await sheet("secret")).status, 200);
-    assert.deepEqual(decisions.map((value) => [value.p_role, value.p_source]), [["Compliance", "portal"], ["Compliance", "sheet"]]);
+    team = "Admin";
+    assert.equal((await review(token("magiclink"))).status, 200);
+    assert.equal((await sheet("secret")).status, 200);
+    assert.deepEqual(decisions.map((value) => [value.p_role, value.p_source]),
+      [["Compliance", "portal"], ["Compliance", "sheet"], ["Compliance", "portal"], ["Compliance", "sheet"]]);
     assert.ok(decisions.every((value) => value.p_email === "person@example.test" && value.p_expected_stage === stage));
+  } finally { global.fetch = originalFetch; }
+});
+
+test("board and drawer enforce ownership and team visibility, including siblings and resubmission", async () => {
+  const originalFetch = global.fetch;
+  const a = { ...item, id: "55555555-5555-4555-8555-555555555555", item_code: "CLM-1-A1", path_type: "Path A",
+    assigned_team: "R&D", status: "revisions_requested" };
+  const pkg = { id: packageId, package_code: "PKG-1", source_submission_id: itemId, sku: "Fruits",
+    original_marketing_input: "", dossier_snapshot: { screening: [{ path: "A", copy: "A" }, { path: "C", copy: "C" }],
+      legacy_sheet_row: ["A", "C"] }, google_doc_url: null, submitter_name: "Test", submitter_email: "owner@example.test",
+    department: "Marketing", channel: "Web", created_at: stage };
+  let email = "owner@example.test";
+  let teams = [];
+  let listBody;
+  let resubmitted = false;
+  global.fetch = async (url, init = {}) => {
+    const target = String(url);
+    if (target.includes("/auth/v1/user")) return Response.json({ email, email_confirmed_at: "yes",
+      app_metadata: { provider: "google", providers: ["google"] } });
+    if (target.includes("/review_team_memberships?")) return Response.json(teams.map((team) => ({ team })));
+    if (target.includes("/rpc/list_visible_claim_items")) {
+      listBody = JSON.parse(init.body);
+      return Response.json([a, item].filter((entry) => email === pkg.submitter_email
+        || (!listBody.p_mine && (teams.includes("Admin") || teams.includes(entry.assigned_team)))));
+    }
+    if (target.includes("/review_packages?") || target.includes("/rpc/list_claim_pipeline_packages")) return Response.json([pkg]);
+    if (target.includes("/rpc/list_claim_pipeline_sync")) return Response.json([]);
+    if (target.includes("/claim_items?")) {
+      const params = new URL(target).searchParams;
+      return Response.json(params.has("id") ? [params.get("id") === `eq.${a.id}` ? a : item] : [a, item]);
+    }
+    if (target.includes("/claim_reviews?") || target.includes("/claim_item_revisions?")
+      || target.includes("/claim_stage_logs?") || target.includes("/claim_review_drafts?")) return Response.json([]);
+    if (target.includes("/rpc/resubmit_claim_item")) { resubmitted = true; return Response.json(requestId); }
+    throw new Error(`Unexpected request: ${target}`);
+  };
+  const request = (url, body) => handlePipeline(new Request(`https://portal.test/api/claim-pipeline${url}`, {
+    method: body ? "POST" : "GET", headers: { authorization: `Bearer ${token("oauth")}` },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  }), env);
+  const revision = { request_id: requestId, proposed_copy: "Supports digestion", notes: "", expected_stage: stage };
+  try {
+    let response = await request("");
+    assert.deepEqual((await response.json()).items.map((entry) => entry.path_type), ["Path A", "Path C"]);
+    assert.equal(listBody.p_email, "owner@example.test");
+    response = await request(`?id=${a.id}`, revision);
+    assert.equal(response.status, 200);
+    assert.equal(resubmitted, true);
+    email = "rd@example.test"; teams = ["R&D"]; resubmitted = false;
+    response = await request("");
+    assert.deepEqual((await response.json()).items.map((entry) => entry.path_type), ["Path A"]);
+    response = await request(`?id=${a.id}`);
+    const detail = await response.json();
+    assert.deepEqual(detail.siblings.map((entry) => entry.path_type), ["Path A"]);
+    assert.deepEqual(detail.package.dossier_snapshot.screening.map((entry) => entry.path), ["A"]);
+    assert.equal(detail.package.dossier_snapshot.legacy_sheet_row, undefined);
+    assert.equal(detail.canResubmit, false);
+    assert.equal((await request(`?id=${item.id}`)).status, 404);
+    assert.equal((await request(`?id=${a.id}`, revision)).status, 403);
+    assert.equal(resubmitted, false);
+    email = "compliance@example.test"; teams = ["Compliance"];
+    response = await request("");
+    assert.deepEqual((await response.json()).items.map((entry) => entry.path_type), ["Path C"]);
+    assert.equal((await request(`?id=${a.id}`)).status, 404);
+    email = "outsider@example.test"; teams = [];
+    assert.equal((await request(`?id=${item.id}`)).status, 404);
+    assert.equal((await request(`?id=${a.id}`, revision)).status, 403);
+    email = "marketing@example.test"; teams = ["Marketing"];
+    assert.equal((await request(`?id=${a.id}`, revision)).status, 200);
+    email = "admin@example.test"; teams = ["Admin"];
+    response = await request("?scope=mine");
+    assert.deepEqual((await response.json()).items, []);
+    assert.equal(listBody.p_mine, true);
+    response = await request("");
+    assert.equal((await response.json()).items.length, 2);
+    response = await request(`?id=${item.id}`);
+    assert.equal((await response.json()).item.review_token, reviewToken);
+    assert.equal((await request(`?id=${a.id}`, revision)).status, 200);
   } finally { global.fetch = originalFetch; }
 });
 

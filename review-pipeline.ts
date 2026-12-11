@@ -1,7 +1,7 @@
 import { hasProductIdentity, prohibitedCopyTerms } from "./compliance-policy";
 import { REVIEW_HEADERS } from "./review-package";
 
-type Team = "Marketing" | "R&D" | "Compliance";
+type Team = "Marketing" | "R&D" | "Compliance" | "Admin";
 type Environment = {
   SUPABASE_URL?: string;
   NEXT_PUBLIC_SUPABASE_URL?: string;
@@ -17,7 +17,7 @@ type Dependencies = {
   googleToken(email: string, key: string): Promise<string>;
   embedding(text: string, key: string): Promise<number[] | null>;
 };
-type Actor = { email: string; teams: Team[] };
+type Actor = { email: string; teams: Team[]; google: boolean };
 type Item = {
   id: string; package_id: string; item_code: string; path_type: "Path A" | "Path C";
   assigned_team: "R&D" | "Compliance"; proposed_copy: string; status: string;
@@ -147,18 +147,31 @@ export async function pipelineActor(request: Request, env: Environment): Promise
   if (!response.ok) throw new PipelineError("The identity service is unavailable.", 503);
   const user: unknown = await response.json();
   const methods = sessionMethods(authorization);
-  const google = record(user) && record(user.app_metadata) && user.app_metadata.provider === "google"
-    && Array.isArray(user.app_metadata.providers) && user.app_metadata.providers.length === 1
-    && user.app_metadata.providers[0] === "google" && methods.includes("oauth");
+  const google = record(user) && record(user.app_metadata)
+    && Array.isArray(user.app_metadata.providers) && user.app_metadata.providers.includes("google")
+    && user.app_metadata.providers.every((provider: unknown) => provider === "google" || provider === "email")
+    && methods.includes("oauth");
   if (!record(user) || typeof user.email !== "string" || typeof user.email_confirmed_at !== "string"
     || (!google && !methods.includes("magiclink"))) {
     throw new PipelineError("Use a verified Google or email magic-link session.", 403);
   }
   const email = user.email.trim().toLowerCase();
   const memberships = requireRows(await db(env, query("review_team_memberships", { email: `eq.${email}`, select: "team" })));
-  const teams = memberships.flatMap((entry): Team[] => entry.team === "Marketing" || entry.team === "R&D" || entry.team === "Compliance" ? [entry.team] : []);
-  if (!teams.length) throw new PipelineError("Your account is not assigned to a review team.", 403);
-  return { email, teams };
+  const teams = memberships.flatMap((entry): Team[] => entry.team === "Marketing" || entry.team === "R&D" || entry.team === "Compliance" || entry.team === "Admin" ? [entry.team] : []);
+  if (!google && !teams.length) throw new PipelineError("Your account is not assigned to a review team.", 403);
+  return { email, teams, google };
+}
+
+function canReview(actor: Actor, item: Item): boolean {
+  return actor.teams.includes("Admin") || actor.teams.includes(item.assigned_team);
+}
+
+function canView(actor: Actor, item: Item, pkg: Package): boolean {
+  return pkg.submitter_email.toLowerCase() === actor.email || canReview(actor, item);
+}
+
+function canResubmit(actor: Actor, pkg: Package): boolean {
+  return pkg.submitter_email.toLowerCase() === actor.email || actor.teams.includes("Marketing") || actor.teams.includes("Admin");
 }
 
 async function bodyJson(request: Request): Promise<Record<string, unknown>> {
@@ -182,18 +195,31 @@ function requestId(value: unknown): string {
   return value;
 }
 
-async function itemDetail(env: Environment, item: Item, includeToken: boolean): Promise<Record<string, unknown>> {
-  const [pkg, reviewRows, revisionRows, stageRows, siblingRows, draftRows] = await Promise.all([
-    getPackage(env, item.package_id),
+async function itemDetail(env: Environment, item: Item, pkg: Package, actor: Actor, includeToken: boolean): Promise<Record<string, unknown>> {
+  const [reviewRows, revisionRows, stageRows, siblingRows, draftRows] = await Promise.all([
     db(env, query("claim_reviews", { claim_item_id: `eq.${item.id}`, select: "id,reviewer_role,reviewer_email,decision,proposed_copy,revised_copy,feedback_notes,source,created_at", order: "created_at.asc" })),
     db(env, query("claim_item_revisions", { claim_item_id: `eq.${item.id}`, select: "id,actor_email,previous_copy,revised_copy,notes,created_at", order: "created_at.asc" })),
     db(env, query("claim_stage_logs", { claim_item_id: `eq.${item.id}`, select: "from_status,to_status,duration_seconds,changed_at", order: "changed_at.asc" })),
     db(env, query("claim_items", { package_id: `eq.${item.package_id}`, select: "*", order: "created_at.asc" })),
     db(env, query("claim_review_drafts", { claim_item_id: `eq.${item.id}`, select: "revised_copy,feedback_notes,reviewer_email", limit: "1" })),
   ]);
-  return { item: includeToken ? item : safeItem(item), package: pkg, reviews: requireRows(reviewRows),
+  const snapshot = record(pkg.dossier_snapshot) ? { ...pkg.dossier_snapshot } : pkg.dossier_snapshot;
+  if (record(snapshot) && pkg.submitter_email.toLowerCase() !== actor.email && !actor.teams.includes("Admin")) {
+    delete snapshot.legacy_sheet_row;
+    if (Array.isArray(snapshot.screening)) snapshot.screening = snapshot.screening.filter((entry: unknown) =>
+      record(entry) && (entry.path === "A" && actor.teams.includes("R&D") || entry.path === "C" && actor.teams.includes("Compliance")));
+    if (record(snapshot.claim) && record(snapshot.claim.dual_track)) {
+      const dualTrack = { ...snapshot.claim.dual_track };
+      if (!actor.teams.includes("R&D")) { delete dualTrack.path_a; delete dualTrack.path_a_title; }
+      if (!actor.teams.includes("Compliance")) { delete dualTrack.path_c; delete dualTrack.path_c_alternatives; }
+      snapshot.claim = { ...snapshot.claim, dual_track: dualTrack };
+    }
+  }
+  return { item: includeToken ? item : safeItem(item), package: { ...pkg, dossier_snapshot: snapshot },
+    canResubmit: canResubmit(actor, pkg), reviews: requireRows(reviewRows),
     revisions: requireRows(revisionRows), stages: requireRows(stageRows),
-    siblings: requireRows(siblingRows).map((value) => safeItem(parseItem(value))), draft: requireRows(draftRows)[0] ?? null };
+    siblings: requireRows(siblingRows).map(parseItem).filter((sibling) => canView(actor, sibling, pkg)).map(safeItem),
+    draft: requireRows(draftRows)[0] ?? null };
 }
 
 async function applyDecision(env: Environment, item: Item, email: string, body: Record<string, unknown>, source: "portal" | "sheet"): Promise<void> {
@@ -217,26 +243,33 @@ export async function handlePipeline(request: Request, env: Environment): Promis
     if (request.method === "GET" && !id) {
       const offset = Number(url.searchParams.get("offset") ?? 0);
       if (!Number.isInteger(offset) || offset < 0 || offset > 100_000) throw new PipelineError("Invalid pipeline page.", 400);
-      const rows = requireRows(await db(env, query("claim_items", { select: "*", order: "created_at.desc,id.desc", limit: "501", offset: String(offset) })));
+      const mine = url.searchParams.get("scope") === "mine";
+      const rows = requireRows(await db(env, "rpc/list_visible_claim_items", { method: "POST", body: JSON.stringify({
+        p_email: actor.email, p_mine: mine, p_limit: 501, p_offset: offset,
+      }) }));
       const items = rows.slice(0, 500).map(parseItem);
       const packageIds = Array.from(new Set(items.map((item) => item.package_id)));
-      const packages = packageIds.length ? requireRows(await db(env, query("review_packages", {
-        id: `in.(${packageIds.join(",")})`, select: "id,package_code,sku,submitter_name,created_at",
-      }))) : [];
-      const pending = requireRows(await db(env, query("review_sync_outbox", { completed_at: "is.null",
-        select: "id,claim_item_id,package_id,attempts,last_error,next_attempt_at", limit: "1000" })));
+      const packages = packageIds.length ? requireRows(await db(env, "rpc/list_claim_pipeline_packages", {
+        method: "POST", body: JSON.stringify({ p_package_ids: packageIds }),
+      })) : [];
+      const pending = items.length ? requireRows(await db(env, "rpc/list_claim_pipeline_sync", {
+        method: "POST", body: JSON.stringify({ p_item_ids: items.map((item) => item.id), p_package_ids: packageIds }),
+      })) : [];
       return json({ items: items.map(safeItem), packages, teams: actor.teams,
-        pendingSync: pending.map((job) => ({ claim_item_id: job.claim_item_id, package_id: job.package_id, failed: Boolean(job.last_error) })),
+        pendingSync: pending,
         nextOffset: rows.length > 500 ? offset + 500 : null });
     }
     if (!id || !uuid.test(id)) throw new PipelineError("A valid review item is required.", 400);
     const item = await getItem(env, { id: `eq.${id}` });
-    if (request.method === "GET") return json(await itemDetail(env, item, actor.teams.includes(item.assigned_team)));
+    const pkg = await getPackage(env, item.package_id);
+    if (request.method === "GET") {
+      if (!canView(actor, item, pkg)) throw new PipelineError("Review item not found.", 404);
+      return json(await itemDetail(env, item, pkg, actor, canReview(actor, item)));
+    }
     if (request.method !== "POST") throw new PipelineError("Method not allowed.", 405);
-    if (!actor.teams.includes("Marketing")) throw new PipelineError("Only Marketing can resubmit a revision.", 403);
+    if (!canResubmit(actor, pkg)) throw new PipelineError("Only the submitter, Marketing, or an Admin can resubmit this item.", 403);
     const body = await bodyJson(request);
     const copy = requireText(body.proposed_copy, "revised copy", 500);
-    const pkg = await getPackage(env, item.package_id);
     if (item.path_type === "Path C" && (prohibitedCopyTerms(copy, pkg.sku).length || !hasProductIdentity(copy, pkg.sku))) {
       throw new PipelineError("The revised Path C copy does not meet the current wording rules.", 422);
     }
@@ -261,8 +294,8 @@ export async function handleClaimReview(request: Request, env: Environment): Pro
     const token = url.searchParams.get("token");
     if (!code || !itemCode.test(code) || !token || !uuid.test(token)) throw new PipelineError("The review link is invalid.", 400);
     const item = await getItem(env, { item_code: `eq.${code}`, review_token: `eq.${token}` });
-    if (!actor.teams.includes(item.assigned_team)) throw new PipelineError("This item is assigned to another team.", 403);
-    if (request.method === "GET") return json(await itemDetail(env, item, false));
+    if (!canReview(actor, item)) throw new PipelineError("This item is assigned to another team.", 403);
+    if (request.method === "GET") return json(await itemDetail(env, item, await getPackage(env, item.package_id), actor, false));
     if (request.method !== "POST") throw new PipelineError("Method not allowed.", 405);
     await applyDecision(env, item, actor.email, await bodyJson(request), "portal");
     return json({ ok: true, sync: "queued" });
@@ -291,7 +324,7 @@ export async function handleSheetReview(request: Request, env: Environment): Pro
     if (!itemCode.test(code)) throw new PipelineError("Invalid item code.", 400);
     const email = requireText(body.editor_email, "verified sheet editor", 254).toLowerCase();
     const item = await getItem(env, { item_code: `eq.${code}` });
-    const memberships = requireRows(await db(env, query("review_team_memberships", { email: `eq.${email}`, team: `eq.${item.assigned_team}`, select: "team" })));
+    const memberships = requireRows(await db(env, query("review_team_memberships", { email: `eq.${email}`, team: `in.("${item.assigned_team}","Admin")`, select: "team" })));
     if (!memberships.length) throw new PipelineError("The sheet editor is not assigned to this team.", 403);
     if (body.decision === "draft") {
       await db(env, "rpc/save_claim_review_draft", { method: "POST", body: JSON.stringify({
@@ -314,7 +347,9 @@ export async function handleSheetReview(request: Request, env: Environment): Pro
 export async function createPipelinePackage(
   env: Environment, actor: Actor, id: string, data: Record<string, unknown>, variations: Array<{ path: "A" | "C"; copy: string }>,
 ): Promise<Package> {
-  if (!actor.teams.includes("Marketing")) throw new PipelineError("Only Marketing can submit a review package.", 403);
+  if (!actor.google && !actor.teams.includes("Marketing") && !actor.teams.includes("Admin")) {
+    throw new PipelineError("Use a verified Google account to submit a review package.", 403);
+  }
   const packageId = await db(env, "rpc/create_review_package", { method: "POST", body: JSON.stringify({
     p_request_id: id, p_data: { ...data, submitter_email: actor.email }, p_variations: variations,
   }) });

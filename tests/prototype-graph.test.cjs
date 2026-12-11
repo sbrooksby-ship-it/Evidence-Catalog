@@ -190,7 +190,7 @@ test("review screening rejects missing or reordered verdicts", () => {
   assert.equal(parseReviewScreen({ results: [{ index: 0, verdict: "related", explanation: "Related." }, { index: 1, verdict: "new_search", explanation: "Different outcome." }] }, variations)[1].verdict, "new_search");
 });
 
-test("review package screens variations and queues a separately routed package", async () => {
+test("Google users without team membership can submit a screened review package", async () => {
   const originalFetch = global.fetch;
   const id = "3b724552-4ac4-4454-a35b-54cf3ea379ac";
   const packageId = "22222222-2222-4222-8222-222222222222";
@@ -199,7 +199,7 @@ test("review package screens variations and queues a separately routed package",
   global.fetch = async (url, init = {}) => {
     const target = String(url);
     if (target.includes("/auth/v1/user")) return Response.json({ email: "r@balanceofnature.com", email_confirmed_at: "yes", app_metadata: { provider: "google", providers: ["google"] } });
-    if (target.includes("/review_team_memberships?")) return Response.json([{ team: "Marketing" }]);
+    if (target.includes("/review_team_memberships?")) return Response.json([]);
     if (target.includes("/claim_submissions?")) return Response.json([{ status: "completed", proposed_claim: "Supports digestion", product: "Fruits", ai_evaluation: "Substantiation Risk: Moderate", supporting_study: null, dual_track: null }]);
     if (target.includes("/prototype_claim_graphs?")) return Response.json([]);
     if (target.includes(":generateContent")) {

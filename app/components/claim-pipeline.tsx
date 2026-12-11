@@ -8,7 +8,7 @@ type Package = { id: string; package_code: string; sku: string; submitter_name: 
 type Event = { created_at: string; decision?: string; reviewer_role?: string; reviewer_email?: string;
   proposed_copy?: string; revised_copy?: string | null; feedback_notes?: string; actor_email?: string; previous_copy?: string; notes?: string };
 type Detail = { item: Item & { review_token?: string }; package: Package & { google_doc_url: string | null; original_marketing_input: string; dossier_snapshot: unknown };
-  reviews: Event[]; revisions: Event[]; siblings: Item[] };
+  reviews: Event[]; revisions: Event[]; siblings: Item[]; canResubmit: boolean };
 type Data = { items: Item[]; packages: Package[]; teams: string[]; pendingSync: Array<{ claim_item_id: string | null; package_id: string; failed: boolean }>; nextOffset: number | null };
 type Props = { headers: () => Promise<Record<string, string>>; onClose: () => void };
 
@@ -46,21 +46,27 @@ export default function ClaimPipeline({ headers, onClose }: Props) {
   const [detail, setDetail] = useState<Detail | null>(null);
   const [packageFilter, setPackageFilter] = useState<string | null>(null);
   const [rejected, setRejected] = useState(false);
+  const [scope, setScope] = useState<"mine" | "all">("all");
   const [now, setNow] = useState(() => Date.now());
   const [error, setError] = useState("");
   const [copy, setCopy] = useState("");
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
   const revisionRequest = useRef<string | null>(null);
+  const listRequest = useRef(0);
 
-  async function load(offset = 0) {
+  async function load(offset = 0, selectedScope = scope) {
+    const request = ++listRequest.current;
     try {
-      const response = await fetch(`/api/claim-pipeline?offset=${offset}`, { headers: await headers() });
+      const response = await fetch(`/api/claim-pipeline?offset=${offset}&scope=${selectedScope}`, { headers: await headers() });
       const incoming = await responseJson(response) as Data;
+      if (request !== listRequest.current) return;
       setData((previous) => offset && previous ? { ...incoming, items: [...previous.items, ...incoming.items],
         packages: [...previous.packages, ...incoming.packages.filter((entry) => !previous.packages.some((item) => item.id === entry.id))] } : incoming);
       setError("");
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not load the pipeline."); }
+    } catch (reason) {
+      if (request === listRequest.current) setError(reason instanceof Error ? reason.message : "Could not load the pipeline.");
+    }
   }
 
   async function open(id: string) {
@@ -104,14 +110,18 @@ export default function ClaimPipeline({ headers, onClose }: Props) {
   const timeline = detail ? [
     ...detail.reviews.map((event) => ({ time: event.created_at, text: `${event.reviewer_role} (${event.reviewer_email}): ${event.decision}`,
       copy: event.revised_copy, notes: event.feedback_notes })),
-    ...detail.revisions.map((event) => ({ time: event.created_at, text: `Marketing (${event.actor_email}) resubmitted`,
+    ...detail.revisions.map((event) => ({ time: event.created_at, text: `${event.actor_email} resubmitted`,
       copy: event.revised_copy, notes: event.notes })),
   ].sort((a, b) => Date.parse(a.time) - Date.parse(b.time)) : [];
   const documentUrl = detail && googleDocLink(detail.package.google_doc_url);
 
   return <section className="cp-panel">
     <header className="cp-header"><div><h2>Claim Pipeline</h2><p>Each selected Path A or Path C option is tracked separately.</p></div>
-      <div><button type="button" onClick={() => void load()}>Refresh</button> <button type="button" onClick={onClose}>Close</button></div></header>
+      <div>{data?.teams.includes("Admin") && <label>Visibility <select value={scope} onChange={(event) => {
+        const next = event.target.value === "mine" ? "mine" : "all";
+        setScope(next); setPackageFilter(null); setDetail(null); setData(null); void load(0, next);
+      }}><option value="mine">My Claims</option><option value="all">All Claims</option></select></label>}{" "}
+        <button type="button" onClick={() => void load()}>Refresh</button> <button type="button" onClick={onClose}>Close</button></div></header>
     <div className="cp-controls"><label><input type="checkbox" checked={rejected} onChange={(event) => setRejected(event.target.checked)} /> Show rejected</label>
       {packageFilter && <button type="button" onClick={() => setPackageFilter(null)}>Show all packages</button>}
       {data?.pendingSync.some((job) => job.failed) && <span role="status">Some sheet or knowledge syncs failed and will retry.</span>}
@@ -150,7 +160,7 @@ export default function ClaimPipeline({ headers, onClose }: Props) {
         <h3>Discussion history</h3>
         {timeline.length ? <ol>{timeline.map((event, index) => <li key={`${event.time}-${index}`}><strong>{event.text}</strong><br /><small>{new Date(event.time).toLocaleString()}</small>
           {event.copy && <p>Suggested copy: {event.copy}</p>}{event.notes && <p>{event.notes}</p>}</li>)}</ol> : <p>No review feedback yet.</p>}
-        {detail.item.status === "revisions_requested" && data?.teams.includes("Marketing") && <section>
+        {detail.item.status === "revisions_requested" && detail.canResubmit && <section>
           <h3>Resubmit to {detail.item.assigned_team}</h3>
           <label>Revised copy<textarea value={copy} maxLength={500} onChange={(event) => setCopy(event.target.value)} /></label>
           <label>Notes<textarea value={notes} maxLength={5000} onChange={(event) => setNotes(event.target.value)} /></label>
