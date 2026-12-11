@@ -2,11 +2,13 @@
 
 import { useState } from "react";
 import type { DiscussionVariation, DualTrack } from "./dossier-utils";
+import { hasProductIdentity, prohibitedCopyTerms } from "../../compliance-policy";
 
 type Props = {
   submissionId: string;
   claim: string;
   track: DualTrack | null;
+  product?: string | null;
   discussionVariations: DiscussionVariation[];
   headers: () => Promise<Record<string, string>>;
 };
@@ -24,13 +26,15 @@ function parseScreening(value: unknown): Screening[] {
   });
 }
 
-export default function ReviewPackageForm({ submissionId, claim, track, discussionVariations, headers }: Props) {
-  const options = [
+export default function ReviewPackageForm({ submissionId, claim, track, product = null, discussionVariations, headers }: Props) {
+  const allOptions = [
     ...(track?.path_c_status !== "label_unavailable" && track?.path_c_status !== "copy_unavailable" && track?.path_c ? [track.path_c, ...(track.path_c_alternatives ?? [])] : [])
       .map((option) => ({ path: "C" as const, copy: option.copy })),
     { path: "A" as const, copy: track?.path_a.copy || claim },
     ...discussionVariations,
   ].filter((option, index, all) => all.findIndex((other) => other.path === option.path && other.copy === option.copy) === index);
+  const options = allOptions.filter((option) => option.path !== "C" || (!prohibitedCopyTerms(option.copy, product).length && hasProductIdentity(option.copy, product)));
+  const withheldOptions = allOptions.length - options.length;
   const optionKey = (option: DiscussionVariation) => JSON.stringify([option.path, option.copy]);
   const [selected, setSelected] = useState<string[]>([]);
   const [name, setName] = useState("");
@@ -85,6 +89,7 @@ export default function ReviewPackageForm({ submissionId, claim, track, discussi
   return <form className="fd-review-package" onSubmit={submit}>
     <h4>Send to Review Package</h4>
     <p>Choose the copy you want reviewed. Ivy checks each selection against this dossier; unrelated claims need a new search. This is not approval.</p>
+    {withheldOptions > 0 && <p role="status">{withheldOptions} saved or suggested Path C {withheldOptions === 1 ? "option needs" : "options need"} revision under the current compliance wording rules.</p>}
     <fieldset disabled={busy || submitted}>
       <legend>Choose copy for this package</legend>
       {(["C", "A"] as const).map((path) => {

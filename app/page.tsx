@@ -1117,7 +1117,7 @@ export default function MarketingWorkspace() {
                 {selectedClaimRisk !== "Not specified in audit report" && <p><strong>Regulatory risk:</strong> {selectedClaimRisk}</p>}
                 {selectedClaimWarnings.map((warning) => <p key={warning}>{warning}</p>)}
               </section>}
-              <EvidenceChainPanel supabase={supabase} submissionId={selectedClaim.id} claimStatus={selectedClaim.status} dualTrack={selectedClaim.dual_track} />
+              <EvidenceChainPanel supabase={supabase} submissionId={selectedClaim.id} claimStatus={selectedClaim.status} dualTrack={selectedClaim.dual_track} product={selectedClaim.product} />
               <details className="fd-dossier-details">
                 <summary>Study and dossier details</summary>
                 <dl className="fd-dossier-properties">
@@ -1181,7 +1181,7 @@ export default function MarketingWorkspace() {
                 </form>
               </div>
               {selectedClaim.status === "completed"
-                ? <ReviewPackageForm key={selectedClaim.id} submissionId={selectedClaim.id} claim={selectedClaim.proposed_claim} track={selectedClaim.dual_track} headers={verifiedHeaders} discussionVariations={threadMessages.filter((message) => message.role === "assistant").flatMap((message) => parseDiscussionVariations(message.content).variations)} />
+                ? <ReviewPackageForm key={selectedClaim.id} submissionId={selectedClaim.id} claim={selectedClaim.proposed_claim} track={selectedClaim.dual_track} product={selectedClaim.product} headers={verifiedHeaders} discussionVariations={threadMessages.filter((message) => message.role === "assistant").flatMap((message) => parseDiscussionVariations(message.content).variations)} />
                 : <div className="fd-review-package"><h4>Send to Review Package</h4><p>{selectedClaim.status === "failed" ? "The dossier could not be completed. Retry the study search before sending it for review." : "The dossier is still being prepared. Review options will appear here when the results are ready."}</p></div>}
             </div>
           </div>

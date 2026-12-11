@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { Session, SupabaseClient } from "@supabase/supabase-js";
 import { formCompatibilityLabel, groupLabelConnections, matchedTrialDoses, summarizeEvidenceChain } from "./evidence-chain-summary";
 import type { DualTrack } from "./dossier-utils";
+import { hasProductIdentity, prohibitedCopyTerms } from "../../compliance-policy";
 
 type Node = {
   id: string;
@@ -53,12 +54,16 @@ function details(properties: Record<string, unknown>): string {
     .map(([name, value]) => `${name.replaceAll("_", " ")}: ${String(value)}`).join(" · ");
 }
 
-export function DualTrackOptions({ track, graph }: { track: DualTrack; graph: GraphResult | null }) {
+export function DualTrackOptions({ track, graph, product = null }: { track: DualTrack; graph: GraphResult | null; product?: string | null }) {
   const doses = graph ? matchedTrialDoses(graph.nodes, graph.edges) : [];
+  const allowedCopy = (copy: string) => !prohibitedCopyTerms(copy, product).length && hasProductIdentity(copy, product);
+  const alternatives = track.path_c_alternatives?.filter((item) => allowedCopy(item.copy)) ?? [];
+  const withheld = (allowedCopy(track.path_c.copy) ? 0 : 1) + (track.path_c_alternatives?.length ?? 0) - alternatives.length;
   const labelAvailable = graph?.edges.some((edge) => edge.relation_type === "HAS_LABEL_INGREDIENT" && edge.review_status !== "rejected"
     && graph.nodes.some((node) => node.id === edge.source_id && node.node_type === "Product" && node.review_status !== "rejected")
     && graph.nodes.some((node) => node.id === edge.target_id && node.node_type === "Ingredient" && node.review_status !== "rejected"));
-  const generalReady = track.path_c_status !== "label_unavailable" && track.path_c_status !== "copy_unavailable" && labelAvailable && track.general_search_status === "completed" && track.general_sources.length > 0;
+  const generalReady = track.path_c_status !== "label_unavailable" && track.path_c_status !== "copy_unavailable"
+    && (allowedCopy(track.path_c.copy) || alternatives.length > 0) && labelAvailable && track.general_search_status === "completed" && track.general_sources.length > 0;
   const doseList = (studies: typeof doses) => <ul className="gp-dose-list">{studies.map((study) => <li key={study.id}>
     <span className="gp-dose-pill">{study.ingredients.join(" + ")} — {study.form} · Trial dose: {study.dose}</span>
     <span className={`gp-form-badge gp-form-${study.compatibility}`}>
@@ -72,14 +77,15 @@ export function DualTrackOptions({ track, graph }: { track: DualTrack; graph: Gr
       <h4>{generalReady ? "Ready to advance to review" : "Evidence review needed"}</h4>
       <p className="gp-copy-type">General wellness · Public-label draft</p>
       {track.path_c_status === "copy_unavailable"
-        ? <p className="gp-copy-availability">Marketing copy could not be generated. Retry the audit or draft copy for review.</p>
+        ? <p className="gp-copy-availability">Marketing copy could not be generated or pass compliance screening. Retry the audit or ask Ivy for a revised draft.</p>
         : track.path_c_status === "label_unavailable" && /^Product label facts could not be verified/.test(track.path_c.copy)
         ? <p className="gp-copy-availability">Headline unavailable until label facts can be checked.</p>
-        : <><p className="gp-copy-headline">{track.path_c.copy}</p>
-          <p className="gp-copy-explanation"><strong>Why this works:</strong> {track.path_c.why}</p>
-          {!!track.path_c_alternatives?.length && <details className="gp-alternatives">
-            <summary>Show {track.path_c_alternatives.length} more Path C {track.path_c_alternatives.length === 1 ? "option" : "options"}</summary>
-            {track.path_c_alternatives.map((alt) => <div className="gp-copy-alt" key={alt.copy}>
+        : <>{allowedCopy(track.path_c.copy) && <><p className="gp-copy-headline">{track.path_c.copy}</p>
+          <p className="gp-copy-explanation"><strong>Why this works:</strong> {track.path_c.why}</p></>}
+          {withheld > 0 && <p className="gp-copy-availability">{withheld} saved Path C {withheld === 1 ? "option needs" : "options need"} revision under the current compliance wording rules. Ask Ivy for a revised option.</p>}
+          {!!alternatives.length && <details className="gp-alternatives">
+            <summary>Show {alternatives.length} more Path C {alternatives.length === 1 ? "option" : "options"}</summary>
+            {alternatives.map((alt) => <div className="gp-copy-alt" key={alt.copy}>
               <p className="gp-copy-headline gp-copy-headline-alt">{alt.copy}</p>
               <p className="gp-copy-explanation"><strong>Why this works:</strong> {alt.why}</p>
             </div>)}
@@ -104,11 +110,12 @@ export function DualTrackOptions({ track, graph }: { track: DualTrack; graph: Gr
   </div>;
 }
 
-export default function EvidenceChainPanel({ supabase, submissionId, claimStatus, dualTrack }: {
+export default function EvidenceChainPanel({ supabase, submissionId, claimStatus, dualTrack, product = null }: {
   supabase: SupabaseClient | null;
   submissionId: string;
   claimStatus: string;
   dualTrack: DualTrack | null;
+  product?: string | null;
 }) {
   const [session, setSession] = useState<Session | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -233,7 +240,7 @@ export default function EvidenceChainPanel({ supabase, submissionId, claimStatus
         .flatMap((node) => Array.isArray(node.properties.label_warnings) ? node.properties.label_warnings.filter((warning): warning is string => typeof warning === "string" && Boolean(warning.trim())) : [])
         .filter((warning, index, warnings) => warnings.indexOf(warning) === index)
         .map((warning) => <p className="gp-label-warning" role="status" key={warning}>{warning}</p>)}
-      {dualTrack ? <DualTrackOptions track={dualTrack} graph={graph} />
+      {dualTrack ? <DualTrackOptions track={dualTrack} graph={graph} product={product} />
         : <p className="gp-summary-note">Recommended copy options are unavailable for this dossier.</p>}
       <ol className="gp-checklist" aria-label="Review steps">
         <li><span>1</span> Label check</li>
