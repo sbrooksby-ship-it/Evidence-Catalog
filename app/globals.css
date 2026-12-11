@@ -688,3 +688,30 @@ h1 { font-family: 'Newsreader', Georgia, serif; font-size: clamp(36px, 4vw, 51px
 .gp-status { font-weight: 700; }
 .gp-status-rejected, .gp-error { color: #a22d1e; }
 .gp-error { padding: 10px; border-radius: 6px; background: #fff0ed; }
+/* Claim pipeline and reviewer workflow */
+.cp-panel { padding: 28px; min-width: 0; }
+.cp-header, .cp-controls { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.cp-header h2, .cp-header p { margin: 0 0 8px; }
+.cp-controls { justify-content: flex-start; margin: 18px 0; }
+.cp-panel button, .cr-card button { cursor: pointer; }
+.cp-board { display: grid; grid-auto-columns: minmax(230px, 1fr); grid-auto-flow: column; gap: 14px; overflow-x: auto; padding-bottom: 20px; align-items: start; }
+.cp-column { background: #f3f5f2; border-radius: 12px; padding: 12px; min-height: 180px; }
+.cp-column h3 { font-size: 0.9rem; margin: 0 0 12px; display: flex; justify-content: space-between; }
+.cp-card { background: white; border: 1px solid #dfe5df; border-radius: 10px; padding: 12px; margin-bottom: 10px; }
+.cp-card-open { border: 0; background: none; padding: 0; width: 100%; text-align: left; display: grid; gap: 7px; color: inherit; }
+.cp-card-open span, .cp-card small { font-size: 0.82rem; }
+.cp-card .is-amber { color: #966000; font-weight: 600; }
+.cp-card .is-red { color: #b42318; font-weight: 600; }
+.cp-package-link { border: 0; background: none; padding: 8px 0 0; color: #27654e; text-decoration: underline; }
+.cp-card small { display: block; margin-top: 6px; }
+.cp-error { color: #b42318; }
+.cp-overlay { position: fixed; inset: 0; background: #102b20a8; z-index: 100; display: flex; justify-content: flex-end; }
+.cp-drawer { width: min(660px, 100%); background: white; padding: 28px; overflow-y: auto; }
+.cp-drawer label, .cr-card label { display: grid; gap: 5px; margin: 12px 0; }
+.cp-drawer textarea, .cr-card textarea, .cr-card input, .cr-card select { width: 100%; padding: 9px; border: 1px solid #b8c5bb; border-radius: 6px; font: inherit; }
+.cp-drawer textarea, .cr-card textarea { min-height: 90px; }
+.cp-snapshot, .cr-pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.cr-page { min-height: 100vh; background: #f2f5f1; padding: 40px 18px; color: #203b2e; }
+.cr-card { max-width: 720px; margin: auto; background: white; border: 1px solid #dfe5df; border-radius: 14px; padding: 28px; }
+.cr-card button { border: 0; border-radius: 6px; padding: 10px 14px; background: #27654e; color: white; }
+.cr-card button:disabled { opacity: 0.55; cursor: not-allowed; }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { DiscussionVariation, DualTrack } from "./dossier-utils";
 import { hasProductIdentity, prohibitedCopyTerms } from "../../compliance-policy";
 
@@ -48,6 +48,7 @@ export default function ReviewPackageForm({ submissionId, claim, track, product 
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const requestId = useRef<string | null>(null);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -67,18 +68,19 @@ export default function ReviewPackageForm({ submissionId, claim, track, product 
     try {
       const auth = await headers();
       sent = true;
+      requestId.current ??= crypto.randomUUID();
       const response = await fetch("/api/review-package", {
         method: "POST", headers: auth,
-        body: JSON.stringify({ submissionId, name, department, channel, rawInput, variations }),
+        body: JSON.stringify({ requestId: requestId.current, submissionId, name, department, channel, rawInput, variations }),
       });
       let payload: unknown;
       try { payload = await response.json(); } catch { throw new Error("Unreadable response. Check the sheet before retrying to avoid duplicates."); }
       if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error("Unreadable response. Check the sheet before retrying.");
-      const result = payload as { error?: unknown; screening?: unknown };
+      const result = payload as { error?: unknown; screening?: unknown; packageCode?: unknown };
       setScreening(parseScreening(result.screening));
       if (!response.ok) throw new Error(typeof result.error === "string" ? result.error : "Submission failed. Check the sheet before retrying.");
       setSubmitted(true);
-      setMessage("Review package sent. R&D and Legal must review the claims and evidence.");
+      setMessage(`${typeof result.packageCode === "string" ? result.packageCode : "Review package"} created. Sheet synchronization is queued; R&D and Compliance review is required.`);
     } catch (error) {
       setMessage(error instanceof TypeError && sent ? "Connection lost. Check the sheet before retrying to avoid duplicates."
         : error instanceof Error ? error.message : "Could not send the review package.");
@@ -135,6 +137,6 @@ export default function ReviewPackageForm({ submissionId, claim, track, product 
     </fieldset>
     {message && <p role="status">{message}</p>}
     {screening.length > 0 && <ul>{screening.map((item, index) => <li key={index}><strong>Path {item.path}: {item.copy}</strong> — {item.verdict === "new_search" ? "New search or different path needed. " : "Within dossier scope; review required. "}{item.explanation}</li>)}</ul>}
-    {submitted && <button type="button" onClick={() => { setSubmitted(false); setSelected([]); setAdditionalC(""); setAdditionalA(""); setScreening([]); setMessage(""); }}>Start another package</button>}
+    {submitted && <button type="button" onClick={() => { requestId.current = null; setSubmitted(false); setSelected([]); setAdditionalC(""); setAdditionalA(""); setScreening([]); setMessage(""); }}>Start another package</button>}
   </form>;
 }

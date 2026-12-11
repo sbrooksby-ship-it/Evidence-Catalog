@@ -25,6 +25,7 @@ import { toast } from "sonner";
 import GlassEvidenceFolder from "./components/glass-evidence-folder";
 import EvidenceChainPanel from "./components/evidence-chain-panel";
 import ReviewPackageForm from "./components/review-package-form";
+import ClaimPipeline from "./components/claim-pipeline";
 import { auditAvailabilityWarnings, marketingContext, parseDiscussionVariations, parseDualTrack, parseStudySources, readableAuditReport, reportField, splitStudySources, type DualTrack, type StudySourceDisplay } from "./components/dossier-utils";
 
 type ChatMessage = {
@@ -226,6 +227,7 @@ export default function MarketingWorkspace() {
   const [recentThreadIds, setRecentThreadIds] = useState<string[]>([]);
   const [recentThreadsInitialized, setRecentThreadsInitialized] = useState(false);
   const [activeThreadId, setActiveThreadId] = useState("main");
+  const [pipelineOpen, setPipelineOpen] = useState(false);
   const [selectedClaimId, setSelectedClaimId] = useState("");
   const [unreadThreadIds, setUnreadThreadIds] = useState<Set<string>>(new Set());
   const [threadMessages, setThreadMessages] = useState<ClaimChatMessage[]>([]);
@@ -691,6 +693,7 @@ export default function MarketingWorkspace() {
   }
 
   function selectThread(threadId: string) {
+    setPipelineOpen(false);
     const changed = activeThreadIdRef.current !== threadId;
     activeThreadIdRef.current = threadId;
     setActiveThreadId(threadId);
@@ -952,8 +955,11 @@ export default function MarketingWorkspace() {
         </div>
         <div className="fd-sidebar-label">Workspace</div>
         <nav className="fd-nav" aria-label="Workspace navigation">
-          <button className={`fd-nav-item${activeThreadId === "main" ? " is-active" : ""}`} type="button" onClick={() => selectThread("main")} aria-current={activeThreadId === "main" ? "page" : undefined}>
+          <button className={`fd-nav-item${!pipelineOpen && activeThreadId === "main" ? " is-active" : ""}`} type="button" onClick={() => selectThread("main")} aria-current={!pipelineOpen && activeThreadId === "main" ? "page" : undefined}>
             <Sparkles aria-hidden="true" /><span>Ivy</span><span className="fd-nav-count">Live</span>
+          </button>
+          <button className={`fd-nav-item${pipelineOpen ? " is-active" : ""}`} type="button" onClick={() => setPipelineOpen(true)} aria-current={pipelineOpen ? "page" : undefined}>
+            <Layers3 aria-hidden="true" /><span>Claim Pipeline</span>
           </button>
         </nav>
         <section className="fd-thread-section" aria-label="Deep audit threads">
@@ -988,6 +994,7 @@ export default function MarketingWorkspace() {
       </aside>
 
       <main className="fd-main">
+        {pipelineOpen ? <ClaimPipeline headers={authenticatedHeaders} onClose={() => setPipelineOpen(false)} /> : <>
         <div className="fd-topline">
           <div className="fd-breadcrumb"><span>Campaign workspace</span><b>/</b><strong>01</strong></div>
           <div className="fd-user-area">
@@ -1200,6 +1207,7 @@ export default function MarketingWorkspace() {
           </div>
         </section>}
         <footer className="fd-footer"><span>Claims Portal · Ivy Evergreen</span><span>Research informed · Copy ready</span></footer>
+        </>}
       </main>
       {rdPortalOpen && <div className="rd-portal-overlay">
         <section className="rd-portal-view" role="dialog" aria-modal="true" aria-labelledby="rd-portal-heading">

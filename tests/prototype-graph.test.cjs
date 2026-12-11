@@ -190,35 +190,37 @@ test("review screening rejects missing or reordered verdicts", () => {
   assert.equal(parseReviewScreen({ results: [{ index: 0, verdict: "related", explanation: "Related." }, { index: 1, verdict: "new_search", explanation: "Different outcome." }] }, variations)[1].verdict, "new_search");
 });
 
-test("review package screens every variation before appending one raw row and checks headers", async () => {
-  const { generateKeyPairSync } = require("node:crypto");
-  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });
+test("review package screens variations and queues a separately routed package", async () => {
   const originalFetch = global.fetch;
   const id = "3b724552-4ac4-4454-a35b-54cf3ea379ac";
+  const packageId = "22222222-2222-4222-8222-222222222222";
   let verdict = "related";
-  let headers = [...REVIEW_HEADERS];
   const writes = [];
   global.fetch = async (url, init = {}) => {
     const target = String(url);
     if (target.includes("/auth/v1/user")) return Response.json({ email: "r@balanceofnature.com", email_confirmed_at: "yes", app_metadata: { provider: "google", providers: ["google"] } });
+    if (target.includes("/review_team_memberships?")) return Response.json([{ team: "Marketing" }]);
     if (target.includes("/claim_submissions?")) return Response.json([{ status: "completed", proposed_claim: "Supports digestion", product: "Fruits", ai_evaluation: "Substantiation Risk: Moderate", supporting_study: null, dual_track: null }]);
     if (target.includes("/prototype_claim_graphs?")) return Response.json([]);
     if (target.includes(":generateContent")) {
       const results = [{ index: 0, verdict, explanation: "Check label and evidence." }, { index: 1, verdict: "related", explanation: "Dose needs review." }];
       return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ results }) }] } }] });
     }
-    if (target.includes("oauth2.googleapis.com/token")) return Response.json({ access_token: "mock-token" });
-    if (target.includes("sheets.googleapis.com") && target.includes(":append")) {
-      writes.push({ target, body: JSON.parse(init.body) });
-      return Response.json({ updates: { updatedRows: 1 } });
+    if (target.includes("/rpc/create_review_package")) {
+      writes.push(JSON.parse(init.body));
+      return Response.json(packageId);
     }
-    if (target.includes("sheets.googleapis.com")) return Response.json({ values: [headers] });
+    if (target.includes("/rpc/claim_review_sync_jobs")) return Response.json([]);
+    if (target.includes("/review_packages?")) return Response.json([{ id: packageId, package_code: "PKG-1",
+      source_submission_id: id, sku: "Fruits", original_marketing_input: "Digestive wellness", dossier_snapshot: {},
+      google_doc_url: null, submitter_name: "=Example", submitter_email: "r@balanceofnature.com",
+      department: "Marketing", channel: "Web", created_at: "2026-01-01T00:00:00Z" }]);
     throw new Error(`Unexpected request: ${target}`);
   };
-  const env = { SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test", GEMINI_API_KEY: "test", GOOGLE_SERVICE_ACCOUNT_EMAIL: "writer@example.test", GOOGLE_PRIVATE_KEY: privateKey, RD_SHEET_ID: "sheet-id" };
+  const env = { SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test", GEMINI_API_KEY: "test" };
   const send = (copy = "Fruit-powder supplements fit your daily routine") => worker.fetch(new Request("https://portal.test/api/review-package", {
     method: "POST", headers: { authorization: `Bearer ${oauthToken}` },
-    body: JSON.stringify({ submissionId: id, name: "=Example", department: "Marketing", channel: "Web", rawInput: "Digestive wellness", variations: [{ path: "C", copy }, { path: "A", copy: "Supports digestion" }] }),
+    body: JSON.stringify({ requestId: "33333333-3333-4333-8333-333333333333", submissionId: id, name: "=Example", department: "Marketing", channel: "Web", rawInput: "Digestive wellness", variations: [{ path: "C", copy }, { path: "A", copy: "Supports digestion" }] }),
   }), env, { waitUntil() {} });
   try {
     const blocked = await send("Vibrant fruit capsules");
@@ -229,18 +231,11 @@ test("review package screens every variation before appending one raw row and ch
     assert.equal((await send()).status, 422);
     assert.equal(writes.length, 0);
     verdict = "related";
-    headers[0] = "Wrong";
-    assert.equal((await send()).status, 409);
-    assert.equal(writes.length, 0);
-    headers = [...REVIEW_HEADERS];
     assert.equal((await send()).status, 200);
     assert.equal(writes.length, 1);
-    assert.match(writes[0].target, /valueInputOption=RAW/);
-    assert.equal(writes[0].body.values.length, 1);
-    assert.equal(writes[0].body.values[0].length, 27);
-    assert.equal(writes[0].body.values[0][2], "=Example");
-    assert.equal(writes[0].body.values[0][8], "1. Fruit-powder supplements fit your daily routine");
-    assert.equal(writes[0].body.values[0][12], "1. Supports digestion");
+    assert.deepEqual(writes[0].p_variations.map((item) => item.path), ["C", "A"]);
+    assert.equal(writes[0].p_data.dossier_snapshot.legacy_sheet_row.length, 27);
+    assert.equal(writes[0].p_data.dossier_snapshot.legacy_sheet_row[2], "=Example");
   } finally { global.fetch = originalFetch; }
 });
 
@@ -933,7 +928,7 @@ test("follow-up uses authorized saved dossier, graph, reviews and both study tra
     for (const value of ["Supports digestion", "Whole-food nutrition", "Ginger trial excerpt", "General nutrition review excerpt", "10 g", "50 mg", "approved", "No new search was run"]) assert.ok(prompt.includes(value), value);
     assert.match(prompt, /\[REVIEW_COPY:C\]/);
     assert.match(prompt, /\[REVIEW_COPY:A\]/);
-    assert.ok(!calls.some((call) => /firecrawl|batchEmbedContents/.test(call.target)));
+    assert.ok(!calls.some((call) => /firecrawl/.test(call.target)));
     const saved = await loadCompletedClaimGraph(env, claimId, "Supports digestion");
     assert.equal(saved.edges.find((edge) => edge.relation_type === "TESTED_INGREDIENT").review_status, "approved");
     await assert.rejects(() => loadCompletedClaimGraph(env, claimId, "Different claim"), /different claim/);
