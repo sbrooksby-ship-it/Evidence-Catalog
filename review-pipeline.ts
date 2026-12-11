@@ -408,15 +408,80 @@ function portalOrigin(env: Environment): string {
   return url.origin;
 }
 
+function reviewLink(env: Environment, item: Item): string {
+  const link = new URL(`/review/${item.item_code}`, portalOrigin(env));
+  link.searchParams.set("token", item.review_token);
+  return link.toString();
+}
+
+async function packageLinks(env: Environment, pkg: Package): Promise<string[]> {
+  const items = requireRows(await db(env, query("claim_items", { package_id: `eq.${pkg.id}`, select: "*", order: "created_at.asc,item_code.asc" }))).map(parseItem);
+  if (!items.length) throw new Error("The review package has no claim items.");
+  return items.map((item) => reviewLink(env, item));
+}
+
+async function writePackageLinks(id: string, token: string, rowNumber: number, links: string[]): Promise<void> {
+  const metadata = await googleJson(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(id)}?fields=sheets.properties(sheetId,title)`, token);
+  if (!record(metadata) || !Array.isArray(metadata.sheets)) throw new Error("Could not read spreadsheet tabs.");
+  const sheet = metadata.sheets.find((entry: unknown) => record(entry) && record(entry.properties) && entry.properties.title === "Review Template");
+  if (!record(sheet) || !record(sheet.properties) || typeof sheet.properties.sheetId !== "number") throw new Error("Review Template tab not found.");
+  let index = 0;
+  const runs = links.map((url) => {
+    const run = { startIndex: index, format: { link: { uri: url } } };
+    index += url.length + 1;
+    return run;
+  });
+  await googleJson(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(id)}:batchUpdate`, token, {
+    method: "POST", body: JSON.stringify({ requests: [{ updateCells: {
+      start: { sheetId: sheet.properties.sheetId, rowIndex: rowNumber - 1, columnIndex: 27 },
+      rows: [{ values: [{ userEnteredValue: { stringValue: links.join("\n") }, textFormatRuns: runs }] }],
+      fields: "userEnteredValue,textFormatRuns",
+    } }] }),
+  });
+}
+
+async function ensurePackageSheet(id: string, token: string): Promise<void> {
+  const metadata = await googleJson(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(id)}?fields=sheets.properties(sheetId,title,gridProperties.columnCount)`, token);
+  if (!record(metadata) || !Array.isArray(metadata.sheets)) throw new Error("Could not read spreadsheet tabs.");
+  const sheet = metadata.sheets.find((entry: unknown) => record(entry) && record(entry.properties) && entry.properties.title === "Review Template");
+  if (!record(sheet) || !record(sheet.properties) || typeof sheet.properties.sheetId !== "number"
+    || !record(sheet.properties.gridProperties) || typeof sheet.properties.gridProperties.columnCount !== "number") {
+    throw new Error("Could not read Review Template dimensions.");
+  }
+  if (sheet.properties.gridProperties.columnCount < 28) {
+    await googleJson(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(id)}:batchUpdate`, token, {
+      method: "POST", body: JSON.stringify({ requests: [{ appendDimension: {
+        sheetId: sheet.properties.sheetId, dimension: "COLUMNS", length: 28 - sheet.properties.gridProperties.columnCount,
+      } }] }),
+    });
+  }
+  const headers = sheetRows(await googleJson(googleRange(id, "'Review Template'!A1:AB1"), token))[0] ?? [];
+  if (REVIEW_HEADERS.some((header, index) => headers[index] !== header) || (headers[27] && headers[27] !== "Portal_Review_Links")) {
+    throw new Error("Review Template headers do not match the required columns.");
+  }
+  if (!headers[27]) {
+    const column = sheetRows(await googleJson(`${googleRange(id, "'Review Template'!AB2:AB")}?valueRenderOption=FORMULA`, token));
+    if (column.some((row) => row.some((value) => value !== "" && value !== null))) {
+      throw new Error("Review Template column AB already contains data.");
+    }
+    await googleJson(`${googleRange(id, "'Review Template'!AB1")}?valueInputOption=RAW`, token, {
+      method: "PUT", body: JSON.stringify({ values: [["Portal_Review_Links"]] }),
+    });
+  }
+}
+
 async function syncPackageSheet(env: Environment, pkg: Package, token: string): Promise<void> {
   const id = env.RD_SHEET_ID;
   if (!id) throw new Error("RD_SHEET_ID is not configured.");
-  const headers = sheetRows(await googleJson(googleRange(id, "'Review Template'!A1:AA1"), token))[0] ?? [];
-  if (headers.length !== REVIEW_HEADERS.length || REVIEW_HEADERS.some((header, index) => headers[index] !== header)) {
-    throw new Error("Review Template headers do not match the required columns.");
-  }
+  await ensurePackageSheet(id, token);
+  const links = await packageLinks(env, pkg);
   const existing = sheetRows(await googleJson(googleRange(id, "'Review Template'!A2:B"), token));
-  if (existing.some((row) => row[0] === pkg.source_submission_id && row[1] === pkg.created_at)) return;
+  const positions = existing.flatMap((row, index) => row[0] === pkg.source_submission_id && row[1] === pkg.created_at ? [index + 2] : []);
+  if (positions.length > 1) throw new Error(`Review Template has duplicate rows for ${pkg.package_code}.`);
+  if (positions.length) {
+    await writePackageLinks(id, token, positions[0], links);
+    return;
+  }
   if (!record(pkg.dossier_snapshot) || !Array.isArray(pkg.dossier_snapshot.legacy_sheet_row)
     || pkg.dossier_snapshot.legacy_sheet_row.length !== REVIEW_HEADERS.length
     || !pkg.dossier_snapshot.legacy_sheet_row.every((entry: unknown) => typeof entry === "string")) {
@@ -425,10 +490,14 @@ async function syncPackageSheet(env: Environment, pkg: Package, token: string): 
   const row = [...pkg.dossier_snapshot.legacy_sheet_row];
   row[0] = pkg.source_submission_id;
   row[1] = pkg.created_at;
-  const result = await googleJson(`${googleRange(id, "'Review Template'!A:AA")}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, token, {
-    method: "POST", body: JSON.stringify({ majorDimension: "ROWS", values: [row] }),
+  const result = await googleJson(`${googleRange(id, "'Review Template'!A:AB")}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, token, {
+    method: "POST", body: JSON.stringify({ majorDimension: "ROWS", values: [[...row, links.join("\n")]] }),
   });
   if (!record(result) || !record(result.updates) || result.updates.updatedRows !== 1) throw new Error("The package sheet append was not confirmed.");
+  const updatedRange = result.updates.updatedRange;
+  const match = typeof updatedRange === "string" ? updatedRange.match(/!A(\d+):AB\1$/) : null;
+  if (!match) throw new Error("The package sheet append did not report its row.");
+  await writePackageLinks(id, token, Number(match[1]), links);
 }
 
 async function syncItemSheet(env: Environment, item: Item, pkg: Package, token: string): Promise<void> {
@@ -442,10 +511,8 @@ async function syncItemSheet(env: Environment, item: Item, pkg: Package, token: 
   const review = requireRows(reviews)[0];
   const draft = requireRows(drafts)[0];
   const current = item.status === "rd_review" || item.status === "compliance_review" ? draft : review;
-  const link = new URL(`/review/${item.item_code}`, portalOrigin(env));
-  link.searchParams.set("token", item.review_token);
   const row = [item.item_code, pkg.package_code, pkg.sku, item.path_type, item.assigned_team, item.proposed_copy,
-    item.status, item.stage_entered_at, pkg.submitter_name, link.toString(), current?.revised_copy ?? "",
+    item.status, item.stage_entered_at, pkg.submitter_name, reviewLink(env, item), current?.revised_copy ?? "",
     current?.feedback_notes ?? "", current?.reviewer_email ?? "", current?.created_at ?? "", "Synced"];
   const existing = sheetRows(await googleJson(googleRange(id, "'Claim Items'!A2:O"), token));
   const positions = existing.flatMap((entry, index) => entry[0] === item.item_code ? [index + 2] : []);
@@ -457,6 +524,13 @@ async function syncItemSheet(env: Environment, item: Item, pkg: Package, token: 
   });
   const updates = positions.length ? result : record(result) ? result.updates : null;
   if (!record(updates) || updates.updatedRows !== 1) throw new Error("The item sheet update was not confirmed.");
+  const packageRows = sheetRows(await googleJson(googleRange(id, "'Review Template'!A2:B"), token));
+  const packagePositions = packageRows.flatMap((entry, index) => entry[0] === pkg.source_submission_id && entry[1] === pkg.created_at ? [index + 2] : []);
+  if (packagePositions.length > 1) throw new Error(`Review Template has duplicate rows for ${pkg.package_code}.`);
+  if (packagePositions.length) {
+    await ensurePackageSheet(id, token);
+    await writePackageLinks(id, token, packagePositions[0], await packageLinks(env, pkg));
+  }
 }
 
 async function upsert(env: Environment, table: string, conflict: string, rows: Array<Record<string, unknown>>): Promise<void> {

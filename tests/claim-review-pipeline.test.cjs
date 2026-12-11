@@ -7,7 +7,15 @@ require.extensions[".ts"] = (module, filename) => {
   const source = fs.readFileSync(filename, "utf8");
   module._compile(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, filename);
 };
+require.extensions[".tsx"] = (module, filename) => {
+  const source = fs.readFileSync(filename, "utf8");
+  module._compile(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText, filename);
+};
 const { handleClaimReview, handlePipeline, handleSheetReview, processReviewOutbox } = require("../review-pipeline.ts");
+const { REVIEW_HEADERS } = require("../review-package.ts");
+const { DossierContent } = require("../app/components/print-dossier.tsx");
+const React = require("react");
+const { renderToStaticMarkup } = require("react-dom/server");
 const token = (method) => `header.${Buffer.from(JSON.stringify({ amr: [{ method }] })).toString("base64url")}.signature`;
 const itemId = "11111111-1111-4111-8111-111111111111";
 const packageId = "22222222-2222-4222-8222-222222222222";
@@ -18,6 +26,109 @@ const item = { id: itemId, package_id: packageId, item_code: "CLM-1-C1", path_ty
   assigned_team: "Compliance", proposed_copy: "Fruit-powder supplements", status: "compliance_review",
   stage_entered_at: stage, review_token: reviewToken, created_at: stage };
 const env = { SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test", SHEET_REVIEW_WEBHOOK_SECRET: "secret" };
+
+test("print dossier includes all studies and chronologically interleaved feedback", () => {
+  const html = renderToStaticMarkup(React.createElement(DossierContent, { data: {
+    item: { item_code: "CLM-1-A1", path_type: "Path A", proposed_copy: "Current copy", status: "rd_review" },
+    package: { package_code: "PKG-1", sku: "Fruits", channel: "Web", submitter_name: "Alex", created_at: stage,
+      dossier_snapshot: { claim: { supporting_study: "Study one", ai_evaluation: "Dose needs review", dual_track: { general_sources: [{ title: "Study two" }] } },
+        retrievedStudyExcerpts: [{ title: "Study three", content: "Full excerpt" }], graph: { nodes: [{ label: "Study four" }], edges: [] } } },
+    reviews: [{ created_at: "2026-01-03T00:00:00Z", reviewer_role: "R&D", decision: "approved", reviewer_email: "rd@example.test", proposed_copy: "Current copy" },
+      { created_at: "2026-01-01T00:00:00Z", reviewer_role: "R&D", decision: "revisions_requested", revised_copy: "Suggested copy", feedback_notes: "Dose issue" }],
+    revisions: [{ created_at: "2026-01-02T00:00:00Z", actor_email: "alex@example.test", previous_copy: "Old copy", revised_copy: "Current copy" }],
+  } }));
+  for (const text of ["PKG-1", "CLM-1-A1", "Fruits", "Web", "Path A", "Alex", stage, "Study one", "Study two", "Study three", "Study four", "Full excerpt", "Suggested copy", "Dose issue"]) assert.ok(html.includes(text), text);
+  assert.ok(html.indexOf("revisions requested") < html.indexOf("resubmitted"));
+  assert.ok(html.indexOf("resubmitted") < html.indexOf("approved"));
+});
+
+test("sheet sync writes item links and a replay-safe clickable link list without creating Docs", async () => {
+  const originalFetch = global.fetch;
+  const a = { ...item, id: "55555555-5555-4555-8555-555555555555", item_code: "CLM-1-A1", path_type: "Path A", assigned_team: "R&D" };
+  const pkg = { id: packageId, package_code: "PKG-1", source_submission_id: itemId, sku: "Fruits",
+    original_marketing_input: "", dossier_snapshot: { legacy_sheet_row: Array(27).fill("value") },
+    google_doc_url: null, submitter_name: "Alex", submitter_email: "alex@example.test", department: "Marketing", channel: "Web", created_at: stage };
+  const jobs = [{ id: 1, kind: "package_sheet", package_id: packageId, claim_item_id: null, claim_review_id: null, attempts: 1 },
+    { id: 2, kind: "item_sheet", package_id: packageId, claim_item_id: itemId, claim_review_id: null, attempts: 1 },
+    { id: 3, kind: "package_sheet", package_id: packageId, claim_item_id: null, claim_review_id: null, attempts: 2 }];
+  const requests = [];
+  let headerAdded = false;
+  let packageAppended = false;
+  global.fetch = async (url, init = {}) => {
+    const target = String(url); const decoded = decodeURIComponent(target);
+    requests.push({ target, init });
+    if (target.includes("/rpc/claim_review_sync_jobs")) return Response.json(jobs.length ? [jobs.shift()] : []);
+    if (target.includes("/review_packages?")) return Response.json([pkg]);
+    if (target.includes("/claim_items?")) return Response.json(new URL(target).searchParams.has("id") ? [item] : [a, item]);
+    if (target.includes("/claim_reviews?") || target.includes("/claim_review_drafts?")) return Response.json([]);
+    if (target.includes("/review_sync_outbox?")) return new Response(null, { status: 204 });
+    if (decoded.includes("'Review Template'!A1:AB1")) return Response.json({ values: [[...REVIEW_HEADERS, ...(headerAdded ? ["Portal_Review_Links"] : [])]] });
+    if (decoded.includes("'Review Template'!AB2:AB")) return Response.json({});
+    if (decoded.includes("'Review Template'!AB1")) { headerAdded = true; return Response.json({ updatedRows: 1 }); }
+    if (decoded.includes("'Review Template'!A2:B")) return Response.json({ values: packageAppended ? [[itemId, stage]] : [] });
+    if (decoded.includes("'Review Template'!A:AB") && target.includes(":append")) {
+      packageAppended = true;
+      return Response.json({ updates: { updatedRows: 1, updatedRange: "'Review Template'!A2:AB2" } });
+    }
+    if (target.includes("fields=sheets.properties(sheetId,title,gridProperties.columnCount)")) return Response.json({ sheets: [{ properties: { title: "Review Template", sheetId: 7, gridProperties: { columnCount: 28 } } }] });
+    if (target.includes("fields=sheets.properties(sheetId,title)")) return Response.json({ sheets: [{ properties: { title: "Review Template", sheetId: 7 } }] });
+    if (target.includes("fields=sheets.properties.title")) return Response.json({ sheets: [{ properties: { title: "Claim Items" } }] });
+    if (decoded.includes("'Claim Items'!A1:O1")) return Response.json({ values: [["Item_Code", "Package_Code", "SKU", "Path", "Assigned_Team", "Proposed_Copy", "Status", "Stage_Entered_At", "Submitter_Name", "Review_Link", "Revised_Copy", "Feedback_Notes", "Reviewer_Email", "Reviewed_At", "Sync_Status"]] });
+    if (decoded.includes("'Claim Items'!A2:O")) return Response.json({});
+    if (decoded.includes("'Claim Items'!A:O") && target.includes(":append")) return Response.json({ updates: { updatedRows: 1 } });
+    if (target.includes(":batchUpdate")) return Response.json({ replies: [{}] });
+    throw new Error(`Unexpected request: ${target}`);
+  };
+  try {
+    await processReviewOutbox({ ...env, RD_SHEET_ID: "sheet", PORTAL_ORIGIN: "https://portal.test", GOOGLE_SERVICE_ACCOUNT_EMAIL: "test", GOOGLE_PRIVATE_KEY: "test" },
+      { googleToken: async () => "test", embedding: async () => null });
+    const append = requests.filter((call) => decodeURIComponent(call.target).includes("'Review Template'!A:AB") && call.target.includes(":append"));
+    assert.equal(append.length, 1);
+    const row = JSON.parse(append[0].init.body).values[0];
+    assert.equal(row.length, 28);
+    assert.match(row[27], /https:\/\/portal\.test\/review\/CLM-1-A1\?token=/);
+    assert.match(row[27], /https:\/\/portal\.test\/review\/CLM-1-C1\?token=/);
+    const itemAppend = requests.find((call) => decodeURIComponent(call.target).includes("'Claim Items'!A:O") && call.target.includes(":append"));
+    assert.match(JSON.parse(itemAppend.init.body).values[0][9], /\/review\/CLM-1-C1\?token=/);
+    const formatting = requests.filter((call) => call.target.includes(":batchUpdate")).map((call) => JSON.parse(call.init.body).requests[0].updateCells);
+    assert.equal(formatting.length, 3);
+    assert.equal(formatting[0].rows[0].values[0].textFormatRuns.length, 2);
+    assert.ok(!requests.some((call) => /docs\.googleapis\.com|drive\.googleapis\.com/.test(call.target)));
+    assert.equal(requests.filter((call) => call.target.includes("/review_sync_outbox?") && JSON.parse(call.init.body).completed_at).length, 3);
+  } finally { global.fetch = originalFetch; }
+});
+
+test("sheet sync refuses to overwrite an occupied link column and queues a retry", async () => {
+  const originalFetch = global.fetch;
+  const pkg = { id: packageId, package_code: "PKG-1", source_submission_id: itemId, sku: "Fruits",
+    original_marketing_input: "", dossier_snapshot: { legacy_sheet_row: Array(27).fill("value") },
+    google_doc_url: null, submitter_name: "Alex", submitter_email: "alex@example.test", department: "Marketing", channel: "Web", created_at: stage };
+  let leased = false;
+  let retry;
+  global.fetch = async (url, init = {}) => {
+    const target = String(url); const decoded = decodeURIComponent(target);
+    if (target.includes("/rpc/claim_review_sync_jobs")) {
+      if (leased) return Response.json([]);
+      leased = true;
+      return Response.json([{ id: 1, kind: "package_sheet", package_id: packageId, claim_item_id: null, claim_review_id: null, attempts: 1 }]);
+    }
+    if (target.includes("/review_packages?")) return Response.json([pkg]);
+    if (target.includes("fields=sheets.properties(sheetId,title,gridProperties.columnCount)")) return Response.json({ sheets: [{ properties: { title: "Review Template", sheetId: 7, gridProperties: { columnCount: 28 } } }] });
+    if (decoded.includes("'Review Template'!A1:AB1")) return Response.json({ values: [[...REVIEW_HEADERS]] });
+    if (decoded.includes("'Review Template'!AB2:AB")) return Response.json({ values: [['=IF(TRUE,"","")']] });
+    if (target.includes("/review_sync_outbox?")) { retry = JSON.parse(init.body); return new Response(null, { status: 204 }); }
+    throw new Error(`Unexpected request: ${target}`);
+  };
+  const originalError = console.error;
+  console.error = () => {};
+  try {
+    await processReviewOutbox({ ...env, RD_SHEET_ID: "sheet", PORTAL_ORIGIN: "https://portal.test", GOOGLE_SERVICE_ACCOUNT_EMAIL: "test", GOOGLE_PRIVATE_KEY: "test" },
+      { googleToken: async () => "test", embedding: async () => null });
+    assert.match(retry.last_error, /column AB already contains data/);
+    assert.ok(retry.next_attempt_at);
+    assert.equal(retry.completed_at, undefined);
+  } finally { global.fetch = originalFetch; console.error = originalError; }
+});
 
 test("review links require a verified assigned-team session and sheet edits verify their editor", async () => {
   const originalFetch = global.fetch;

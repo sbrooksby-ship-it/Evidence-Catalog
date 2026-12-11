@@ -2,13 +2,14 @@
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { useEffect, useRef, useState } from "react";
+import PrintDossier, { type PrintableDossier } from "../components/print-dossier";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 const supabase: SupabaseClient | null = supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
-type ReviewData = {
+type ReviewData = PrintableDossier & {
   item: { item_code: string; path_type: string; assigned_team: string; proposed_copy: string; status: string; stage_entered_at: string };
-  package: { sku: string; package_code: string; google_doc_url: string | null; dossier_snapshot: unknown };
+  package: { sku: string; package_code: string; channel: string; submitter_name: string; created_at: string; google_doc_url: string | null; dossier_snapshot: unknown };
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -20,11 +21,26 @@ function reviewData(value: unknown): ReviewData | null {
   const item = value.item; const pkg = value.package;
   if (typeof item.item_code !== "string" || typeof item.path_type !== "string" || typeof item.assigned_team !== "string"
     || typeof item.proposed_copy !== "string" || typeof item.status !== "string" || typeof item.stage_entered_at !== "string"
-    || typeof pkg.sku !== "string" || typeof pkg.package_code !== "string"
+    || typeof pkg.sku !== "string" || typeof pkg.package_code !== "string" || typeof pkg.channel !== "string"
+    || typeof pkg.submitter_name !== "string" || typeof pkg.created_at !== "string"
+    || !Array.isArray(value.reviews) || !Array.isArray(value.revisions)
+    || !value.reviews.every((entry: unknown) => isRecord(entry) && typeof entry.created_at === "string")
+    || !value.revisions.every((entry: unknown) => isRecord(entry) && typeof entry.created_at === "string")
     || !(pkg.google_doc_url === null || typeof pkg.google_doc_url === "string")) return null;
+  const text = (entry: Record<string, unknown>, key: string) => typeof entry[key] === "string" ? entry[key] : undefined;
+  const reviews = value.reviews.map((entry: Record<string, unknown>) => ({
+    created_at: text(entry, "created_at") || "", reviewer_role: text(entry, "reviewer_role"),
+    reviewer_email: text(entry, "reviewer_email"), decision: text(entry, "decision"), proposed_copy: text(entry, "proposed_copy"),
+    revised_copy: text(entry, "revised_copy"), feedback_notes: text(entry, "feedback_notes"),
+  }));
+  const revisions = value.revisions.map((entry: Record<string, unknown>) => ({
+    created_at: text(entry, "created_at") || "", actor_email: text(entry, "actor_email"),
+    previous_copy: text(entry, "previous_copy"), revised_copy: text(entry, "revised_copy"), notes: text(entry, "notes"),
+  }));
   return { item: { item_code: item.item_code, path_type: item.path_type, assigned_team: item.assigned_team,
     proposed_copy: item.proposed_copy, status: item.status, stage_entered_at: item.stage_entered_at },
-  package: { sku: pkg.sku, package_code: pkg.package_code, google_doc_url: pkg.google_doc_url, dossier_snapshot: pkg.dossier_snapshot } };
+  package: { sku: pkg.sku, package_code: pkg.package_code, channel: pkg.channel, submitter_name: pkg.submitter_name,
+    created_at: pkg.created_at, google_doc_url: pkg.google_doc_url, dossier_snapshot: pkg.dossier_snapshot }, reviews, revisions };
 }
 
 function docUrl(value: string | null): string | null {
@@ -120,6 +136,17 @@ export default function ReviewerPage() {
       if (!response.ok) throw new Error(isRecord(payload) && typeof payload.error === "string" ? payload.error : "Could not save your decision.");
       setSubmitted(true);
       setMessage("Decision saved. Sheet and knowledge-base synchronization are queued.");
+      try {
+        const refreshed = await fetch(`/api/claim-review?${query}`, { headers: { Authorization: `Bearer ${accessToken}` }, cache: "no-store" });
+        const updated: unknown = await refreshed.json();
+        const parsed = refreshed.ok ? reviewData(updated) : null;
+        if (!parsed) throw new Error("The updated dossier response was invalid.");
+        setItem(parsed);
+      } catch (error) {
+        console.error("Could not reload the saved review.", error);
+        setItem(null);
+        setMessage("Decision saved, but the updated dossier could not be loaded. Refresh before printing.");
+      }
     } catch (error) { setMessage(error instanceof Error ? error.message : "Could not save your decision."); }
     finally { setBusy(false); }
   }
@@ -138,7 +165,8 @@ export default function ReviewerPage() {
       <button type="button" disabled={busy || !email.trim()} onClick={() => void signIn("email")}>Email a sign-in link</button>{" "}
       <button type="button" disabled={busy} onClick={() => void signIn("google")}>Sign in with Google</button>
     </section>}
-    {item && <><p>{item.item.item_code} · {item.package.package_code}</p><p><strong>{item.package.sku}</strong> · {item.item.path_type} · {item.item.assigned_team}</p>
+    {item && <><button type="button" onClick={() => window.print()}>Export / Print Dossier</button><PrintDossier data={item} />
+      <p>{item.item.item_code} · {item.package.package_code}</p><p><strong>{item.package.sku}</strong> · {item.item.path_type} · {item.item.assigned_team}</p>
       <h2>Proposed copy</h2><p>{item.item.proposed_copy}</p>
       <details><summary>Evidence chain summary</summary><p className="cr-pre">{report}</p><p className="cr-pre">{studies}</p></details>
       {documentUrl ? <p><a href={documentUrl} target="_blank" rel="noreferrer">Open Google Doc</a></p> : <p>Google Doc link not available yet.</p>}

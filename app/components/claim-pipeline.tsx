@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import PrintDossier from "./print-dossier";
 
 type Item = { id: string; package_id: string; item_code: string; path_type: "Path A" | "Path C";
   assigned_team: "R&D" | "Compliance"; proposed_copy: string; status: string; stage_entered_at: string };
 type Package = { id: string; package_code: string; sku: string; submitter_name: string };
 type Event = { created_at: string; decision?: string; reviewer_role?: string; reviewer_email?: string;
   proposed_copy?: string; revised_copy?: string | null; feedback_notes?: string; actor_email?: string; previous_copy?: string; notes?: string };
-type Detail = { item: Item & { review_token?: string }; package: Package & { google_doc_url: string | null; original_marketing_input: string; dossier_snapshot: unknown };
+type Detail = { item: Item & { review_token?: string }; package: Package & { channel: string; created_at: string; google_doc_url: string | null; original_marketing_input: string; dossier_snapshot: unknown };
   reviews: Event[]; revisions: Event[]; siblings: Item[]; canResubmit: boolean };
 type Data = { items: Item[]; packages: Package[]; teams: string[]; pendingSync: Array<{ claim_item_id: string | null; package_id: string; failed: boolean }>; nextOffset: number | null };
 type Props = { headers: () => Promise<Record<string, string>>; onClose: () => void };
@@ -148,6 +149,8 @@ export default function ClaimPipeline({ headers, onClose }: Props) {
     {detail && <div className="cp-overlay" role="presentation" onClick={() => setDetail(null)}>
       <aside className="cp-drawer" role="dialog" aria-modal="true" aria-label={`Dossier ${detail.item.item_code}`} onClick={(event) => event.stopPropagation()}>
         <button type="button" onClick={() => setDetail(null)}>Close</button>
+        <button type="button" onClick={() => window.print()}>Export / Print Dossier</button>
+        <PrintDossier data={detail} />
         {error && <p role="alert" className="cp-error">{error}</p>}
         <h2>{detail.item.item_code}</h2><p>{detail.package.package_code} · {detail.package.sku} · {detail.item.path_type}</p>
         <h3>Current copy</h3><p>{detail.item.proposed_copy}</p>

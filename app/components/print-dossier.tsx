@@ -1,0 +1,77 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+
+type ReviewEvent = { created_at: string; reviewer_role?: string; reviewer_email?: string; decision?: string;
+  proposed_copy?: string; revised_copy?: string | null; feedback_notes?: string };
+type RevisionEvent = { created_at: string; actor_email?: string; previous_copy?: string; revised_copy?: string | null; notes?: string };
+export type PrintableDossier = {
+  item: { item_code: string; path_type: string; proposed_copy: string; status: string };
+  package: { package_code: string; sku: string; channel: string; submitter_name: string; created_at: string; dossier_snapshot: unknown };
+  reviews: ReviewEvent[];
+  revisions: RevisionEvent[];
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function label(key: string): string {
+  return key.replace(/_/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, (letter) => letter.toUpperCase());
+}
+
+function EvidenceValue({ value }: { value: unknown }) {
+  if (value === null || value === undefined || value === "") return <span>Not available</span>;
+  if (Array.isArray(value)) return value.length
+    ? <ol>{value.map((entry, index) => <li key={index}><EvidenceValue value={entry} /></li>)}</ol>
+    : <span>None recorded</span>;
+  if (isRecord(value)) return <dl>{Object.entries(value).map(([key, entry]) =>
+    <div key={key}><dt>{label(key)}</dt><dd><EvidenceValue value={entry} /></dd></div>)}</dl>;
+  return <span>{String(value)}</span>;
+}
+
+export function DossierContent({ data }: { data: PrintableDossier }) {
+  const snapshot = isRecord(data.package.dossier_snapshot) ? data.package.dossier_snapshot : {};
+  const claim = isRecord(snapshot.claim) ? snapshot.claim : {};
+  const track = isRecord(claim.dual_track) ? claim.dual_track : {};
+  const timeline = [
+    ...data.reviews.map((event) => ({ time: event.created_at, title: `${event.reviewer_role || "Reviewer"} (${event.reviewer_email || "unknown"}): ${(event.decision || "decision").replaceAll("_", " ")}`,
+      proposed: event.proposed_copy, copy: event.revised_copy, notes: event.feedback_notes })),
+    ...data.revisions.map((event) => ({ time: event.created_at, title: `${event.actor_email || "Submitter"} resubmitted`,
+      proposed: event.previous_copy, copy: event.revised_copy, notes: event.notes })),
+  ].sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
+  return <article className="dossier-print">
+    <h1>Claim Review Dossier</h1>
+    <dl className="dossier-print-meta">
+      <div><dt>Package</dt><dd>{data.package.package_code}</dd></div>
+      <div><dt>Item</dt><dd>{data.item.item_code}</dd></div>
+      <div><dt>SKU</dt><dd>{data.package.sku}</dd></div>
+      <div><dt>Channel</dt><dd>{data.package.channel}</dd></div>
+      <div><dt>Path</dt><dd>{data.item.path_type}</dd></div>
+      <div><dt>Submitter</dt><dd>{data.package.submitter_name}</dd></div>
+      <div><dt>Submitted</dt><dd>{data.package.created_at}</dd></div>
+      <div><dt>Status</dt><dd>{data.item.status.replaceAll("_", " ")}</dd></div>
+    </dl>
+    <h2>Current proposed / revised copy</h2><p>{data.item.proposed_copy}</p>
+    <h2>Evidence chain and studies</h2>
+    <h3>Audit report</h3><EvidenceValue value={claim.ai_evaluation} />
+    <h3>Supporting studies</h3><EvidenceValue value={claim.supporting_study} />
+    <h3>Retrieved study excerpts</h3><EvidenceValue value={snapshot.retrievedStudyExcerpts} />
+    <h3>General study sources</h3><EvidenceValue value={track.general_sources} />
+    <h3>Evidence graph</h3><EvidenceValue value={snapshot.graph} />
+    <h2>Review and revision history</h2>
+    {timeline.length ? <ol>{timeline.map((event, index) => <li key={index}>
+      <strong>{event.title}</strong><p>{event.time}</p>
+      {event.proposed && <p>Previous / reviewed copy: {event.proposed}</p>}
+      {event.copy && <p>Revised copy: {event.copy}</p>}
+      {event.notes && <p>Notes: {event.notes}</p>}
+    </li>)}</ol> : <p>No review decisions or revisions recorded.</p>}
+  </article>;
+}
+
+export default function PrintDossier({ data }: { data: PrintableDossier }) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => { setMounted(true); }, []);
+  return mounted ? createPortal(<DossierContent data={data} />, document.body) : null;
+}

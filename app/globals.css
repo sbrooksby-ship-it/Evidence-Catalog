@@ -715,3 +715,18 @@ h1 { font-family: 'Newsreader', Georgia, serif; font-size: clamp(36px, 4vw, 51px
 .cr-card { max-width: 720px; margin: auto; background: white; border: 1px solid #dfe5df; border-radius: 14px; padding: 28px; }
 .cr-card button { border: 0; border-radius: 6px; padding: 10px 14px; background: #27654e; color: white; }
 .cr-card button:disabled { opacity: 0.55; cursor: not-allowed; }
+.dossier-print { display: none; }
+@media print {
+  body:has(> .dossier-print) > :not(.dossier-print) { display: none !important; }
+  .dossier-print { display: block; width: 100%; padding: 0; color: #000; background: #fff; font: 10pt/1.45 Arial, sans-serif; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .dossier-print h1 { font-size: 19pt; }
+  .dossier-print h2 { font-size: 14pt; margin-top: 20pt; }
+  .dossier-print h3 { font-size: 11pt; margin-top: 12pt; }
+  .dossier-print dl { margin: 0 0 8pt; }
+  .dossier-print dt { font-weight: bold; }
+  .dossier-print dd { margin: 0 0 6pt 12pt; }
+  .dossier-print ol { padding-left: 18pt; }
+  .dossier-print li { break-inside: avoid; }
+  .dossier-print-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 4pt 16pt; }
+  .dossier-print-meta dd { margin-left: 0; }
+}
