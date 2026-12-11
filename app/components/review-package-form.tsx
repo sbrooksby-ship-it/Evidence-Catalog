@@ -91,6 +91,8 @@ export default function ReviewPackageForm({ submissionId, claim, track, product 
     <h4>Send to Review Package</h4>
     <p>Choose the copy you want reviewed. Ivy checks each selection against this dossier; unrelated claims need a new search. This is not approval.</p>
     {withheldOptions > 0 && <p role="status">{withheldOptions} saved or suggested Path C {withheldOptions === 1 ? "option needs" : "options need"} revision under the current compliance wording rules.</p>}
+    {[track?.path_c, ...(track?.path_c_alternatives ?? [])].some((item) => item?.why.startsWith("Standard fallback draft;"))
+      && <p role="status">Some options are standard fallback drafts. Confirm the label and obtain R&amp;D and legal review.</p>}
     {track?.path_c_status === "label_unavailable" && <p role="status">Label facts could not be verified. Confirm the current label before using any copy.</p>}
     <fieldset disabled={busy || submitted}>
       <legend>Choose copy for this package</legend>

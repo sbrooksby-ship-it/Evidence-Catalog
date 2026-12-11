@@ -58,6 +58,7 @@ export function DualTrackOptions({ track, graph, product = null }: { track: Dual
   const doses = graph ? matchedTrialDoses(graph.nodes, graph.edges) : [];
   const allowedCopy = (copy: string) => !prohibitedCopyTerms(copy, product).length && hasProductIdentity(copy, product);
   const alternatives = track.path_c_alternatives?.filter((item) => allowedCopy(item.copy)) ?? [];
+  const hasFallback = [track.path_c, ...(track.path_c_alternatives ?? [])].some((item) => item.why.startsWith("Standard fallback draft;"));
   const withheld = (allowedCopy(track.path_c.copy) ? 0 : 1) + (track.path_c_alternatives?.length ?? 0) - alternatives.length;
   const labelAvailable = graph?.edges.some((edge) => edge.relation_type === "HAS_LABEL_INGREDIENT" && edge.review_status !== "rejected"
     && graph.nodes.some((node) => node.id === edge.source_id && node.node_type === "Product" && node.review_status !== "rejected")
@@ -76,6 +77,7 @@ export function DualTrackOptions({ track, graph, product = null }: { track: Dual
       <p className="gp-copy-kicker">Option 1 · Path C</p>
       <h4>{generalReady ? "Ready to advance to review" : "Evidence review needed"}</h4>
       <p className="gp-copy-type">General wellness · Public-label draft</p>
+      {hasFallback && <p className="gp-copy-availability">Some options are standard fallback drafts. Confirm the label and obtain R&amp;D and legal review.</p>}
       {track.path_c_status === "copy_unavailable"
         ? <p className="gp-copy-availability">Marketing copy could not be generated or pass compliance screening. Retry the audit or ask Ivy for a revised draft.</p>
         : track.path_c_status === "label_unavailable" && /^Product label facts could not be verified/.test(track.path_c.copy)

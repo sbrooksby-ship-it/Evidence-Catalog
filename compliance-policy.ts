@@ -1,9 +1,30 @@
+export const pathCComplianceRules = {
+  products: {
+    "Fruits & Veggies": { identities: ["ingredients of fruit and vegetable powder supplements"], ingredientCount: 31, blendMg: 4021 },
+    Fruits: { identities: ["fruit-powder supplements", "powdered fruit supplements", "ingredients of fruit powder supplements"], ingredientCount: 16, blendMg: 2011 },
+    Veggies: { identities: ["vegetable-powder supplements", "powdered vegetable supplements", "ingredients of vegetable powder supplements"], ingredientCount: 15, blendMg: 2010 },
+    "Fiber & Spice": { identities: ["fiber and spice supplements"], ingredientCount: null, blendMg: null },
+  },
+  bannedTerms: [
+    "easy-to-take", "easy to swallow", "smooth capsules", "vibrant", "colorful", "bright",
+    "nourish", "nourishing", "plant nutrients", "nutrients", "vitality", "foundation", "wellness",
+    "upgrade", "make a difference", "goodness", "natural", "wholesome", "plant-based", "whole-food",
+    "whole-fruit", "whole-vegetable", "bridge the gap", "replaces servings", "servings of", "plates of",
+    "bowls of", "produce aisle", "zero added sugar", "no added sugar", "sugar-free",
+  ],
+} as const;
+
+export function pathCRulesFor(product: string | null): { identities: readonly string[]; ingredientCount: number | null; blendMg: number | null } | null {
+  if (!product || !Object.hasOwn(pathCComplianceRules.products, product)) return null;
+  return pathCComplianceRules.products[product as keyof typeof pathCComplianceRules.products];
+}
+
 export const COMPLIANCE_INSTRUCTIONS = `Compliance Officer's product-specific redlines for Path C only (company policy; all copy still requires human R&D and legal review). Do not apply these Path C wording restrictions to Path A:
 - Fruits, Veggies, and Fruits & Veggies Set have less than 1% DV carbohydrates and 0% RDI vitamins/minerals and do not meet the 10% DV threshold for any recognized essential nutrient. Do not characterize them as supplying nutrients, plant nutrients, or nourishment; do not rely on essential-nutrient exemptions or food puffery case law such as Spivey.
 - Only Fiber & Spice meets the 10% DV threshold for dietary fiber; do not apply this exception to other SKUs or infer other nutrient levels.
-- Identify fruit and vegetable powder products as supplements immediately after the descriptor: "ingredients of fruit and vegetable powder supplements" for the Set, "powdered fruit supplements" or "fruit-powder supplements" for Fruits, and "powdered vegetable supplements" or "vegetable-powder supplements" for Veggies. Singular "supplement" is acceptable when grammatical.
+- Each Path C option must include one exact identity for the selected SKU: ${JSON.stringify(Object.fromEntries(Object.entries(pathCComplianceRules.products).map(([name, rules]) => [name, rules.identities])))}. Use only supplied label facts and confirm them against the official label.
 - The fruit and vegetable products are harvested, cut, dried, powdered and blended inside a synthetic capsule shell. Do not call the finished capsule natural, wholesome, plant-based, whole-food fruits, whole-food capsules or whole-fruit capsules. Never imply fresh-produce serving equivalence or substitution. Assess the net impression in context; a DSHEA disclaimer cannot cure a misleading impression.
-- In Path C, flag easy-to-take, easy to swallow, smooth capsules, vibrant, colorful, bright, nourish, nourishing, nourishment, plant nutrients, nutrients, vitality, everyday vitality, and foundation. Flag wellness, daily wellness routine, upgrade your daily routine, make a difference, goodness, unqualified natural, wholesome, plant-based, whole-food capsules, whole-food fruits, and whole-fruit capsule. Never use these terms or phrases in Path C copy; replace "daily wellness routine" with "daily routine" or "everyday routine". Explain flagged Path C wording rather than presenting it as approved copy.
+- For Fruits, Veggies and the Set, never use these terms or phrases in Path C copy: ${JSON.stringify(pathCComplianceRules.bannedTerms)}. The existing company redlines also apply to Fiber & Spice. Replace "daily wellness routine" with "daily routine" or "everyday routine".
 - Path C must not claim physiological effects. Write original copy, not stock calibration examples. Do not infer ingredients or attributes.`;
 
 const CALIBRATION_COPY = [
@@ -31,7 +52,7 @@ export function removeCalibrationCopy(text: string): string {
   return text;
 }
 
-const COMMON_PROHIBITED: RegExp[] = [
+const ADDITIONAL_PROHIBITED: RegExp[] = [
   /\beasy[\s-]+to[\s-]+(?:take|swallow)\b/i,
   /\bsmooth\s+capsules?\b/i,
   /\b(?:vibrant|colou?rful|bright\w*)\b/i,
@@ -49,20 +70,24 @@ export function isFruitProduct(product: string | null): boolean {
   return product === "Fruits" || product === "Veggies" || product === "Fruits & Veggies";
 }
 
-export function prohibitedCopyTerms(copy: string, _product: string | null): string[] {
+export function prohibitedCopyTerms(copy: string, product: string | null): string[] {
   const text = copy.replace(/[‐‑‒–—]/g, "-");
-  const patterns = [...COMMON_PROHIBITED, FRUIT_PROHIBITED];
-  return patterns.flatMap((pattern) => {
+  const normalized = text.toLowerCase().replace(/[-\s]+/g, " ");
+  const exact = (isFruitProduct(product) ? pathCComplianceRules.bannedTerms : []).filter((term) => {
+    const words = term.replace(/[-\s]+/g, " ").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`\\b${words}\\b`, "i").test(normalized);
+  });
+  const additional = [...ADDITIONAL_PROHIBITED, FRUIT_PROHIBITED,
+    ...(isFruitProduct(product) ? [/\b(?:zero|no)[-\s]+added[-\s]+sugars?\b/i] : [])].flatMap((pattern) => {
     const match = text.match(pattern);
     return match ? [match[0]] : [];
   });
+  return Array.from(new Set([...exact, ...additional]));
 }
 
 export function hasProductIdentity(copy: string, product: string | null): boolean {
-  if (!isFruitProduct(product)) return true;
-  const text = copy.replace(/[‐‑‒–—]/g, "-");
-  if (!/\b(?:fruits?|veggies?|vegetables?|powders?|capsules?|supplements?|products?)\b/i.test(text)) return true;
-  if (product === "Fruits") return /\b(?:powdered\s+fruit|fruit[\s-]+powder)\s+supplements?\b/i.test(text);
-  if (product === "Veggies") return /\b(?:powdered\s+vegetable|vegetable[\s-]+powder)\s+supplements?\b/i.test(text);
-  return /\bingredients?\s+of\s+fruit\s+and\s+vegetable\s+powder\s+supplements?\b/i.test(text);
+  const rules = pathCRulesFor(product);
+  if (!rules) return true;
+  const text = copy.toLowerCase().replace(/[‐‑‒–—]/g, "-").replace(/\s+/g, " ");
+  return rules.identities.some((identity) => text.includes(identity));
 }
