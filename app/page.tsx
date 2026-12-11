@@ -756,7 +756,7 @@ export default function MarketingWorkspace() {
       }
 
       const reply = payload.reply.trim();
-      const auditReady = reply.match(/\[AUDIT_READY:\s*([^\]]+)\]\s*$/);
+      const auditReady = reply.match(/\[(?:AUDIT_READY|AUDIT_READINESS):\s*([^\]]+)\]\s*$/);
       const strippedContent = auditReady ? reply.slice(0, auditReady.index).trim() : reply;
       const replyWorkshoppedClaim = typeof payload.workshoppedClaim === "string"
         && payload.workshoppedClaim.trim().length <= 180
@@ -849,8 +849,12 @@ export default function MarketingWorkspace() {
 
   async function sendThreadMessage(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    await sendThreadTurn(threadInput, true);
+  }
+
+  async function sendThreadTurn(message: string, fromComposer = false) {
     const submissionId = activeThreadIdRef.current;
-    const content = threadInput.trim();
+    const content = message.trim();
     if (!content || !supabase || submissionId === "main" || threadSending) return;
 
     let headers: Record<string, string>;
@@ -860,7 +864,7 @@ export default function MarketingWorkspace() {
       toast.error("Could not send your message", { description: error instanceof Error ? error.message : "Sign in first." });
       return;
     }
-    setThreadInput("");
+    if (fromComposer) setThreadInput("");
     setThreadSending(true);
     const { data, error } = await supabase
       .from("claim_chat_messages")
@@ -868,7 +872,7 @@ export default function MarketingWorkspace() {
       .select("id, submission_id, role, content, created_at")
       .single();
     if (error) {
-      setThreadInput(content);
+      if (fromComposer) setThreadInput(content);
       setThreadSending(false);
       toast.error("Your discussion message could not be saved", { description: error.message });
       return;
@@ -908,7 +912,7 @@ export default function MarketingWorkspace() {
         throw new Error(typeof payload.error === "string" ? payload.error : "The chat request failed.");
       }
 
-      const assistantContent = payload.reply.replace(/\s*\[AUDIT_READY:\s*[^\]]+\]\s*$/, "").trim();
+      const assistantContent = payload.reply.replace(/\s*\[(?:AUDIT_READY|AUDIT_READINESS):\s*[^\]]+\]\s*$/, "").trim();
       if (!assistantContent) return;
       const { data: assistantData, error: assistantError } = await supabase
         .from("claim_chat_messages")
@@ -1179,6 +1183,10 @@ export default function MarketingWorkspace() {
                   <textarea id="claim-thread-input" value={threadInput} onChange={(event) => setThreadInput(event.target.value)} maxLength={3000} placeholder="Suggest a revision or ask whether the studies support it…" required />
                   <button type="submit" disabled={threadSending || !threadInput.trim() || !supabase} aria-label="Send discussion message"><Send aria-hidden="true" /></button>
                 </form>
+                <button className="fd-path-c-request" type="button" disabled={threadSending || !supabase || selectedClaim.status !== "completed"}
+                  onClick={() => void sendThreadTurn("Please suggest three distinct Path C options for this dossier, following the Path C wording rules and using only known product facts.")}>
+                  Suggest 3 Path C options
+                </button>
               </div>
               {selectedClaim.status === "completed"
                 ? <ReviewPackageForm key={selectedClaim.id} submissionId={selectedClaim.id} claim={selectedClaim.proposed_claim} track={selectedClaim.dual_track} product={selectedClaim.product} headers={verifiedHeaders} discussionVariations={threadMessages.filter((message) => message.role === "assistant").flatMap((message) => parseDiscussionVariations(message.content).variations)} />

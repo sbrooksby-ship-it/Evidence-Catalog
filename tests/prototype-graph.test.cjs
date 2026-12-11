@@ -230,14 +230,14 @@ test("Ivy flags redlined wording and withholds unsafe Path C suggestions", async
     if (target.includes("/prototype_claim_graphs?")) return Response.json([]);
     if (target.includes(":generateContent")) {
       prompt = JSON.parse(init.body).systemInstruction.parts[0].text;
-      return Response.json({ candidates: [{ content: { parts: [{ text: "[REVIEW_COPY:C]Vibrant fruit capsules[/REVIEW_COPY]\n[REVIEW_COPY:C]Our fruit-powder supplements fit your routine.[/REVIEW_COPY]" }] } }] });
+      return Response.json({ candidates: [{ content: { parts: [{ text: "[REVIEW_COPY:C]Vibrant fruit capsules[/REVIEW_COPY]\n[REVIEW_COPY:C]Our fruit-powder supplements fit your routine.[/REVIEW_COPY]\n[REVIEW_COPY:A]Supports natural energy and vitality.[/REVIEW_COPY]" }] } }] });
     }
     throw new Error(`Unexpected request: ${target}`);
   };
   try {
     const result = await worker.fetch(new Request("https://portal.test/api/chat", {
       method: "POST", headers: { authorization: `Bearer ${oauthToken}` },
-      body: JSON.stringify({ submissionId: id, messages: [{ role: "user", content: "Try colorful fruit capsules" }] }),
+      body: JSON.stringify({ submissionId: id, messages: [{ role: "user", content: "Try colorful fruit capsules for Path C" }] }),
     }), { SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test", GEMINI_API_KEY: "test" }, { waitUntil() {} });
     assert.equal(result.status, 200);
     const body = await result.json();
@@ -245,8 +245,49 @@ test("Ivy flags redlined wording and withholds unsafe Path C suggestions", async
     assert.doesNotMatch(body.reply, /Vibrant fruit capsules/);
     assert.match(body.reply, /Path C suggestion withheld/);
     assert.match(body.reply, /\[REVIEW_COPY:C\]Our fruit-powder supplements fit your routine/);
+    assert.match(body.reply, /\[REVIEW_COPY:A\]Supports natural energy and vitality/);
     assert.match(prompt, /Selected product for this conversation: "Fruits"/);
     assert.match(prompt, /DSHEA disclaimer cannot cure/);
+    const pathAResponse = await worker.fetch(new Request("https://portal.test/api/chat", {
+      method: "POST", headers: { authorization: `Bearer ${oauthToken}` },
+      body: JSON.stringify({ submissionId: id, messages: [{ role: "user", content: "Revise Path A to support natural vitality" }] }),
+    }), { SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test", GEMINI_API_KEY: "test" }, { waitUntil() {} });
+    const pathAReply = await pathAResponse.json();
+    assert.match(pathAReply.reply, /\[REVIEW_COPY:A\]Supports natural energy and vitality/);
+    assert.doesNotMatch(pathAReply.reply, /Compliance wording to review/);
+  } finally { global.fetch = originalFetch; }
+});
+
+test("dossier chat retries incomplete Path C suggestions and exposes three selectable copies", async () => {
+  const originalFetch = global.fetch;
+  const id = "11111111-1111-4111-8111-111111111111";
+  let calls = 0;
+  global.fetch = async (url) => {
+    const target = String(url);
+    if (target.includes("/auth/v1/user")) return Response.json({ email: "r@balanceofnature.com", email_confirmed_at: "yes", app_metadata: { provider: "google", providers: ["google"] } });
+    if (target.includes("/rest/v1/claim_submissions?")) return Response.json([{ proposed_claim: "Supports energy", product: "Fruits", status: "completed" }]);
+    if (target.includes("/prototype_claim_graphs?")) return Response.json([]);
+    if (target.includes(":generateContent")) {
+      calls += 1;
+      const text = calls === 1
+        ? "[REVIEW_COPY:C]Our fruit-powder supplements fit your routine.[/REVIEW_COPY]"
+        : "[REVIEW_COPY:C]Make fruit-powder supplements part of your day.[/REVIEW_COPY]\n[REVIEW_COPY:C]Add powdered fruit supplements to your daily routine.[/REVIEW_COPY]";
+      return Response.json({ candidates: [{ content: { parts: [{ text }] } }] });
+    }
+    throw new Error(`Unexpected request: ${target}`);
+  };
+  try {
+    const response = await worker.fetch(new Request("https://portal.test/api/chat", {
+      method: "POST", headers: { authorization: `Bearer ${oauthToken}` },
+      body: JSON.stringify({ submissionId: id, messages: [{ role: "user", content: "Please suggest three distinct Path C options." }] }),
+    }), { SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test", GEMINI_API_KEY: "test" }, { waitUntil() {} });
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    const variations = parseDiscussionVariations(result.reply).variations;
+    assert.equal(calls, 2);
+    assert.equal(variations.length, 3);
+    const html = renderToStaticMarkup(React.createElement(ReviewPackageForm, { submissionId: id, claim: "Supports energy", track: null, product: "Fruits", discussionVariations: variations, headers: async () => ({}) }));
+    assert.match(html, /3 options · 0 selected/);
   } finally { global.fetch = originalFetch; }
 });
 
@@ -493,6 +534,17 @@ test("old Path C copy that violates current redlines is withheld, not presented 
   assert.match(form, /1 saved or suggested Path C option needs revision/);
 });
 
+test("review choices retain generated Path C drafts when label extraction is unavailable", () => {
+  const track = { path_a: { copy: "Supports vitality", why: "Check dose." },
+    path_c: { copy: "Our fruit-powder supplements fit your routine.", why: "A daily routine." },
+    path_c_alternatives: [{ copy: "Make fruit-powder supplements part of your day.", why: "A daily routine." }],
+    path_c_status: "label_unavailable", general_search_status: "failed", general_sources: [] };
+  const html = renderToStaticMarkup(React.createElement(ReviewPackageForm, { submissionId: "id", claim: track.path_a.copy, track, product: "Fruits", discussionVariations: [], headers: async () => ({}) }));
+  assert.match(html, /2 options · 0 selected/);
+  assert.match(html, /Label facts could not be verified/);
+  assert.match(html, /Supports vitality/);
+});
+
 test("normalized ingredient and cognitive endpoint matches produce candidate paths and trial counts", () => {
   const input = graphInput();
   input.claimOutcomes = ["Cognitive function"];
@@ -592,7 +644,7 @@ test("workshop formulates one claim without scraping or searching", async () => 
         const text = rescue ? "Supports healthy blood pressure levels already within the normal range" : "\"Supports healthy blood pressure\" is a high-risk claim because";
         return Response.json({ candidates: [{ content: { parts: [{ text }] } }] });
       }
-      const text = invalid ? "Please provide more details." : "Treats inflammation may imply disease treatment.\n[AUDIT_READY: Supports healthy function]";
+      const text = invalid ? "Please provide more details." : "Treats inflammation may imply disease treatment.\n[AUDIT_READINESS: Supports natural energy and vitality]";
       return Response.json({ candidates: [{ content: { parts: [{ text }] } }] });
     }
     throw new Error(`Unexpected request: ${target}`);
@@ -609,10 +661,12 @@ test("workshop formulates one claim without scraping or searching", async () => 
     assert.equal(response.status, 200);
     const body = await response.json();
     assert.match(body.reply, /disease treatment/);
-    assert.equal(body.workshoppedClaim, "Supports healthy function");
+    assert.equal(body.workshoppedClaim, "Supports natural energy and vitality");
     assert.equal(body.workshopOptions, undefined);
     const prompt = JSON.parse(calls.find((call) => call.target.includes(":generateContent")).init.body).systemInstruction.parts[0].text;
-    assert.match(prompt, /one persuasive, conservative alternative/);
+    assert.match(prompt, /structure\/function draft preserving the marketer's physiological benefit/);
+    assert.doesNotMatch(prompt, /Compliance Officer's product-specific redlines|10% DV threshold/);
+    assert.doesNotMatch(body.reply, /Compliance wording to review/);
     assert.doesNotMatch(prompt, /Option 1|Option 2/);
     assert.ok(!calls.some((call) => /firecrawl|facts\.jpg/.test(call.target)));
     truncated = true;
@@ -899,11 +953,12 @@ test("claim audits automatically generate and link an unverified evidence graph"
   } finally { global.fetch = originalFetch; }
 });
 
-for (const [selectedTrack, generalFails, graphFails, retryHeadline, rejectCopy] of [["path_a", false, false, false, false], ["path_c", false, false, false, false], ["path_c", true, false, false, false], ["path_a", false, true, false, false], ["path_a", false, false, true, false], ["path_a", false, false, false, true], ["path_a", false, false, false, "invalid"]]) test(`audit handles ${selectedTrack} selection${generalFails ? " when general search preparation fails" : ""}${graphFails ? " when graph generation fails" : ""}${retryHeadline ? " with an overlong headline" : ""}${rejectCopy === true ? " when compliance screening rejects the copy" : rejectCopy === "invalid" ? " when compliance screening fails" : ""}`, async () => {
+for (const [selectedTrack, generalFails, graphFails, retryHeadline, rejectCopy, refill] of [["path_a", false, false, false, false, false], ["path_c", false, false, false, false, false], ["path_c", true, false, false, false, false], ["path_a", false, true, false, false, false], ["path_a", false, false, true, false, false], ["path_a", false, false, false, true, false], ["path_a", false, false, false, "invalid", false], ["path_a", false, false, false, false, true]]) test(`audit handles ${selectedTrack} selection${generalFails ? " when general search preparation fails" : ""}${graphFails ? " when graph generation fails" : ""}${retryHeadline ? " with an overlong headline" : ""}${rejectCopy === true ? " when compliance screening rejects the copy" : rejectCopy === "invalid" ? " when compliance screening fails" : ""}${refill ? " when Path C options need replenishing" : ""}`, async () => {
   const originalFetch = global.fetch;
   const calls = [];
   const background = [];
   let auditAttempts = 0;
+  let writerCalls = 0;
   const claimId = "11111111-1111-4111-8111-111111111111";
   const studyFacts = (index, trial) => ({
     index, design: trial ? "Human randomized controlled trial" : "Narrative review",
@@ -949,7 +1004,11 @@ for (const [selectedTrack, generalFails, graphFails, retryHeadline, rejectCopy] 
           studies: studies.map((study) => studyFacts(study.index, study.title === "Spinach trial")) };
       } else if (prompt.startsWith("Screen Path C headline candidates")) {
         const candidates = JSON.parse(prompt.split("\nCandidates: ")[1]);
-        result = { accepted: rejectCopy === "invalid" ? [] : candidates.map(() => !rejectCopy) };
+        result = { accepted: rejectCopy === "invalid" ? [] : candidates.map((copy) => !rejectCopy && (!refill || (!copy.startsWith("Exclude") && copy !== "Contains spinach"))) };
+      } else if (refill && prompt.startsWith("You are an advertising copywriter")) {
+        writerCalls += 1;
+        const copies = writerCalls === 1 ? ["A simple daily routine", "Exclude this first", "Exclude this second"] : ["A thoughtful daily ritual", "Make each day your own"];
+        result = { options: copies.map((copy) => ({ copy, why: "A lifestyle idea." })) };
       } else if (prompt.startsWith("You are a senior dietary")) {
         auditAttempts += 1;
         result = { topic_title: "Everyday Vitality", ai_evaluation: "### Regulatory & Evidence Summary\n- **Study design:** Human RCT\n- **Sample size (n):** 40\n- **Clinical Outcomes:** fatigue",
@@ -999,8 +1058,15 @@ for (const [selectedTrack, generalFails, graphFails, retryHeadline, rejectCopy] 
     const completion = calls.filter((call) => call.target.includes("/rest/v1/claim_submissions") && call.init.method === "PATCH").map((call) => JSON.parse(call.init.body)).find((body) => body.status === "completed");
     assert.ok(completion.supporting_study.indexOf("Spinach trial") < completion.supporting_study.indexOf("General review"));
     assert.match(completion.supporting_study, /Tested ingredients: Spinach\nDose: 500 mg\nForm \/ Preparation: freeze-dried whole powder\nAdministration route: Not reported\nStudy design: Human randomized controlled trial\nStudy type: human\nSample size: 40/);
-    assert.equal(completion.dual_track.path_c.copy, rejectCopy ? "Marketing copy could not be generated or pass compliance screening." : retryHeadline ? Array(24).fill("spinach").join(" ") : "Contains spinach");
+    assert.equal(completion.dual_track.path_c.copy, rejectCopy ? "Marketing copy could not be generated or pass compliance screening." : refill ? "A simple daily routine" : retryHeadline ? Array(24).fill("spinach").join(" ") : "Contains spinach");
     if (rejectCopy) assert.equal(completion.dual_track.path_c_status, "copy_unavailable");
+    if (refill) {
+      assert.deepEqual(completion.dual_track.path_c_alternatives.map((option) => option.copy), ["A thoughtful daily ritual", "Make each day your own"]);
+      assert.ok(writerCalls >= 2);
+      const html = renderToStaticMarkup(React.createElement(ReviewPackageForm, { submissionId: claimId, claim: completion.dual_track.path_a.copy, track: completion.dual_track, product: "Fruits & Veggies", discussionVariations: [], headers: async () => ({}) }));
+      assert.match(html, /3 options · 0 selected/);
+      assert.match(html, /<details class="fd-review-group is-path-c" open="">/);
+    }
     assert.equal(auditAttempts, retryHeadline ? 2 : 1);
     assert.equal(completion.dual_track.path_a.copy, "Feel your best every day");
     assert.equal(completion.topic_title, "Everyday Vitality");

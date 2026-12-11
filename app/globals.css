@@ -451,6 +451,8 @@ h1 { font-family: 'Newsreader', Georgia, serif; font-size: clamp(36px, 4vw, 51px
 .fd-thread-compose button { width: 32px; height: 32px; position: absolute; right: 8px; bottom: 8px; display: grid; place-items: center; border: 0; border-radius: 8px; color: white; background: var(--fd-green); }
 .fd-thread-compose button:disabled { opacity: .48; cursor: not-allowed; }
 .fd-thread-compose button svg { width: 14px; height: 14px; }
+.fd-path-c-request { margin-top: 9px; padding: 8px 11px; border: 1px solid #b9c9b9; border-radius: 8px; color: #315d49; background: #fff; font-size: 11px; font-weight: 700; }
+.fd-path-c-request:disabled { opacity: .5; cursor: not-allowed; }
 .fd-footer { display: flex; justify-content: space-between; gap: 12px; padding: 14px 2px 0; color: #99998f; font: 8px 'DM Mono', monospace; letter-spacing: .1em; text-transform: uppercase; }
 
 @media (max-width: 1120px) {
