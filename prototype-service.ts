@@ -262,11 +262,27 @@ function textList(value: unknown, limit: number): string[] {
   return value.map(requiredText);
 }
 
+// One panel per blend and one entry per ingredient, keyed by trimmed lower-case name, so repeated label reads never stack duplicates.
+export function dedupePanels(panels: LabelPanel[]): LabelPanel[] {
+  const unique = new Map<string, LabelPanel>();
+  for (const panel of panels) {
+    const key = panel.name.trim().toLowerCase();
+    const known = unique.get(key);
+    const ingredients = new Map<string, LabelPanel["ingredients"][number]>();
+    for (const item of [...(known?.ingredients ?? []), ...panel.ingredients]) {
+      const name = item.name.trim().toLowerCase();
+      if (!ingredients.has(name)) ingredients.set(name, item);
+    }
+    unique.set(key, known ? { ...known, ingredients: Array.from(ingredients.values()) } : { ...panel, ingredients: Array.from(ingredients.values()) });
+  }
+  return Array.from(unique.values());
+}
+
 function parsePanels(value: unknown, imageUrls: string[]): LabelPanel[] {
   if (!isRecord(value) || !Array.isArray(value.panels) || !value.panels.length || value.panels.length > 16) {
     throw new PrototypeError("Gemini could not read a Supplement Facts panel. Review the official images manually.", 502);
   }
-  return value.panels.map((panel): LabelPanel => {
+  return dedupePanels(value.panels.map((panel): LabelPanel => {
     if (!isRecord(panel) || !Array.isArray(panel.ingredients) || panel.ingredients.length > 100
       || typeof panel.image_index !== "number" || !Number.isInteger(panel.image_index)
       || panel.image_index < 0 || panel.image_index >= imageUrls.length
@@ -282,7 +298,7 @@ function parsePanels(value: unknown, imageUrls: string[]): LabelPanel[] {
         return { name: requiredText(item.name), form: nullableText(item.form), dose: nullableText(item.dose) };
       }),
     };
-  });
+  }));
 }
 
 function restrictBottlePanels(product: string, markdown: string, panels: LabelPanel[]): LabelPanel[] {
@@ -472,7 +488,7 @@ export function savedLabelPanels(value: unknown): LabelPanel[] {
       ...(typeof panel.verification_warning === "string" && panel.verification_warning.trim() ? { verification_warning: panel.verification_warning } : {}),
     });
   }
-  return panels;
+  return dedupePanels(panels);
 }
 
 // Reuses the newest label extraction saved by an earlier evidence graph for this product page.

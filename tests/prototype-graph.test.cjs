@@ -15,7 +15,7 @@ require.extensions[".tsx"] = (module, filename) => {
 };
 const { buildPrototypeGraph, graphWarnings, isAllowedReviewer, labelImageUrls } = require("../prototype-graph.ts");
 const { groupLabelConnections, matchedTrialDoses, summarizeEvidenceChain } = require("../app/components/evidence-chain-summary.ts");
-const { extractClaimStudyFacts, generateClaimEvidenceGraph, handlePrototypeRequest, loadCompletedClaimGraph, mergeSavedStudyFacts, prepareClaimResearch, summarizeLabelFacts } = require("../prototype-service.ts");
+const { extractClaimStudyFacts, generateClaimEvidenceGraph, handlePrototypeRequest, loadCompletedClaimGraph, mergeSavedStudyFacts, prepareClaimResearch, summarizeLabelFacts, savedLabelPanels } = require("../prototype-service.ts");
 const { auditAvailabilityWarnings, marketingContext, parseDiscussionVariations, parseDualTrack, parseStudySources, readableAuditReport, reportField, splitStudySources } = require("../app/components/dossier-utils.ts");
 const ReviewPackageForm = require("../app/components/review-package-form.tsx").default;
 const { DualTrackOptions, default: EvidenceChainPanel } = require("../app/components/evidence-chain-panel.tsx");
@@ -1764,4 +1764,11 @@ test("label read failure falls back to the last saved label extraction", async (
     assert.equal(summarizeLabelFacts(plan.panels).ingredient_count, null);
     assert.deepEqual(plan.ingredients, names.slice(0, 5));
   } finally { global.fetch = originalFetch; }
+});
+
+test("saved label panels render each blend and ingredient once", () => {
+  const panel = (name, names) => ({ name, source_image_url: "https://x/y.png", ingredients: names.map((n) => ({ name: n })) });
+  const panels = savedLabelPanels([panel("Maintain Blend", ["Tart Cherry", " tart cherry "]), panel(" maintain blend", ["Tart Cherry", "Kale"])]);
+  assert.equal(panels.length, 1);
+  assert.deepEqual(panels[0].ingredients.map((i) => i.name), ["Tart Cherry", "Kale"]);
 });

@@ -21,6 +21,15 @@ type Props = { data: ReviewDetail; onBack: () => void; onSibling: (id: string) =
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const text = (value: unknown): string => typeof value === "string" && value.trim() ? value.trim() : "Not reported";
 const records = (value: unknown): Record<string, unknown>[] => Array.isArray(value) ? value.filter(isRecord) : [];
+const uniqueBy = <T,>(list: T[], keys: (entry: T) => unknown[]): T[] => {
+  const seen = new Set<string>(); const out: T[] = [];
+  for (const entry of list) {
+    const ids = keys(entry).filter((value): value is string => typeof value === "string" && value.trim() !== "").map((value) => value.trim().toLowerCase());
+    if (ids.some((id) => seen.has(id))) continue;
+    ids.forEach((id) => seen.add(id)); out.push(entry);
+  }
+  return out;
+};
 const statusText = (value: string) => value.replaceAll("_", " ");
 
 function sourceUrl(value: unknown): string | null {
@@ -97,20 +106,24 @@ export default function ReviewWorkspace({ data, onBack, onSibling, onNext, onDec
   const graph = isRecord(snapshot.graph) ? snapshot.graph : {};
   const report = typeof claim.ai_evaluation === "string" ? claim.ai_evaluation : "";
   const supporting = typeof claim.supporting_study === "string" ? claim.supporting_study : null;
-  const studies = parseStudySources(supporting, null);
-  const excerpts = records(snapshot.retrievedStudyExcerpts);
+  const studies = uniqueBy(parseStudySources(supporting, null), (study) => [study.url, study.title]);
+  const excerpts = uniqueBy(records(snapshot.retrievedStudyExcerpts), (entry) => [entry.sourceUrl, entry.url, entry.title]);
   const nodes = records(graph.nodes).filter((node) => typeof node.id === "string" && typeof node.node_type === "string" && typeof node.label === "string" && isRecord(node.properties) && typeof node.review_status === "string") as SummaryNode[];
   const edges = records(graph.edges).filter((edge) => typeof edge.id === "string" && typeof edge.source_id === "string" && typeof edge.target_id === "string" && typeof edge.relation_type === "string" && isRecord(edge.properties) && typeof edge.review_status === "string") as SummaryEdge[];
   const doses = matchedTrialDoses(nodes, edges);
-  const graphStudies = nodes.filter((node) => node.node_type === "Study" && node.review_status !== "rejected"
+  const graphStudies = uniqueBy(nodes.filter((node) => node.node_type === "Study" && node.review_status !== "rejected"
     && !studies.some((study) => node.source_url && study.url === node.source_url)
-    && !excerpts.some((entry) => node.source_url && (entry.sourceUrl === node.source_url || entry.url === node.source_url)));
+    && !excerpts.some((entry) => node.source_url && (entry.sourceUrl === node.source_url || entry.url === node.source_url))), (node) => [node.source_url, node.label]);
   const track = isRecord(claim.dual_track) ? claim.dual_track : {};
-  const generalSources = records(track.general_sources).filter((entry) => sourceUrl(entry.url)
+  const generalSources = uniqueBy(records(track.general_sources), (entry) => [entry.url, entry.title]).filter((entry) => sourceUrl(entry.url)
     && !studies.some((study) => study.url === entry.url) && !excerpts.some((excerpt) => excerpt.sourceUrl === entry.url || excerpt.url === entry.url)
     && !graphStudies.some((node) => node.source_url === entry.url));
   const labels = records(graph.labels);
-  const panels = labels.flatMap((label) => records(label.extracted_facts).map((panel) => ({ panel, label })));
+  const panels = Array.from(labels.flatMap((label) => records(label.extracted_facts).map((panel) => ({ panel, label }))).reduce((unique, entry) => {
+    const key = text(entry.panel.name).toLowerCase();
+    if (!unique.has(key)) unique.set(key, { ...entry, panel: { ...entry.panel, ingredients: uniqueBy(records(entry.panel.ingredients), (item) => [item.name]) } });
+    return unique;
+  }, new Map<string, { panel: Record<string, unknown>; label: Record<string, unknown> }>()).values());
   const firstRevision = [...data.revisions].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))[0];
   const originalCopy = firstRevision?.previous_copy || data.item.proposed_copy;
   const screening = records(snapshot.screening).filter((entry) => entry.copy === originalCopy && entry.path === data.item.path_type.slice(-1));
