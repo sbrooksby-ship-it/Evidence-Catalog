@@ -16,6 +16,13 @@ const { REVIEW_HEADERS } = require("../review-package.ts");
 const { DossierContent } = require("../app/components/print-dossier.tsx");
 const React = require("react");
 const { renderToStaticMarkup } = require("react-dom/server");
+const reviewTemplateHeaders = [
+  "Claim_ID", "Submission_Date", "Submitter_Name", "Department", "Product_SKU", "Public_Label_Facts", "Channel",
+  "Raw_Marketing_Input", "Path_C_Headline", "Path_C_Rationale", "Path_C_Study_1", "Path_C_Study_2", "Path_A_Headline",
+  "Closest_Precedent", "Regulatory_Risk_Summary", "Study_1_Title_And_Link", "Study_1_Design_N", "Study_1_Ingredient",
+  "Study_1_Dose", "Study_1_Form", "Study_1_Form_Badge", "Study_2_Title_And_Link", "Study_2_Design_N",
+  "Study_2_Ingredient", "Study_2_Dose", "Study_2_Form", "Study_2_Form_Badge", "Review_Links",
+];
 const token = (method) => `header.${Buffer.from(JSON.stringify({ amr: [{ method }] })).toString("base64url")}.signature`;
 const itemId = "11111111-1111-4111-8111-111111111111";
 const packageId = "22222222-2222-4222-8222-222222222222";
@@ -52,7 +59,6 @@ test("sheet sync writes item links and a replay-safe clickable link list without
     { id: 2, kind: "item_sheet", package_id: packageId, claim_item_id: itemId, claim_review_id: null, attempts: 1 },
     { id: 3, kind: "package_sheet", package_id: packageId, claim_item_id: null, claim_review_id: null, attempts: 2 }];
   const requests = [];
-  let headerAdded = false;
   let packageAppended = false;
   global.fetch = async (url, init = {}) => {
     const target = String(url); const decoded = decodeURIComponent(target);
@@ -62,9 +68,9 @@ test("sheet sync writes item links and a replay-safe clickable link list without
     if (target.includes("/claim_items?")) return Response.json(new URL(target).searchParams.has("id") ? [item] : [a, item]);
     if (target.includes("/claim_reviews?") || target.includes("/claim_review_drafts?")) return Response.json([]);
     if (target.includes("/review_sync_outbox?")) return new Response(null, { status: 204 });
-    if (decoded.includes("'Review Template'!A1:AB1")) return Response.json({ values: [[...REVIEW_HEADERS, ...(headerAdded ? ["Portal_Review_Links"] : [])]] });
+    if (decoded.includes("'Review Template'!A1:AB1")) return Response.json({ values: [reviewTemplateHeaders] });
     if (decoded.includes("'Review Template'!AB2:AB")) return Response.json({});
-    if (decoded.includes("'Review Template'!AB1")) { headerAdded = true; return Response.json({ updatedRows: 1 }); }
+    if (decoded.includes("'Review Template'!AB1")) return Response.json({ updatedRows: 1 });
     if (decoded.includes("'Review Template'!A2:B")) return Response.json({ values: packageAppended ? [[itemId, stage]] : [] });
     if (decoded.includes("'Review Template'!A:AB") && target.includes(":append")) {
       packageAppended = true;
@@ -93,9 +99,15 @@ test("sheet sync writes item links and a replay-safe clickable link list without
     const formatting = requests.filter((call) => call.target.includes(":batchUpdate")).map((call) => JSON.parse(call.init.body).requests[0].updateCells);
     assert.equal(formatting.length, 3);
     assert.equal(formatting[0].rows[0].values[0].textFormatRuns.length, 2);
+    assert.equal(formatting[0].start.columnIndex, 27);
+    assert.ok(!requests.some((call) => decodeURIComponent(call.target).includes("'Review Template'!AB1")));
     assert.ok(!requests.some((call) => /docs\.googleapis\.com|drive\.googleapis\.com/.test(call.target)));
     assert.equal(requests.filter((call) => call.target.includes("/review_sync_outbox?") && JSON.parse(call.init.body).completed_at).length, 3);
   } finally { global.fetch = originalFetch; }
+});
+
+test("review template headers retain exact positions and names", () => {
+  assert.deepEqual([...REVIEW_HEADERS, "Review_Links"], reviewTemplateHeaders);
 });
 
 test("sheet sync refuses to overwrite an occupied link column and queues a retry", async () => {

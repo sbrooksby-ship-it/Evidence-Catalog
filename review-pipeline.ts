@@ -456,7 +456,7 @@ async function ensurePackageSheet(id: string, token: string): Promise<void> {
     });
   }
   const headers = sheetRows(await googleJson(googleRange(id, "'Review Template'!A1:AB1"), token))[0] ?? [];
-  if (REVIEW_HEADERS.some((header, index) => headers[index] !== header) || (headers[27] && headers[27] !== "Portal_Review_Links")) {
+  if (REVIEW_HEADERS.some((header, index) => headers[index] !== header) || (headers[27] && headers[27] !== "Review_Links")) {
     throw new Error("Review Template headers do not match the required columns.");
   }
   if (!headers[27]) {
@@ -465,7 +465,7 @@ async function ensurePackageSheet(id: string, token: string): Promise<void> {
       throw new Error("Review Template column AB already contains data.");
     }
     await googleJson(`${googleRange(id, "'Review Template'!AB1")}?valueInputOption=RAW`, token, {
-      method: "PUT", body: JSON.stringify({ values: [["Portal_Review_Links"]] }),
+      method: "PUT", body: JSON.stringify({ values: [["Review_Links"]] }),
     });
   }
 }
