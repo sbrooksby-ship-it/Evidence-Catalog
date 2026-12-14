@@ -112,12 +112,13 @@ export function DualTrackOptions({ track, graph, product = null }: { track: Dual
   </div>;
 }
 
-export default function EvidenceChainPanel({ supabase, submissionId, claimStatus, dualTrack, product = null }: {
+export default function EvidenceChainPanel({ supabase, submissionId, claimStatus, dualTrack, product = null, showTechnical = true }: {
   supabase: SupabaseClient | null;
   submissionId: string;
   claimStatus: string;
   dualTrack: DualTrack | null;
   product?: string | null;
+  showTechnical?: boolean;
 }) {
   const [session, setSession] = useState<Session | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -258,7 +259,7 @@ export default function EvidenceChainPanel({ supabase, submissionId, claimStatus
           <button type="button" disabled={busy} onClick={() => void regenerate()}>Generate evidence chain</button></div>}
         {waiting && <p role="status">The AI is building the evidence chain for this claim. It will appear here automatically.</p>}
         {graph && summary && <>
-          <details className="gp-technical">
+          {showTechnical && <details className="gp-technical">
             <summary>View Full Technical Evidence Graph (R&amp;D / Legal)</summary>
           <div>
             <p>{hasLegacyRejections ? "This older graph contains rejected facts. " : ""}Regenerating uses the dossier's studies and creates a new graph without carrying over previous reviews.</p>
@@ -306,7 +307,7 @@ export default function EvidenceChainPanel({ supabase, submissionId, claimStatus
           <section className="gp-panel"><h3>Review history</h3>{graph.reviews.length === 0 ? <p>No reviews yet.</p> : <ul>{graph.reviews.map((entry, index) => <li key={`${entry.target_id}-${entry.reviewed_at}-${index}`}>
             {entry.reviewer_email} {entry.decision} {entry.target_type} {entry.target_id} · {new Date(entry.reviewed_at).toLocaleString()}
           </li>)}</ul>}</section>
-          </details>
+          </details>}
         </>}
       </>}
   </section>;

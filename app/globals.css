@@ -883,3 +883,15 @@ h1 { font-family: 'Newsreader', Georgia, serif; font-size: clamp(36px, 4vw, 51px
 .rw-sub-card { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; padding: 12px 14px; border: 1px solid #dfe5df; border-radius: 12px; background: white; }
 .rw-sub-card small { display: block; color: #6b756e; }
 .rw-sub-card p { margin: 4px 0 0; font-size: 0.86rem; }
+
+/* Compact board cards with per-SKU colour identity */
+.cp-card { padding: 9px 11px 8px; margin: 8px 0 0; border-left: 3px solid var(--sku-accent, #cfd8cf); }
+.cp-card-open { gap: 5px; }
+.cp-card-top { gap: 6px; min-width: 0; }
+.cp-card-top > strong { margin-right: 0; }
+.cp-card .cp-sku { margin-right: auto; min-width: 0; max-width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 7px; border-radius: 99px; background: var(--sku-bg, #f4f4ef); color: var(--sku-fg, #68796d); font-size: 9.5px; font-weight: 700; }
+.cp-card .cp-preview { min-height: 0; -webkit-line-clamp: 2; line-height: 1.45; font-weight: 500; }
+.cp-card-footer { margin-top: 5px; padding-top: 0; border-top: 0; justify-content: flex-start; gap: 8px; font-size: 10px; min-width: 0; }
+.cp-card-footer .cp-package-link { flex: none; }
+.cp-card-footer .cp-submitter { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-card-footer .cp-sync { flex: none; }

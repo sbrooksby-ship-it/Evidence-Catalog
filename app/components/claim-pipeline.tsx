@@ -11,6 +11,12 @@ type Data = { items: Item[]; packages: Package[]; teams: string[]; pendingSync: 
 type Props = { headers: () => Promise<Record<string, string>>; onClose: () => void; view: "board" | "queue"; initialItemId?: string };
 const columns = [["draft", "Draft"], ["rd_review", "In R&D Review"], ["compliance_review", "In Compliance Review"], ["ia_review", "In IA Review"], ["revisions_requested", "Revisions Requested"], ["approved", "Approved & Locked"]] as const;
 
+function skuStyle(sku?: string): React.CSSProperties {
+  let hash = 0;
+  for (const char of sku ?? "") hash = (hash * 31 + char.charCodeAt(0)) % 360;
+  return { "--sku-bg": `hsl(${hash} 55% 92%)`, "--sku-fg": `hsl(${hash} 45% 24%)`, "--sku-accent": `hsl(${hash} 50% 50%)` } as React.CSSProperties;
+}
+
 function age(since: string, now: number): { text: string; color: string } {
   const elapsed = Math.max(0, now - Date.parse(since));
   if (!Number.isFinite(elapsed)) return { text: "Time unavailable", color: "" };
@@ -160,12 +166,12 @@ export default function ClaimPipeline({ headers, onClose, view, initialItemId }:
       <h3><span><i /> {title}</span><b>{items.length}</b></h3>
       {items.map((item) => { const pkg = data?.packages.find((entry) => entry.id === item.package_id); const elapsed = age(item.stage_entered_at, now); const pending = data?.pendingSync.some((job) => job.claim_item_id === item.id || job.package_id === item.package_id);
         const draggable = isAdmin && item.status === "draft" && routing !== item.id;
-        return <article className={`cp-card${draggable ? " is-draggable" : ""}${dragging?.id === item.id ? " is-dragging" : ""}`} key={item.id} draggable={draggable}
+        return <article style={skuStyle(pkg?.sku)} className={`cp-card${draggable ? " is-draggable" : ""}${dragging?.id === item.id ? " is-dragging" : ""}`} key={item.id} draggable={draggable}
           onDragStart={draggable ? (event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", item.id); setDragging(item); } : undefined}
           onDragEnd={() => { setDragging(null); setDropTarget(null); }}><button type="button" className="cp-card-open" onClick={() => void open(item.id)}>
-          <span className="cp-card-top"><strong>{item.item_code}</strong><span className={`cp-path ${item.path_type === "Path A" ? "is-a" : "is-c"}`}>{item.path_type}</span><span className={`cp-age ${elapsed.color}`}>{elapsed.text}</span></span>
-          <span className="cp-preview">{item.proposed_copy}</span><span className="cp-sku">{pkg?.sku ?? "SKU unavailable"}</span><span className="cp-submitter">Submitted by <strong>{pkg?.submitter_name ?? "Unknown"}</strong></span></button>
-          <div className="cp-card-footer"><button type="button" className="cp-package-link" onClick={() => setPackageFilter(item.package_id)}>{pkg?.package_code ?? "Package"} <ArrowRight size={12} /></button><span className={`cp-sync ${pending ? "is-pending" : ""}`}><i /> {pending ? "Sync pending" : "Synced"}</span></div>
+          <span className="cp-card-top"><strong>{item.item_code}</strong><span className="cp-sku" style={skuStyle(pkg?.sku)}>{pkg?.sku ?? "SKU unavailable"}</span><span className={`cp-path ${item.path_type === "Path A" ? "is-a" : "is-c"}`}>{item.path_type.replace("Path ", "Path ")}</span><span className={`cp-age ${elapsed.color}`}>{elapsed.text}</span></span>
+          <span className="cp-preview" title={item.proposed_copy}>{item.proposed_copy}</span></button>
+          <div className="cp-card-footer"><button type="button" className="cp-package-link" onClick={() => setPackageFilter(item.package_id)}>{pkg?.package_code ?? "Package"}</button><span className="cp-submitter" title={pkg?.submitter_name}>{pkg?.submitter_name ?? "Unknown"}</span><span className={`cp-sync ${pending ? "is-pending" : ""}`} title={pending ? "Sync pending" : "Synced"}><i /> {pending ? "Pending" : "Synced"}</span></div>
           {isAdmin && item.status === "draft" && <label className="cp-route"><span>Route</span><select aria-label={`Route ${item.item_code}`} disabled={routing === item.id} value="" onChange={(event) => { const target = event.target.value; if (target === "R&D" || target === "Compliance" || target === "IA") void route(item, target); }}>
             <option value="">{routing === item.id ? "Routing…" : "Choose team…"}</option>
             {item.path_type === "Path A" && <option value="R&D">Route to R&D</option>}<option value="Compliance">Route to Compliance</option><option value="IA">Route to IA</option></select></label>}</article>;

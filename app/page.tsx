@@ -1195,7 +1195,7 @@ export default function MarketingWorkspace() {
                 {selectedClaimRisk !== "Not specified in audit report" && <p><strong>Regulatory risk:</strong> {selectedClaimRisk}</p>}
                 {selectedClaimWarnings.map((warning) => <p key={warning}>{warning}</p>)}
               </section>}
-              <EvidenceChainPanel supabase={supabase} submissionId={selectedClaim.id} claimStatus={selectedClaim.status} dualTrack={selectedClaim.dual_track} product={selectedClaim.product} />
+              <EvidenceChainPanel supabase={supabase} submissionId={selectedClaim.id} claimStatus={selectedClaim.status} dualTrack={selectedClaim.dual_track} product={selectedClaim.product} showTechnical={reviewAccess} />
               <details className="fd-dossier-details">
                 <summary>Study and dossier details</summary>
                 <dl className="fd-dossier-properties">
@@ -1237,12 +1237,12 @@ export default function MarketingWorkspace() {
                   <div><dt>Confidence level</dt><dd>{reportField(selectedClaim.ai_evaluation ?? "", ["Confidence level", "Confidence"])}</dd></div>
                 </dl>
               </details>
-              <details className="fd-dossier-report">
+              {reviewAccess && <details className="fd-dossier-report">
                 <summary>Full regulatory assessment</summary>
                 {selectedClaim.ai_evaluation
                   ? <p>{readableAuditReport(selectedClaim.ai_evaluation)}</p>
                   : <p className="is-pending">{selectedClaim.status === "failed" ? "The background audit failed. Check the worker logs before retrying." : "The background worker is researching this claim. Findings will appear here when the audit completes."}</p>}
-              </details>
+              </details>}
             </div>
             <div className="fd-dossier-actions">
               <div className="fd-dossier-chat">
