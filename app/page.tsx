@@ -47,6 +47,7 @@ type ClaimThread = {
   target_tier: string | null;
   supporting_study: string | null;
   work_email: string | null;
+  created_by_email: string | null;
   status: ClaimStatus;
   ai_evaluation: string | null;
   created_at: string;
@@ -77,7 +78,7 @@ type RdCatalogSyncResult = {
   graphEdgesSynced: number;
 };
 
-const CLAIM_THREAD_COLUMNS = "id, topic_title, proposed_claim, product, dual_track, target_tier, supporting_study, work_email, status, ai_evaluation, created_at";
+const CLAIM_THREAD_COLUMNS = "id, topic_title, proposed_claim, product, dual_track, target_tier, supporting_study, work_email, created_by_email, status, ai_evaluation, created_at";
 const CLAIM_CATEGORIES = ["Fruits & Veggies", "Fiber & Spice", "Guiltless Snacks", "Whole Health System"] as const;
 const CLAIM_PRODUCTS = ["Fruits & Veggies", "Fruits", "Veggies", "Fiber & Spice", "Whole Health System"] as const;
 const RD_EVIDENCE_TYPES: RdEvidenceType[] = ["Clinical Study", "Ingredient Research", "Product & Lab Testing"];
@@ -96,6 +97,16 @@ function productFolder(product: string | null): typeof CLAIM_CATEGORIES[number] 
   if (value.includes("fiber") || value.includes("spice")) return "Fiber & Spice";
   if (value.includes("guiltless") || value.includes("snack")) return "Guiltless Snacks";
   return "Fruits & Veggies";
+}
+
+function formatEmailName(email: string | undefined): string {
+  return (email ?? "").split("@")[0].split(/[._-]+/).filter(Boolean).map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join(" ");
+}
+
+function displayName(user: { email?: string; user_metadata?: Record<string, unknown> } | null | undefined): string {
+  const meta = user?.user_metadata;
+  const name = typeof meta?.full_name === "string" && meta.full_name.trim() ? meta.full_name : typeof meta?.name === "string" ? meta.name : "";
+  return name.trim() || formatEmailName(user?.email);
 }
 
 function claimTopicTitle(claim: string): string {
@@ -153,6 +164,7 @@ function parseClaimThread(value: unknown): ClaimThread | null {
     target_tier: typeof value.target_tier === "string" ? value.target_tier : null,
     supporting_study: typeof value.supporting_study === "string" ? value.supporting_study : null,
     work_email: typeof value.work_email === "string" ? value.work_email : null,
+    created_by_email: typeof value.created_by_email === "string" ? value.created_by_email.toLowerCase() : null,
     status: value.status,
     ai_evaluation: typeof value.ai_evaluation === "string" ? value.ai_evaluation : null,
     created_at: value.created_at,
@@ -251,6 +263,10 @@ export default function MarketingWorkspace() {
   const [catalogQuery, setCatalogQuery] = useState("");
   const [pipelineView, setPipelineView] = useState<"board" | "queue">("board");
   const [reviewAccess, setReviewAccess] = useState(false);
+  const [teams, setTeams] = useState<string[]>([]);
+  const [authChecked, setAuthChecked] = useState(false);
+  const alertsAccess = teams.some((team) => team === "Admin" || team === "R&D" || team === "Compliance");
+  const rdAccess = teams.some((team) => team === "Admin" || team === "R&D");
   const [selectedClaimId, setSelectedClaimId] = useState("");
   const [unreadThreadIds, setUnreadThreadIds] = useState<Set<string>>(new Set());
   const [threadMessages, setThreadMessages] = useState<ClaimChatMessage[]>([]);
@@ -258,6 +274,7 @@ export default function MarketingWorkspace() {
   const [threadSending, setThreadSending] = useState(false);
   const [rdPortalOpen, setRdPortalOpen] = useState(false);
   const [signedInEmail, setSignedInEmail] = useState("");
+  const [signedInName, setSignedInName] = useState("");
   const [rdStudyTitle, setRdStudyTitle] = useState("");
   const [rdProductIngredient, setRdProductIngredient] = useState("");
   const [rdEvidenceType, setRdEvidenceType] = useState<RdEvidenceType>("Clinical Study");
@@ -427,21 +444,25 @@ export default function MarketingWorkspace() {
       if (!active) return;
       if (error) toast.error("Could not read the Google session", { description: error.message });
       setSignedInEmail(data.session?.user.email || "");
+      setSignedInName(displayName(data.session?.user));
+      setAuthChecked(true);
     });
-    const { data } = supabase.auth.onAuthStateChange((_event, session) => setSignedInEmail(session?.user.email || ""));
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => { setSignedInEmail(session?.user.email || ""); setSignedInName(displayName(session?.user)); setAuthChecked(true); });
     return () => { active = false; data.subscription.unsubscribe(); };
   }, []);
 
   useEffect(() => {
     setReviewAccess(false);
+    setTeams([]);
     if (!signedInEmail) return;
     let active = true;
     void (async () => {
       try {
         const response = await fetch("/api/claim-pipeline?teams=1", { headers: await authenticatedHeaders() });
         const body: unknown = await response.json();
-        const teams = body && typeof body === "object" && "teams" in body && Array.isArray(body.teams) ? body.teams : [];
-        if (active) setReviewAccess(teams.some((team) => team === "R&D" || team === "Compliance" || team === "IA" || team === "Admin"));
+        const found = body && typeof body === "object" && "teams" in body && Array.isArray(body.teams) ? body.teams.filter((team): team is string => typeof team === "string") : [];
+        if (active) setTeams(found);
+        if (active) setReviewAccess(found.some((team) => team === "R&D" || team === "Compliance" || team === "IA" || team === "Admin"));
       } catch { /* the queue entry simply stays hidden */ }
     })();
     return () => { active = false; };
@@ -484,7 +505,7 @@ export default function MarketingWorkspace() {
     try {
       const saved = window.localStorage.getItem(RECENT_THREAD_STORAGE_KEY);
       if (saved === null) {
-        setRecentThreadIds(claimThreads.slice(0, MAX_RECENT_THREADS).map((thread) => thread.id));
+        setRecentThreadIds(claimThreads.filter((thread) => thread.created_by_email === signedInEmail.toLowerCase()).slice(0, MAX_RECENT_THREADS).map((thread) => thread.id));
       } else {
         const parsed: unknown = JSON.parse(saved);
         if (!Array.isArray(parsed) || !parsed.every((id) => typeof id === "string")) {
@@ -518,6 +539,7 @@ export default function MarketingWorkspace() {
       setThreadsLoading(false);
       return;
     }
+    if (!signedInEmail) return;
 
     const client = supabase;
     let active = true;
@@ -611,7 +633,7 @@ export default function MarketingWorkspace() {
       document.removeEventListener("visibilitychange", refreshOnVisible);
       void client.removeChannel(channel);
     };
-  }, []);
+  }, [signedInEmail]);
 
   useEffect(() => {
     if (!supabase || activeThreadId === "main") {
@@ -686,7 +708,7 @@ export default function MarketingWorkspace() {
   const claimFilterOptions = ["All claims", ...CLAIM_CATEGORIES];
   const recentThreads = recentThreadIds
     .map((id) => claimThreads.find((thread) => thread.id === id))
-    .filter((thread): thread is ClaimThread => thread !== undefined);
+    .filter((thread): thread is ClaimThread => thread !== undefined && thread.created_by_email === signedInEmail.toLowerCase());
   const selectedClaim = claimThreads.find((thread) => thread.id === selectedClaimId);
   const selectedPathA = selectedClaim?.dual_track?.path_a.copy;
   const selectedPathATitle = selectedClaim?.dual_track?.path_a_title;
@@ -881,6 +903,7 @@ export default function MarketingWorkspace() {
           target_tier: "T2",
           supporting_study: null,
           work_email: null,
+          created_by_email: signedInEmail.toLowerCase(),
           status: "pending",
         })
         .select(CLAIM_THREAD_COLUMNS)
@@ -1000,6 +1023,19 @@ export default function MarketingWorkspace() {
     }
   }
 
+  if (!supabase || !authChecked || !signedInEmail) {
+    return (
+      <main className="fd-signin">
+        <section className="fd-signin-card" aria-labelledby="signin-heading">
+          <div className="fd-brand-mark">c</div>
+          <h1 id="signin-heading">Claims Portal</h1>
+          <p>{!supabase ? "Supabase is not configured." : !authChecked ? "Checking your session…" : "Sign in with your Google Workspace account to continue."}</p>
+          {supabase && authChecked && <button type="button" onClick={() => void toggleGoogleSignIn()}>Sign in with Google</button>}
+        </section>
+      </main>
+    );
+  }
+
   return (
     <div className="fd-workspace">
       <aside className="fd-sidebar">
@@ -1058,9 +1094,9 @@ export default function MarketingWorkspace() {
             <button className="rd-portal-trigger" type="button" onClick={() => void toggleGoogleSignIn()} title={signedInEmail || "Sign in with Google"}>
               {signedInEmail ? "Sign out" : "Google sign in"}
             </button>
-            <button className="rd-portal-trigger" type="button" onClick={() => setRdPortalOpen(true)}>
+            {rdAccess && <button className="rd-portal-trigger" type="button" onClick={() => setRdPortalOpen(true)}>
               <Beaker aria-hidden="true" /><span>Academic Studies Portal</span><i>Academic</i>
-            </button>
+            </button>}
             <div className="fd-team"><i />Marketing team <b>·</b> Ivy Evergreen</div><div className="fd-avatar">AR</div>
           </div>
         </div>
@@ -1200,7 +1236,7 @@ export default function MarketingWorkspace() {
           </div>
           <div className="fd-dossier-layout">
             <div className="fd-dossier-evidence">
-              {(selectedClaimRisk !== "Not specified in audit report" || selectedClaimWarnings.length > 0 || selectedClaim.status === "failed") && <section className="fd-dossier-alert" aria-label="Review and availability alerts">
+              {alertsAccess && (selectedClaimRisk !== "Not specified in audit report" || selectedClaimWarnings.length > 0 || selectedClaim.status === "failed") && <section className="fd-dossier-alert" aria-label="Review and availability alerts">
                 <h4><ShieldAlert aria-hidden="true" /> Review alerts</h4>
                 {selectedClaim.status === "failed" && <p>The background audit failed. Check the worker logs before retrying.</p>}
                 {selectedClaimRisk !== "Not specified in audit report" && <p><strong>Regulatory risk:</strong> {selectedClaimRisk}</p>}
@@ -1277,7 +1313,7 @@ export default function MarketingWorkspace() {
                 </div>
               </div>
               {selectedClaim.status === "completed"
-                ? <ReviewPackageForm key={selectedClaim.id} submissionId={selectedClaim.id} claim={selectedClaim.proposed_claim} track={selectedClaim.dual_track} product={selectedClaim.product} headers={authenticatedHeaders} discussionVariations={threadMessages.filter((message) => message.role === "assistant").flatMap((message) => parseDiscussionVariations(message.content).variations)} />
+                ? <ReviewPackageForm key={selectedClaim.id} defaultName={signedInName} defaultDepartment={teams.find((team) => team !== "Admin") ?? ""} submissionId={selectedClaim.id} claim={selectedClaim.proposed_claim} track={selectedClaim.dual_track} product={selectedClaim.product} headers={authenticatedHeaders} discussionVariations={threadMessages.filter((message) => message.role === "assistant").flatMap((message) => parseDiscussionVariations(message.content).variations)} />
                 : <div className="fd-review-package"><h4>Send to Review Package</h4><p>{selectedClaim.status === "failed" ? "The dossier could not be completed. Retry the study search before sending it for review." : "The dossier is still being prepared. Review options will appear here when the results are ready."}</p></div>}
             </div>
           </div>
@@ -1285,7 +1321,7 @@ export default function MarketingWorkspace() {
         <footer className="fd-footer"><span>Claims Portal · Ivy Evergreen</span><span>Research informed · Copy ready</span></footer>
         </>}
       </main>
-      {rdPortalOpen && <div className="rd-portal-overlay">
+      {rdPortalOpen && rdAccess && <div className="rd-portal-overlay">
         <section className="rd-portal-view" role="dialog" aria-modal="true" aria-labelledby="rd-portal-heading">
           <header className="rd-portal-header">
             <button className="rd-back-button" type="button" onClick={() => setRdPortalOpen(false)}>

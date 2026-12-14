@@ -1,8 +1,8 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { DiscussionVariation, DualTrack } from "./dossier-utils";
-import { hasProductIdentity, prohibitedCopyTerms } from "../../compliance-policy";
+import { REVIEW_CHANNELS, hasProductIdentity, prohibitedCopyTerms } from "../../compliance-policy";
 
 type Props = {
   submissionId: string;
@@ -11,6 +11,8 @@ type Props = {
   product?: string | null;
   discussionVariations: DiscussionVariation[];
   headers: () => Promise<Record<string, string>>;
+  defaultName?: string;
+  defaultDepartment?: string;
 };
 
 type Screening = { path: "A" | "C"; copy: string; verdict: "related" | "new_search"; explanation: string };
@@ -26,7 +28,7 @@ function parseScreening(value: unknown): Screening[] {
   });
 }
 
-export default function ReviewPackageForm({ submissionId, claim, track, product = null, discussionVariations, headers }: Props) {
+export default function ReviewPackageForm({ submissionId, claim, track, product = null, discussionVariations, headers, defaultName = "", defaultDepartment = "" }: Props) {
   const allOptions = [
     ...(track?.path_c_status !== "copy_unavailable" && track?.path_c
       && !/^Product label facts could not be verified\./.test(track.path_c.copy) ? [track.path_c, ...(track.path_c_alternatives ?? [])] : [])
@@ -38,9 +40,11 @@ export default function ReviewPackageForm({ submissionId, claim, track, product 
   const withheldOptions = allOptions.length - options.length;
   const optionKey = (option: DiscussionVariation) => JSON.stringify([option.path, option.copy]);
   const [selected, setSelected] = useState<string[]>([]);
-  const [name, setName] = useState("");
-  const [department, setDepartment] = useState("");
-  const [channel, setChannel] = useState("");
+  const [name, setName] = useState(defaultName);
+  const [department, setDepartment] = useState(defaultDepartment);
+  const [channels, setChannels] = useState<string[]>([]);
+  useEffect(() => { setName((current) => current || defaultName); }, [defaultName]);
+  useEffect(() => { setDepartment((current) => current || defaultDepartment); }, [defaultDepartment]);
   const [rawInput, setRawInput] = useState("");
   const [additionalC, setAdditionalC] = useState("");
   const [additionalA, setAdditionalA] = useState("");
@@ -61,6 +65,8 @@ export default function ReviewPackageForm({ submissionId, claim, track, product 
       setMessage("Select or enter 1–10 variations, each up to 500 characters.");
       return;
     }
+    if (!channels.length) { setMessage("Select at least one channel."); return; }
+    const channel = REVIEW_CHANNELS.filter((item) => channels.includes(item)).join(", ");
     setBusy(true);
     setMessage("");
     setScreening([]);
@@ -127,9 +133,10 @@ export default function ReviewPackageForm({ submissionId, claim, track, product 
       <div className="fd-review-fields">
         <label className="fd-field"><span className="fd-field-label">Submitter name</span><input value={name} onChange={(event) => setName(event.target.value)} maxLength={150} required /></label>
         <label className="fd-field"><span className="fd-field-label">Department</span><input value={department} onChange={(event) => setDepartment(event.target.value)} maxLength={150} required /></label>
-        <label className="fd-field"><span className="fd-field-label">Channel</span><select value={channel} onChange={(event) => setChannel(event.target.value)} required>
-          <option value="">Select a channel</option>{["Packaging", "Web", "Social", "Paid Ads", "Print"].map((item) => <option key={item}>{item}</option>)}
-        </select></label>
+        <fieldset className="fd-field fd-channel-group"><legend className="fd-field-label">Channels (select one or more)</legend>
+          <div className="fd-channel-pills">{REVIEW_CHANNELS.map((item) => <label key={item} className={channels.includes(item) ? "is-on" : ""}>
+            <input type="checkbox" checked={channels.includes(item)} onChange={(event) => setChannels((previous) => event.target.checked ? [...previous, item] : previous.filter((value) => value !== item))} />{item}
+          </label>)}</div></fieldset>
       </div>
       <label className="fd-field"><span className="fd-field-label">Original marketing input (optional)</span>
         <textarea value={rawInput} onChange={(event) => setRawInput(event.target.value)} maxLength={3000} placeholder="The original idea is not saved with this dossier; add it here if available." /></label>

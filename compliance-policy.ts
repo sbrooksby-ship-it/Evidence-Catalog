@@ -1,3 +1,12 @@
+export const REVIEW_CHANNELS = ["Web", "Social", "Email", "Packaging", "Print", "Paid Ads", "Radio", "Video / Broadcast"] as const;
+
+// Channels are stored as one comma-separated string so review_packages.channel and the sheets keep a single text cell.
+export function parseChannels(value: string): string[] | null {
+  const parts = value.split(",").map((part) => part.trim()).filter(Boolean);
+  const known: readonly string[] = REVIEW_CHANNELS;
+  return parts.length && new Set(parts).size === parts.length && parts.every((part) => known.includes(part)) ? parts : null;
+}
+
 export const pathCComplianceRules = {
   products: {
     "Fruits & Veggies": { identities: ["ingredients of fruit and vegetable supplements"], ingredientCount: 31, blendMg: 4021 },

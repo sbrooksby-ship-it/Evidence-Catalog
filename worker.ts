@@ -2,7 +2,7 @@ import { extractClaimStudyFacts, generateClaimEvidenceGraph, handlePrototypeRequ
 import type { StudyFacts } from "./prototype-graph";
 import { parseDualTrack, type DualTrack } from "./app/components/dossier-utils";
 import { buildReviewRow, parseReviewScreen, type ReviewVariation } from "./review-package";
-import { COMPLIANCE_INSTRUCTIONS, hasProductIdentity, isCalibrationCopy, pathCRulesFor, prohibitedCopyTerms, removeCalibrationCopy } from "./compliance-policy";
+import { COMPLIANCE_INSTRUCTIONS, hasProductIdentity, isCalibrationCopy, parseChannels, pathCRulesFor, prohibitedCopyTerms, removeCalibrationCopy } from "./compliance-policy";
 import { createPipelinePackage, handleClaimReview, handlePipeline, handleSheetReview, pipelineActor, PipelineError, processReviewOutbox } from "./review-pipeline";
 
 const GEMINI_GENERATION_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
@@ -3040,7 +3040,7 @@ async function handleReviewPackage(request: Request, env: WorkerEnvironment): Pr
     || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.submissionId)
     || typeof body.name !== "string" || !body.name.trim() || body.name.length > 150
     || typeof body.department !== "string" || !body.department.trim() || body.department.length > 150
-    || typeof body.channel !== "string" || !["Packaging", "Web", "Social", "Paid Ads", "Print"].includes(body.channel)
+    || typeof body.channel !== "string" || !parseChannels(body.channel)
     || typeof body.rawInput !== "string" || body.rawInput.length > 3000
     || !Array.isArray(body.variations) || body.variations.length < 1 || body.variations.length > 10) {
     return jsonResponse({ error: "Provide a claim, name, department, channel and 1–10 claim variations." }, 400);
@@ -3106,7 +3106,7 @@ Saved dossier and retrieved excerpts: ${JSON.stringify(context)}`;
     const originalInput = body.rawInput.trim() || (storedTrack && typeof storedTrack.marketing_context === "string" ? storedTrack.marketing_context : "");
     const row = buildReviewRow({
       id: body.submissionId, date: new Date().toISOString(), name: body.name.trim(),
-      department: body.department.trim(), channel: body.channel, rawInput: originalInput,
+      department: body.department.trim(), channel: String(parseChannels(body.channel)?.join(", ")), rawInput: originalInput,
       claim: context.claim, labels: graphContext?.labels,
       nodes: (graph?.nodes ?? []).map((node) => ({ ...node, review_status: node.review_status ?? "unreviewed" })),
       edges: (graph?.edges ?? []).map((edge) => ({ ...edge, review_status: edge.review_status ?? "unreviewed" })),
@@ -3116,7 +3116,7 @@ Saved dossier and retrieved excerpts: ${JSON.stringify(context)}`;
     const pkg = await createPipelinePackage(env, actor, body.requestId, {
       source_submission_id: body.submissionId, sku: product, original_marketing_input: originalInput,
       dossier_snapshot: { ...context, screening, legacy_sheet_row: row },
-      submitter_name: body.name.trim(), department: body.department.trim(), channel: body.channel,
+      submitter_name: body.name.trim(), department: body.department.trim(), channel: String(parseChannels(body.channel)?.join(", ")),
     }, variations);
     return jsonResponse({ ok: true, packageCode: pkg.package_code, sync: "queued", screening });
   } catch (error) {

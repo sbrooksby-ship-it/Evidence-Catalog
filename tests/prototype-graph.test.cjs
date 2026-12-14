@@ -45,7 +45,9 @@ test("discussion copy variations appear as selectable review options without dis
   assert.match(html, /A simple daily ritual/);
   assert.match(html, /Supports skin hydration/);
   assert.match(html, /Send to Review Package/);
-  assert.equal((html.match(/type="checkbox"/g) || []).length, 3);
+  assert.equal((html.match(/type="checkbox"/g) || []).length, 3 + 8);
+  assert.match(html, /Radio/);
+  assert.match(html, /Channels \(select one or more\)/);
 });
 
 test("marketing intake context preserves the first and most recent user messages within a bound", () => {
@@ -83,7 +85,7 @@ test("review choices stay available in separate Path C and Path A groups", () =>
   assert.match(html, /Path C<\/strong> · General wellness/);
   assert.match(html, /2 options · 0 selected/);
   assert.match(html, /Path A<\/strong> · Targeted claim/);
-  assert.equal((html.match(/type="checkbox"/g) || []).length, 4);
+  assert.equal((html.match(/type="checkbox"/g) || []).length, 4 + 8);
   assert.match(html, /Paste additional variations/);
   const cards = renderToStaticMarkup(React.createElement(DualTrackOptions, { track, graph: null }));
   assert.match(cards, /Show 1 more Path C option/);
@@ -1771,4 +1773,12 @@ test("saved label panels render each blend and ingredient once", () => {
   const panels = savedLabelPanels([panel("Maintain Blend", ["Tart Cherry", " tart cherry "]), panel(" maintain blend", ["Tart Cherry", "Kale"])]);
   assert.equal(panels.length, 1);
   assert.deepEqual(panels[0].ingredients.map((i) => i.name), ["Tart Cherry", "Kale"]);
+});
+
+test("channel strings accept multiple known channels including Radio", () => {
+  const { parseChannels } = require("../compliance-policy.ts");
+  assert.deepEqual(parseChannels("Web, Radio"), ["Web", "Radio"]);
+  assert.equal(parseChannels(""), null);
+  assert.equal(parseChannels("Web, Web"), null);
+  assert.equal(parseChannels("Billboard"), null);
 });

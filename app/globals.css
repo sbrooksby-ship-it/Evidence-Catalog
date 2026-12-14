@@ -918,3 +918,21 @@ h1 { font-family: 'Newsreader', Georgia, serif; font-size: clamp(36px, 4vw, 51px
 .fd-dossier-chat .fd-thread-compose button { background: #1f3a2e; color: #fff; border-color: #1f3a2e; }
 .fd-prompt-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .fd-prompt-chips .fd-path-c-request { margin-top: 0; border-radius: 99px; background: #f1f6f1; }
+
+/* Sign-in landing */
+.fd-signin { min-height: 100vh; display: grid; place-items: center; padding: 24px; background: #f6f1e7; }
+.fd-signin-card { width: min(420px, 100%); display: grid; justify-items: center; gap: 14px; padding: 40px 32px; text-align: center; background: #fff; border: 1px solid #e3e6dc; border-radius: 16px; box-shadow: 0 12px 40px #1f3a2e18; }
+.fd-signin-card .fd-brand-mark { width: 48px; height: 48px; display: grid; place-items: center; border-radius: 12px; background: #1f3a2e; color: #fff; font: 700 24px Georgia, serif; }
+.fd-signin-card h1 { margin: 0; color: #1f3a2e; font: 700 28px Georgia, 'Times New Roman', serif; }
+.fd-signin-card p { margin: 0; color: #67736a; font-size: 14px; }
+.fd-signin-card button { padding: 12px 22px; border: 0; border-radius: 10px; background: #1f3a2e; color: #fff; font-size: 14px; font-weight: 700; cursor: pointer; }
+
+/* Channel multi-select pills */
+.fd-channel-group { border: 0; padding: 0; margin: 0; min-width: 0; grid-column: 1 / -1; }
+.fd-channel-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.fd-channel-pills label { display: inline-flex; align-items: center; padding: 7px 13px; border: 1px solid #d9dfd6; border-radius: 99px; background: #fff; color: #4d5f53; font-size: 12px; font-weight: 600; cursor: pointer; }
+.fd-channel-pills label.is-on { background: #1f3a2e; border-color: #1f3a2e; color: #fff; }
+.fd-channel-pills input { position: absolute; opacity: 0; pointer-events: none; }
+.fd-channel-pills label:focus-within { outline: 2px solid #8fb09a; outline-offset: 2px; }
+.rw-channels { display: flex; flex-wrap: wrap; gap: 5px; }
+.rw-channels span { padding: 2px 9px; border-radius: 99px; background: #e3ede4; color: #1f3a2e; font-size: 11px; font-weight: 700; }
