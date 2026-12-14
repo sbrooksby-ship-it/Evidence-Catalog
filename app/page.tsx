@@ -11,6 +11,7 @@ import {
   Clock,
   FileCheck2,
   FileText,
+  Inbox,
   Layers3,
   LoaderCircle,
   MessageSquare,
@@ -228,6 +229,8 @@ export default function MarketingWorkspace() {
   const [recentThreadsInitialized, setRecentThreadsInitialized] = useState(false);
   const [activeThreadId, setActiveThreadId] = useState("main");
   const [pipelineOpen, setPipelineOpen] = useState(false);
+  const [pipelineView, setPipelineView] = useState<"board" | "queue">("board");
+  const [reviewAccess, setReviewAccess] = useState(false);
   const [selectedClaimId, setSelectedClaimId] = useState("");
   const [unreadThreadIds, setUnreadThreadIds] = useState<Set<string>>(new Set());
   const [threadMessages, setThreadMessages] = useState<ClaimChatMessage[]>([]);
@@ -408,6 +411,21 @@ export default function MarketingWorkspace() {
     const { data } = supabase.auth.onAuthStateChange((_event, session) => setSignedInEmail(session?.user.email || ""));
     return () => { active = false; data.subscription.unsubscribe(); };
   }, []);
+
+  useEffect(() => {
+    setReviewAccess(false);
+    if (!signedInEmail) return;
+    let active = true;
+    void (async () => {
+      try {
+        const response = await fetch("/api/claim-pipeline?teams=1", { headers: await authenticatedHeaders() });
+        const body: unknown = await response.json();
+        const teams = body && typeof body === "object" && "teams" in body && Array.isArray(body.teams) ? body.teams : [];
+        if (active) setReviewAccess(teams.some((team) => team === "R&D" || team === "Compliance" || team === "Admin"));
+      } catch { /* the queue entry simply stays hidden */ }
+    })();
+    return () => { active = false; };
+  }, [signedInEmail]);
 
   async function toggleGoogleSignIn() {
     if (!supabase) {
@@ -958,9 +976,12 @@ export default function MarketingWorkspace() {
           <button className={`fd-nav-item${!pipelineOpen && activeThreadId === "main" ? " is-active" : ""}`} type="button" onClick={() => selectThread("main")} aria-current={!pipelineOpen && activeThreadId === "main" ? "page" : undefined}>
             <Sparkles aria-hidden="true" /><span>Ivy</span><span className="fd-nav-count">Live</span>
           </button>
-          <button className={`fd-nav-item${pipelineOpen ? " is-active" : ""}`} type="button" onClick={() => setPipelineOpen(true)} aria-current={pipelineOpen ? "page" : undefined}>
+          <button className={`fd-nav-item${pipelineOpen && pipelineView === "board" ? " is-active" : ""}`} type="button" onClick={() => { setPipelineView("board"); setPipelineOpen(true); }} aria-current={pipelineOpen && pipelineView === "board" ? "page" : undefined}>
             <Layers3 aria-hidden="true" /><span>Claim Pipeline</span>
           </button>
+          {reviewAccess && <button className={`fd-nav-item${pipelineOpen && pipelineView === "queue" ? " is-active" : ""}`} type="button" onClick={() => { setPipelineView("queue"); setPipelineOpen(true); }} aria-current={pipelineOpen && pipelineView === "queue" ? "page" : undefined}>
+            <Inbox aria-hidden="true" /><span>Review Queue</span>
+          </button>}
         </nav>
         <section className="fd-thread-section" aria-label="Deep audit threads">
           <div className="fd-thread-heading">
@@ -994,7 +1015,7 @@ export default function MarketingWorkspace() {
       </aside>
 
       <main className="fd-main">
-        {pipelineOpen ? <ClaimPipeline headers={authenticatedHeaders} onClose={() => setPipelineOpen(false)} /> : <>
+        {pipelineOpen ? <ClaimPipeline key={pipelineView} view={reviewAccess ? pipelineView : "board"} headers={authenticatedHeaders} onClose={() => setPipelineOpen(false)} /> : <>
         <div className="fd-topline">
           <div className="fd-breadcrumb"><span>Campaign workspace</span><b>/</b><strong>01</strong></div>
           <div className="fd-user-area">

@@ -241,6 +241,7 @@ export async function handlePipeline(request: Request, env: Environment): Promis
     const actor = await pipelineActor(request, env);
     const url = new URL(request.url);
     const id = url.searchParams.get("id");
+    if (request.method === "GET" && !id && url.searchParams.get("teams") === "1") return json({ teams: actor.teams });
     if (request.method === "GET" && !id) {
       const offset = Number(url.searchParams.get("offset") ?? 0);
       if (!Number.isInteger(offset) || offset < 0 || offset > 100_000) throw new PipelineError("Invalid pipeline page.", 400);

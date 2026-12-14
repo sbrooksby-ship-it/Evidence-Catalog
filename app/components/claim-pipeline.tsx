@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, Columns3, Inbox, RefreshCw, Search, X } from "lucide-react";
+import { ArrowRight, Inbox, RefreshCw, Search, X } from "lucide-react";
 import ReviewWorkspace, { type ReviewDetail } from "./review-workspace";
 
 type Item = { id: string; package_id: string; item_code: string; path_type: "Path A" | "Path C"; assigned_team: "R&D" | "Compliance"; proposed_copy: string; status: string; stage_entered_at: string };
 type Package = { id: string; package_code: string; sku: string; submitter_name: string };
 type Data = { items: Item[]; packages: Package[]; teams: string[]; pendingSync: Array<{ claim_item_id: string | null; package_id: string; failed: boolean }>; nextOffset: number | null };
-type Props = { headers: () => Promise<Record<string, string>>; onClose: () => void };
+type Props = { headers: () => Promise<Record<string, string>>; onClose: () => void; view: "board" | "queue" };
 const columns = [["draft", "Draft"], ["rd_review", "In R&D Review"], ["compliance_review", "In Compliance Review"], ["revisions_requested", "Revisions Requested"], ["approved", "Approved & Locked"]] as const;
 
 function age(since: string, now: number): { text: string; color: string } {
@@ -22,7 +22,7 @@ async function responseJson(response: Response): Promise<unknown> {
   return data;
 }
 
-export default function ClaimPipeline({ headers, onClose }: Props) {
+export default function ClaimPipeline({ headers, onClose, view }: Props) {
   const [data, setData] = useState<Data | null>(null);
   const [detail, setDetail] = useState<ReviewDetail | null>(null);
   const [packageFilter, setPackageFilter] = useState<string | null>(null);
@@ -31,12 +31,10 @@ export default function ClaimPipeline({ headers, onClose }: Props) {
   const [now, setNow] = useState(() => Date.now());
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [view, setView] = useState<"board" | "queue">("board");
   const [tab, setTab] = useState<"needs" | "flight" | "decided">("needs");
   const [pathFilter, setPathFilter] = useState<"all" | "Path A" | "Path C">("all");
   const [sort, setSort] = useState<"oldest" | "newest">("oldest");
   const [search, setSearch] = useState("");
-  const viewChosen = useRef(false);
   const listRequest = useRef(0);
   const detailRequest = useRef(0);
 
@@ -57,9 +55,6 @@ export default function ClaimPipeline({ headers, onClose }: Props) {
       return false;
     } catch (reason) { if (request === detailRequest.current) setError(reason instanceof Error ? reason.message : "Could not load this item."); return false; }
   }
-  useEffect(() => {
-    if (data && !viewChosen.current) { viewChosen.current = true; if (!data.teams.includes("Admin") && (data.teams.includes("R&D") || data.teams.includes("Compliance"))) setView("queue"); }
-  }, [data]);
   useEffect(() => {
     void load();
     const timer = window.setInterval(() => setNow(Date.now()), 60_000);
@@ -95,9 +90,8 @@ export default function ClaimPipeline({ headers, onClose }: Props) {
   const visible = data?.items.filter((item) => !packageFilter || item.package_id === packageFilter) ?? [];
   const displayColumns: Array<readonly [string, string]> = rejected ? [...columns, ["rejected", "Rejected"]] : [...columns];
   return <section className="cp-panel">
-    <header className="cp-header"><div><p className="cp-eyebrow">CLAIMS PORTAL <span>/</span> WORKFLOW</p><h2>Claim Pipeline<span>.</span></h2><p>From first look to final sign-off, all in one place.</p></div>
+    <header className="cp-header"><div><p className="cp-eyebrow">CLAIMS PORTAL <span>/</span> WORKFLOW</p><h2>{view === "queue" ? "Review Queue" : "Claim Pipeline"}<span>.</span></h2><p>{view === "queue" ? "Claims waiting on your team, oldest first." : "From first look to final sign-off, all in one place."}</p></div>
       <div className="cp-header-actions">{data?.teams.includes("Admin") && <div className="cp-segment" aria-label="Claim visibility">{(["mine", "all"] as const).map((value) => <button key={value} type="button" aria-pressed={scope === value} onClick={() => { setScope(value); setPackageFilter(null); setDetail(null); setData(null); void load(0, value); }}>{value === "mine" ? "My Claims" : "All Claims"}</button>)}</div>}
-        <div className="cp-segment" aria-label="View">{([["board", "Board", Columns3], ["queue", "Review queue", Inbox]] as const).map(([value, label, Icon]) => <button key={value} type="button" aria-pressed={view === value} onClick={() => setView(value)}><Icon size={13} /> {label}</button>)}</div>
         <button type="button" className="cp-button" onClick={() => void load()}><RefreshCw size={15} /> Refresh</button><button type="button" className="cp-button" onClick={onClose}><X size={15} /> Close</button></div></header>
     <div className="cp-controls"><div className="cp-controls-left"><label className="cp-check"><input type="checkbox" checked={rejected} onChange={(event) => setRejected(event.target.checked)} /> Show rejected</label>
       {packageFilter && <button className="cp-filter" type="button" onClick={() => setPackageFilter(null)}>Clear package filter <X size={13} /></button>}</div>
