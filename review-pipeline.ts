@@ -1,4 +1,5 @@
-import { hasProductIdentity, prohibitedCopyTerms } from "./compliance-policy";
+import { hasProductIdentity, pathCRulesFor, prohibitedCopyTerms } from "./compliance-policy";
+import { parseStudySources } from "./app/components/dossier-utils";
 import { REVIEW_HEADERS } from "./review-package";
 
 type Team = "Marketing" | "R&D" | "Compliance" | "Admin";
@@ -500,7 +501,7 @@ async function syncPackageSheet(env: Environment, pkg: Package, token: string): 
   await writePackageLinks(id, token, Number(match[1]), links);
 }
 
-async function syncItemSheet(env: Environment, item: Item, pkg: Package, token: string): Promise<void> {
+async function syncItemSheet(env: Environment, item: Item, pkg: Package, token: string, reviewId: string | null = null): Promise<void> {
   const id = env.RD_SHEET_ID;
   if (!id) throw new Error("RD_SHEET_ID is not configured.");
   await ensureItemSheet(id, token);
@@ -531,6 +532,94 @@ async function syncItemSheet(env: Environment, item: Item, pkg: Package, token: 
     await ensurePackageSheet(id, token);
     await writePackageLinks(id, token, packagePositions[0], await packageLinks(env, pkg));
   }
+  if (item.status === "approved" && reviewId) await syncClaimsMatrix(env, item, pkg, reviewId, token);
+}
+
+export const CLAIMS_MATRIX_HEADERS = ["Claim ID", "Product", "Claim Type", "Exact Approved Wording", "Supporting Evidence IDs",
+  "Required Context & Limitations", "Required Disclaimer", "Approved Channels", "Brand Policy Reference",
+  "Scientific Reviewer", "Compliance Reviewer", "Verification Status"] as const;
+const DSHEA_DISCLAIMER = "*These statements have not been evaluated by the Food and Drug Administration. This product is not intended to diagnose, treat, cure, or prevent any disease.";
+
+async function ensureMatrixSheet(id: string, token: string): Promise<void> {
+  const metadata = await googleJson(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(id)}?fields=sheets.properties.title`, token);
+  if (!record(metadata) || !Array.isArray(metadata.sheets)) throw new Error("Could not read spreadsheet tabs.");
+  if (!metadata.sheets.some((sheet: unknown) => record(sheet) && record(sheet.properties) && sheet.properties.title === "Claims Matrix")) {
+    await googleJson(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(id)}:batchUpdate`, token, {
+      method: "POST", body: JSON.stringify({ requests: [{ addSheet: { properties: { title: "Claims Matrix" } } }] }),
+    });
+  }
+  const headers = sheetRows(await googleJson(googleRange(id, "'Claims Matrix'!A1:L1"), token))[0] ?? [];
+  if (!headers.length) {
+    await googleJson(`${googleRange(id, "'Claims Matrix'!A1:L1")}?valueInputOption=RAW`, token, {
+      method: "PUT", body: JSON.stringify({ majorDimension: "ROWS", values: [CLAIMS_MATRIX_HEADERS] }),
+    });
+  } else if (CLAIMS_MATRIX_HEADERS.some((header, index) => headers[index] !== header)) {
+    throw new Error("Claims Matrix headers do not match the required columns.");
+  }
+}
+
+function nextMatrixClaimId(codes: unknown[], code: string): string {
+  let highest = 0;
+  for (const value of codes) {
+    if (typeof value !== "string") continue;
+    if (value === code) highest = Math.max(highest, 1);
+    else if (value.startsWith(`${code}-v`) && /^\d+$/.test(value.slice(code.length + 2))) highest = Math.max(highest, Number(value.slice(code.length + 2)));
+  }
+  return highest ? `${code}-v${highest + 1}` : code;
+}
+
+async function syncClaimsMatrix(env: Environment, item: Item, pkg: Package, reviewId: string, token: string): Promise<void> {
+  const id = env.RD_SHEET_ID;
+  if (!id) throw new Error("RD_SHEET_ID is not configured.");
+  const reviews = requireRows(await db(env, query("claim_reviews", { claim_item_id: `eq.${item.id}`, decision: "eq.approved", select: "id,reviewer_role,reviewer_email,revised_copy,feedback_notes,created_at", order: "created_at.desc" })));
+  const approval = reviews.find((review) => review.id === reviewId);
+  if (!approval) throw new Error("Approval event is missing or is not an approval.");
+  if (item.status !== "approved") return;
+  await ensureMatrixSheet(id, token);
+  const existing = requireRows(await db(env, query("claims_matrix_exports", { claim_review_id: `eq.${reviewId}`, select: "claim_id", limit: "1" })))[0];
+  const codes = sheetRows(await googleJson(googleRange(id, "'Claims Matrix'!A2:A"), token)).map((row) => row[0]);
+  let claimId: string;
+  if (existing && typeof existing.claim_id === "string") {
+    if (codes.includes(existing.claim_id)) return;
+    claimId = existing.claim_id;
+  } else {
+    claimId = nextMatrixClaimId(codes, item.item_code);
+    await db(env, "claims_matrix_exports", { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
+      body: JSON.stringify({ claim_review_id: reviewId, claim_item_id: item.id, claim_id: claimId }) });
+    const saved = requireRows(await db(env, query("claims_matrix_exports", { claim_review_id: `eq.${reviewId}`, select: "claim_id", limit: "1" })))[0];
+    if (!saved || typeof saved.claim_id !== "string") throw new Error("The Claims Matrix reservation could not be saved.");
+    if (saved.claim_id !== claimId) { if (codes.includes(saved.claim_id)) return; claimId = saved.claim_id; }
+  }
+  const pathLetter = item.path_type === "Path A" ? "A" : "C";
+  const wording = (typeof approval.revised_copy === "string" && approval.revised_copy.trim()) || item.proposed_copy;
+  const snapshot = record(pkg.dossier_snapshot) ? pkg.dossier_snapshot : {};
+  const claim = record(snapshot.claim) ? snapshot.claim : {};
+  const studies = Array.from(new Set(parseStudySources(typeof claim.supporting_study === "string" ? claim.supporting_study : null, null)
+    .map((study) => study.evidenceId || study.title).filter(Boolean)));
+  const firstRevision = requireRows(await db(env, query("claim_item_revisions", { claim_item_id: `eq.${item.id}`, select: "previous_copy", order: "created_at.asc", limit: "1" })))[0];
+  const copies = new Set([item.proposed_copy, wording, typeof firstRevision?.previous_copy === "string" ? firstRevision.previous_copy : ""]);
+  const screening = (Array.isArray(snapshot.screening) ? snapshot.screening : []).filter((entry): entry is Record<string, unknown> =>
+    record(entry) && entry.path === pathLetter && typeof entry.copy === "string" && copies.has(entry.copy) && typeof entry.explanation === "string" && entry.explanation.trim() !== "");
+  const notes = typeof approval.feedback_notes === "string" ? approval.feedback_notes.trim() : "";
+  const context = [notes && `Reviewer notes: ${notes}`, ...screening.map((entry) => `Screening: ${String(entry.explanation).trim()}`)].filter(Boolean).join("\n");
+  const identity = pathLetter === "C" ? pathCRulesFor(pkg.sku)?.identities : null;
+  const normalized = wording.toLowerCase().replace(/[‐‑‒–—]/g, "-").replace(/\s+/g, " ");
+  const policy = identity ? `Statement of Identity: "${identity.find((value) => normalized.includes(value)) ?? identity.join('" or "')}"` : "DSHEA / FTC Substantiation Policy";
+  const approver = (role: "R&D" | "Compliance") => {
+    const match = reviews.find((review) => review.reviewer_role === role && typeof review.reviewer_email === "string");
+    return typeof match?.reviewer_email === "string" ? match.reviewer_email : item.assigned_team === role && typeof approval.reviewer_email === "string" ? approval.reviewer_email : "N/A";
+  };
+  const approvedAt = typeof approval.created_at === "string" && !Number.isNaN(Date.parse(approval.created_at)) ? approval.created_at.slice(0, 10) : new Date().toISOString().slice(0, 10);
+  const row = [claimId, pkg.sku, pathLetter === "A" ? "Path A — Structure/Function" : "Path C — Routine / Identity", wording,
+    studies.length ? studies.join("; ") : pathLetter === "C" ? "None (Path C routine claim)" : "See R&D Dossier", context,
+    pathLetter === "A" ? DSHEA_DISCLAIMER : "Standard label identity required", pkg.channel, policy,
+    approver("R&D"), approver("Compliance"), `Approved & Locked (${approvedAt})`];
+  const fresh = sheetRows(await googleJson(googleRange(id, "'Claims Matrix'!A2:A"), token)).map((entry) => entry[0]);
+  if (fresh.includes(claimId)) return;
+  const result = await googleJson(`${googleRange(id, "'Claims Matrix'!A:L")}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, token, {
+    method: "POST", body: JSON.stringify({ majorDimension: "ROWS", values: [row] }),
+  });
+  if (!record(result) || !record(result.updates) || result.updates.updatedRows !== 1) throw new Error("The Claims Matrix append was not confirmed.");
 }
 
 async function upsert(env: Environment, table: string, conflict: string, rows: Array<Record<string, unknown>>): Promise<void> {
@@ -594,7 +683,7 @@ export async function processReviewOutbox(env: Environment, deps: Dependencies):
           if (!job.claim_item_id) throw new Error("Sheet job is missing its item.");
           const item = await getItem(env, { id: `eq.${job.claim_item_id}` });
           if (item.package_id !== pkg.id) throw new Error("Sheet job item does not belong to its package.");
-          await syncItemSheet(env, item, pkg, token);
+          await syncItemSheet(env, item, pkg, token, job.claim_review_id);
         }
       }
       await db(env, query("review_sync_outbox", { id: `eq.${job.id}` }), {

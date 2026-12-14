@@ -149,6 +149,66 @@ test("sheet sync writes item links and a replay-safe clickable link list without
   } finally { global.fetch = originalFetch; }
 });
 
+test("approved items append to Claims Matrix once per approval event with versioned Claim IDs", async () => {
+  const originalFetch = global.fetch;
+  const approved = { ...item, status: "approved", path_type: "Path C", assigned_team: "Compliance", proposed_copy: "Draft copy" };
+  const pkg = { id: packageId, package_code: "PKG-1", source_submission_id: itemId, sku: "Fruits & Veggies",
+    original_marketing_input: "", dossier_snapshot: { screening: [{ path: "C", copy: "Draft copy", explanation: "Identity confirmed." }] },
+    google_doc_url: null, submitter_name: "Alex", submitter_email: "alex@example.test", department: "Marketing", channel: "Web", created_at: stage };
+  const reviews = [{ id: "r1", reviewer_role: "Compliance", reviewer_email: "legal@example.test", revised_copy: "Final ingredients of fruit and vegetable powder supplements", feedback_notes: "Keep label", created_at: "2026-01-02T00:00:00Z" },
+    { id: "r2", reviewer_role: "Compliance", reviewer_email: "legal@example.test", revised_copy: null, feedback_notes: "", created_at: "2026-02-03T00:00:00Z" }];
+  const jobs = [["r1", 1], ["r1", 2], ["r2", 3]].map(([review, id]) => ({ id, kind: "item_sheet", package_id: packageId, claim_item_id: itemId, claim_review_id: review, attempts: 1 }));
+  const matrix = []; const exportsTable = new Map(); const writes = [];
+  let headers = []; let tab = false;
+  global.fetch = async (url, init = {}) => {
+    const target = String(url); const decoded = decodeURIComponent(target);
+    if (target.includes("/rpc/claim_review_sync_jobs")) return Response.json(jobs.length ? [jobs.shift()] : []);
+    if (target.includes("/review_packages?")) return Response.json([pkg]);
+    if (target.includes("/claim_items?")) return Response.json([approved]);
+    if (target.includes("/claim_reviews?")) return Response.json(reviews);
+    if (target.includes("/claim_item_revisions?") || target.includes("/claim_review_drafts?")) return Response.json([]);
+    if (target.includes("/claims_matrix_exports")) {
+      if (init.method === "POST") { const body = JSON.parse(init.body); if (!exportsTable.has(body.claim_review_id)) exportsTable.set(body.claim_review_id, body.claim_id); return new Response(null, { status: 204 }); }
+      const review = new URL(target).searchParams.get("claim_review_id").slice(3);
+      return Response.json(exportsTable.has(review) ? [{ claim_id: exportsTable.get(review) }] : []);
+    }
+    if (target.includes("/review_sync_outbox?")) return new Response(null, { status: 204 });
+    if (decoded.includes("'Review Template'!A1:AB1")) return Response.json({ values: [reviewTemplateHeaders] });
+    if (decoded.includes("'Review Template'!AB2:AB")) return Response.json({});
+    if (decoded.includes("'Review Template'!A2:B")) return Response.json({ values: [[itemId, stage]] });
+    if (target.includes("fields=sheets.properties(sheetId,title,gridProperties.columnCount)")) return Response.json({ sheets: [{ properties: { title: "Review Template", sheetId: 7, gridProperties: { columnCount: 28 } } }] });
+    if (target.includes("fields=sheets.properties(sheetId,title)")) return Response.json({ sheets: [{ properties: { title: "Review Template", sheetId: 7 } }] });
+    if (target.includes("fields=sheets.properties.title")) return Response.json({ sheets: [{ properties: { title: "Claim Items" } }, ...(tab ? [{ properties: { title: "Claims Matrix" } }] : [])] });
+    if (target.includes(":batchUpdate") && JSON.parse(init.body).requests[0].updateCells) return Response.json({ replies: [{}] });
+    if (target.includes(":batchUpdate")) { tab = true; writes.push("addSheet"); return Response.json({ replies: [{}] }); }
+    if (decoded.includes("'Claims Matrix'!A1:L1")) {
+      if (init.method === "PUT") { headers = JSON.parse(init.body).values[0]; writes.push("headers"); return Response.json({}); }
+      return Response.json(headers.length ? { values: [headers] } : {});
+    }
+    if (decoded.includes("'Claims Matrix'!A2:A")) return Response.json(matrix.length ? { values: matrix.map((row) => [row[0]]) } : {});
+    if (decoded.includes("'Claims Matrix'!A:L") && target.includes(":append")) { matrix.push(JSON.parse(init.body).values[0]); return Response.json({ updates: { updatedRows: 1 } }); }
+    if (decoded.includes("'Claim Items'!A1:O1")) return Response.json({ values: [["Item_Code", "Package_Code", "SKU", "Path", "Assigned_Team", "Proposed_Copy", "Status", "Stage_Entered_At", "Submitter_Name", "Review_Link", "Revised_Copy", "Feedback_Notes", "Reviewer_Email", "Reviewed_At", "Sync_Status"]] });
+    if (decoded.includes("'Claim Items'!A2:O")) return Response.json({});
+    if (decoded.includes("'Claim Items'!A:O") && target.includes(":append")) return Response.json({ updates: { updatedRows: 1 } });
+    if (target.includes("fields=sheets.properties(sheetId,title")) return Response.json({ sheets: [] });
+    throw new Error(`Unexpected request: ${target}`);
+  };
+  try {
+    await processReviewOutbox({ ...env, RD_SHEET_ID: "sheet", PORTAL_ORIGIN: "https://portal.test", GOOGLE_SERVICE_ACCOUNT_EMAIL: "test", GOOGLE_PRIVATE_KEY: "test" },
+      { googleToken: async () => "test", embedding: async () => null });
+    assert.deepEqual(writes, ["addSheet", "headers"]);
+    assert.equal(matrix.length, 2);
+    assert.deepEqual(matrix.map((row) => row[0]), [approved.item_code, `${approved.item_code}-v2`]);
+    assert.equal(matrix[0].length, 12);
+    assert.equal(matrix[0][3], "Final ingredients of fruit and vegetable powder supplements");
+    assert.equal(matrix[0][4], "None (Path C routine claim)");
+    assert.equal(matrix[0][6], "Standard label identity required");
+    assert.equal(matrix[0][9], "N/A");
+    assert.equal(matrix[0][10], "legal@example.test");
+    assert.equal(matrix[0][11], "Approved & Locked (2026-01-02)");
+  } finally { global.fetch = originalFetch; }
+});
+
 test("review template headers retain exact positions and names", () => {
   assert.deepEqual([...REVIEW_HEADERS, "Review_Links"], reviewTemplateHeaders);
 });

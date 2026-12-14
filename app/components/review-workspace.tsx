@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowUpRight, Check, ChevronDown, ClipboardCheck, FileText, FlaskConical, Leaf, Printer, RotateCcw, ShieldCheck, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, ClipboardCheck, FileText, FlaskConical, Leaf, Printer, RotateCcw, ShieldCheck, X } from "lucide-react";
 import PrintDossier, { type PrintableDossier } from "./print-dossier";
 import { parseStudySources, reportField } from "./dossier-utils";
 import { formCompatibilityLabel, matchedTrialDoses, type SummaryEdge, type SummaryNode } from "./evidence-chain-summary";
@@ -12,7 +12,7 @@ type Stage = { changed_at: string; from_status: string; to_status: string };
 export type ReviewDetail = PrintableDossier & { item: Item; package: PrintableDossier["package"] & { department: string; original_marketing_input: string; google_doc_url?: string | null };
   reviews: Event[]; revisions: Event[]; stages: Stage[]; siblings: Item[]; canResubmit: boolean };
 type Decision = "approved" | "revisions_requested" | "rejected";
-type Props = { data: ReviewDetail; onBack: () => void; onSibling: (id: string) => void; onDecision?: (decision: Decision, copy: string, notes: string, requestId: string) => Promise<void>;
+type Props = { data: ReviewDetail; onBack: () => void; onSibling: (id: string) => void; onNext?: () => void; onDecision?: (decision: Decision, copy: string, notes: string, requestId: string) => Promise<void>;
   onResubmit?: (copy: string, notes: string, requestId: string) => Promise<void>; error?: string; busy?: boolean };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -29,7 +29,7 @@ function SectionTitle({ icon: Icon, eyebrow, title }: { icon: typeof FileText; e
   return <div className="rw-section-title"><span className="rw-section-icon"><Icon size={18} /></span><div><span className="rw-eyebrow">{eyebrow}</span><h2>{title}</h2></div></div>;
 }
 
-export default function ReviewWorkspace({ data, onBack, onSibling, onDecision, onResubmit, error, busy }: Props) {
+export default function ReviewWorkspace({ data, onBack, onSibling, onNext, onDecision, onResubmit, error, busy }: Props) {
   const [copy, setCopy] = useState(data.item.proposed_copy);
   const [notes, setNotes] = useState("");
   const [localError, setLocalError] = useState("");
@@ -111,6 +111,7 @@ export default function ReviewWorkspace({ data, onBack, onSibling, onDecision, o
     <header className="rw-topbar"><button className="rw-back" type="button" disabled={busy} onClick={onBack}><ArrowLeft size={16} /> Back to Pipeline</button>
       <div className="rw-crumb"><span>{data.package.package_code}</span><span>/</span><strong>{data.item.item_code}</strong></div>
       <span className={`rw-status is-${data.item.status}`}>{statusText(data.item.status)}</span>
+      {onNext && <button className="rw-next" type="button" disabled={busy} onClick={onNext}>Next in queue <ArrowRight size={15} /></button>}
       <button className="rw-print" type="button" onClick={() => window.print()}><Printer size={16} /> Export / Print Dossier</button></header>
     <div className="rw-content"><div className="rw-intro"><div><p className="rw-eyebrow">CLAIM REVIEW WORKSPACE <span> / </span> {data.item.path_type.toUpperCase()}</p>
       <h1>Review the details.<br /><em>Make the call.</em></h1><p>A clear view of the claim, evidence and decisions in one place.</p></div>

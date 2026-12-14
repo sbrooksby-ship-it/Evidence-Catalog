@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, RefreshCw, X } from "lucide-react";
+import { ArrowRight, Columns3, Inbox, RefreshCw, Search, X } from "lucide-react";
 import ReviewWorkspace, { type ReviewDetail } from "./review-workspace";
 
 type Item = { id: string; package_id: string; item_code: string; path_type: "Path A" | "Path C"; assigned_team: "R&D" | "Compliance"; proposed_copy: string; status: string; stage_entered_at: string };
@@ -31,6 +31,12 @@ export default function ClaimPipeline({ headers, onClose }: Props) {
   const [now, setNow] = useState(() => Date.now());
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [view, setView] = useState<"board" | "queue">("board");
+  const [tab, setTab] = useState<"needs" | "flight" | "decided">("needs");
+  const [pathFilter, setPathFilter] = useState<"all" | "Path A" | "Path C">("all");
+  const [sort, setSort] = useState<"oldest" | "newest">("oldest");
+  const [search, setSearch] = useState("");
+  const viewChosen = useRef(false);
   const listRequest = useRef(0);
   const detailRequest = useRef(0);
 
@@ -52,6 +58,9 @@ export default function ClaimPipeline({ headers, onClose }: Props) {
     } catch (reason) { if (request === detailRequest.current) setError(reason instanceof Error ? reason.message : "Could not load this item."); return false; }
   }
   useEffect(() => {
+    if (data && !viewChosen.current) { viewChosen.current = true; if (!data.teams.includes("Admin") && (data.teams.includes("R&D") || data.teams.includes("Compliance"))) setView("queue"); }
+  }, [data]);
+  useEffect(() => {
     void load();
     const timer = window.setInterval(() => setNow(Date.now()), 60_000);
     return () => window.clearInterval(timer);
@@ -70,18 +79,48 @@ export default function ClaimPipeline({ headers, onClose }: Props) {
       if (!refreshed) { setDetail(null); setError("Changes saved, but the updated dossier could not be loaded. Refresh before continuing."); }
     } finally { setBusy(false); }
   }
+  const isAdmin = Boolean(data?.teams.includes("Admin"));
+  const canAct = (item: Item) => isAdmin || Boolean(data?.teams.includes(item.assigned_team));
+  const inReview = (item: Item) => item.status === "rd_review" || item.status === "compliance_review";
+  const needle = search.trim().toLowerCase();
+  const queueBase = (data?.items ?? []).filter((item) => (!packageFilter || item.package_id === packageFilter) && (pathFilter === "all" || item.path_type === pathFilter)
+    && (!needle || [item.item_code, item.proposed_copy, data?.packages.find((entry) => entry.id === item.package_id)?.sku, data?.packages.find((entry) => entry.id === item.package_id)?.submitter_name, data?.packages.find((entry) => entry.id === item.package_id)?.package_code].some((value) => value?.toLowerCase().includes(needle))));
+  const tabs = { needs: (item: Item) => inReview(item) && canAct(item), flight: (item: Item) => inReview(item) || item.status === "revisions_requested" || item.status === "draft",
+    decided: (item: Item) => item.status === "approved" || item.status === "rejected" };
+  const queue = queueBase.filter(tabs[tab]).sort((a, b) => (Date.parse(a.stage_entered_at) - Date.parse(b.stage_entered_at)) * (sort === "oldest" ? 1 : -1));
+  const needsAll = (data?.items ?? []).filter((item) => inReview(item) && canAct(item));
+  const waiting = (item: Item) => now - Date.parse(item.stage_entered_at);
+  const oldest = needsAll.length ? Math.max(...needsAll.map(waiting)) : 0;
+  const nextId = detail ? (() => { const list = queueBase.filter(tabs.needs).sort((a, b) => Date.parse(a.stage_entered_at) - Date.parse(b.stage_entered_at)); return list.find((item) => item.id !== detail.item.id)?.id; })() : undefined;
   const visible = data?.items.filter((item) => !packageFilter || item.package_id === packageFilter) ?? [];
   const displayColumns: Array<readonly [string, string]> = rejected ? [...columns, ["rejected", "Rejected"]] : [...columns];
   return <section className="cp-panel">
     <header className="cp-header"><div><p className="cp-eyebrow">CLAIMS PORTAL <span>/</span> WORKFLOW</p><h2>Claim Pipeline<span>.</span></h2><p>From first look to final sign-off, all in one place.</p></div>
       <div className="cp-header-actions">{data?.teams.includes("Admin") && <div className="cp-segment" aria-label="Claim visibility">{(["mine", "all"] as const).map((value) => <button key={value} type="button" aria-pressed={scope === value} onClick={() => { setScope(value); setPackageFilter(null); setDetail(null); setData(null); void load(0, value); }}>{value === "mine" ? "My Claims" : "All Claims"}</button>)}</div>}
+        <div className="cp-segment" aria-label="View">{([["board", "Board", Columns3], ["queue", "Review queue", Inbox]] as const).map(([value, label, Icon]) => <button key={value} type="button" aria-pressed={view === value} onClick={() => setView(value)}><Icon size={13} /> {label}</button>)}</div>
         <button type="button" className="cp-button" onClick={() => void load()}><RefreshCw size={15} /> Refresh</button><button type="button" className="cp-button" onClick={onClose}><X size={15} /> Close</button></div></header>
     <div className="cp-controls"><div className="cp-controls-left"><label className="cp-check"><input type="checkbox" checked={rejected} onChange={(event) => setRejected(event.target.checked)} /> Show rejected</label>
       {packageFilter && <button className="cp-filter" type="button" onClick={() => setPackageFilter(null)}>Clear package filter <X size={13} /></button>}</div>
       {Boolean(data?.pendingSync.length) && <span className="cp-sync-pill" role="status"><i /> {data?.pendingSync.some((job) => job.failed) ? "Sync retrying" : "Sync pending"}</span>}</div>
     {error && !detail && <p role="alert" className="cp-error">{error}</p>}
     {!data && !error && <p className="cp-loading">Loading pipeline…</p>}
-    <div className="cp-board">{displayColumns.map(([status, title]) => { const items = visible.filter((item) => item.status === status); return <section className={`cp-column cp-stage-${status}`} key={status}>
+    {view === "queue" && data && <div className="rq">
+      <div className="rq-stats"><div className="rq-stat is-main"><span>Awaiting your review</span><strong>{needsAll.length}</strong><small>{needsAll.length ? "Oldest first keeps sign-off moving." : "You're all caught up."}</small></div>
+        <div className="rq-stat"><span>Waiting over 3 days</span><strong className={needsAll.some((item) => waiting(item) > 3 * 86_400_000) ? "is-amber" : ""}>{needsAll.filter((item) => waiting(item) > 3 * 86_400_000).length}</strong><small>Amber after 3 days</small></div>
+        <div className="rq-stat"><span>Longest wait</span><strong>{needsAll.length ? age(new Date(now - oldest).toISOString(), now).text : "—"}</strong><small>In current stage</small></div></div>
+      <div className="rq-toolbar"><div className="rq-tabs" role="tablist">{([["needs", "Needs my review", needsAll.length], ["flight", "In flight", (data.items.filter(tabs.flight)).length], ["decided", "Decided", (data.items.filter(tabs.decided)).length]] as const).map(([value, label, count]) =>
+        <button key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => setTab(value)}>{label}<b>{count}</b></button>)}</div>
+        <label className="rq-search"><Search size={14} /><input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search code, claim, SKU, submitter…" aria-label="Search the queue" /></label>
+        <div className="cp-segment" aria-label="Path filter">{(["all", "Path A", "Path C"] as const).map((value) => <button key={value} type="button" aria-pressed={pathFilter === value} onClick={() => setPathFilter(value)}>{value === "all" ? "All paths" : value}</button>)}</div>
+        <select className="rq-sort" value={sort} aria-label="Sort queue" onChange={(event) => setSort(event.target.value === "newest" ? "newest" : "oldest")}><option value="oldest">Oldest first</option><option value="newest">Newest first</option></select></div>
+      <div className="rq-list">{queue.map((item) => { const pkg = data.packages.find((entry) => entry.id === item.package_id); const elapsed = age(item.stage_entered_at, now); const actionable = tabs.needs(item);
+        return <article className={`rq-row ${elapsed.color}`} key={item.id}><span className="rq-bar" />
+          <div className="rq-main"><div className="rq-meta"><strong>{item.item_code}</strong><span className={`cp-path ${item.path_type === "Path A" ? "is-a" : "is-c"}`}>{item.path_type}</span><span className="rq-team">{item.assigned_team}</span><span className="rq-sku">{pkg?.sku ?? "SKU unavailable"}</span></div>
+            <p>{item.proposed_copy}</p><div className="rq-sub"><span>Submitted by <strong>{pkg?.submitter_name ?? "Unknown"}</strong></span><button type="button" className="cp-package-link" onClick={() => setPackageFilter(item.package_id)}>{pkg?.package_code ?? "Package"} <ArrowRight size={12} /></button></div></div>
+          <div className="rq-side"><span className={`rw-status is-${item.status}`}>{item.status.replaceAll("_", " ")}</span><span className={`cp-age ${elapsed.color}`}>{elapsed.text} in stage</span>
+            <button type="button" className={actionable ? "rq-open is-primary" : "rq-open"} onClick={() => void open(item.id)}>{actionable ? "Review" : "View"} <ArrowRight size={13} /></button></div></article>; })}
+        {!queue.length && <div className="rq-empty"><Inbox size={22} /><strong>{tab === "needs" ? "Nothing is waiting on you" : "No claims match"}</strong><span>{tab === "needs" ? "New R&D and Compliance submissions will appear here, oldest first." : "Try another tab, path or search."}</span></div>}</div></div>}
+    <div className="cp-board" hidden={view !== "board"}>{displayColumns.map(([status, title]) => { const items = visible.filter((item) => item.status === status); return <section className={`cp-column cp-stage-${status}`} key={status}>
       <h3><span><i /> {title}</span><b>{items.length}</b></h3>
       {items.map((item) => { const pkg = data?.packages.find((entry) => entry.id === item.package_id); const elapsed = age(item.stage_entered_at, now); const pending = data?.pendingSync.some((job) => job.claim_item_id === item.id || job.package_id === item.package_id);
         return <article className="cp-card" key={item.id}><button type="button" className="cp-card-open" onClick={() => void open(item.id)}>
@@ -90,7 +129,7 @@ export default function ClaimPipeline({ headers, onClose }: Props) {
           <div className="cp-card-footer"><button type="button" className="cp-package-link" onClick={() => setPackageFilter(item.package_id)}>{pkg?.package_code ?? "Package"} <ArrowRight size={12} /></button><span className={`cp-sync ${pending ? "is-pending" : ""}`}><i /> {pending ? "Sync pending" : "Synced"}</span></div></article>;
       })}</section>; })}</div>
     {data?.nextOffset !== null && data?.nextOffset !== undefined && <button className="cp-button" type="button" onClick={() => void load(data.nextOffset ?? 0)}>Load more</button>}
-    {detail && <ReviewWorkspace data={detail} busy={busy} error={error} onBack={() => { ++detailRequest.current; setDetail(null); setError(""); }} onSibling={(id) => void open(id)}
+    {detail && <ReviewWorkspace data={detail} busy={busy} error={error} onNext={nextId ? () => void open(nextId) : undefined} onBack={() => { ++detailRequest.current; setDetail(null); setError(""); }} onSibling={(id) => void open(id)}
       onDecision={detail.item.review_token ? (decision, copy, notes, requestId) => action("review", { decision, revised_copy: copy, feedback_notes: notes, request_id: requestId }) : undefined}
       onResubmit={detail.canResubmit ? (copy, notes, requestId) => action("resubmit", { proposed_copy: copy, notes, request_id: requestId }) : undefined} />}
   </section>;
