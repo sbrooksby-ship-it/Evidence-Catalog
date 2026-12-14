@@ -11,7 +11,7 @@ require.extensions[".tsx"] = (module, filename) => {
   const source = fs.readFileSync(filename, "utf8");
   module._compile(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText, filename);
 };
-const { handleClaimReview, handlePipeline, handleSheetReview, processReviewOutbox } = require("../review-pipeline.ts");
+const { ITEM_SHEET_HEADERS, handleClaimReview, handlePipeline, handleSheetReview, processReviewOutbox, claimOverlap } = require("../review-pipeline.ts");
 const { REVIEW_HEADERS } = require("../review-package.ts");
 const { DossierContent } = require("../app/components/print-dossier.tsx");
 const ReviewWorkspace = require("../app/components/review-workspace.tsx").default;
@@ -71,18 +71,18 @@ test("review workspace renders saved evidence, label facts, screening and role-g
   const props = { data: detail, onBack() {}, onSibling() {} };
   const readonly = renderToStaticMarkup(React.createElement(ReviewWorkspace, props));
   for (const value of ["Apple trial", "100 mg", "Human RCT", "Maintain Blend", "731 mg", "Check dose.", "Flag", "draft → rd review", "No action is available"]) assert.ok(readonly.includes(value), value);
-  assert.ok(!readonly.includes("Approve &amp; lock"));
+  assert.ok(!readonly.includes("Approve &amp; Send"));
   const reviewer = renderToStaticMarkup(React.createElement(ReviewWorkspace, { ...props, onDecision() {} }));
-  assert.ok(reviewer.includes("Approve &amp; lock"));
+  assert.ok(reviewer.includes("Approve &amp; Send to Compliance"));
   assert.ok(reviewer.includes("Supports comfort"));
   assert.ok(reviewer.includes("Request revisions"));
 });
 
 test("review workspace does not mistake original screening for a revised claim assessment", () => {
   const data = {
-    item: { ...item, proposed_copy: "Revised claim", status: "revisions_requested" },
+    item: { ...item, path_type: "Path A", proposed_copy: "Revised claim", status: "revisions_requested" },
     package: { package_code: "PKG-1", sku: "Fruits", channel: "Web", department: "Marketing", submitter_name: "Alex",
-      original_marketing_input: "", created_at: stage, dossier_snapshot: { screening: [{ path: "C", copy: "Original claim", verdict: "related", explanation: "Original rationale" }] } },
+      original_marketing_input: "", created_at: stage, dossier_snapshot: { screening: [{ path: "A", copy: "Original claim", verdict: "related", explanation: "Original rationale" }] } },
     reviews: [], revisions: [{ created_at: stage, previous_copy: "Original claim", revised_copy: "Revised claim" }], stages: [], siblings: [], canResubmit: true,
   };
   const html = renderToStaticMarkup(React.createElement(ReviewWorkspace, { data, onBack() {}, onSibling() {}, onResubmit() {} }));
@@ -90,6 +90,21 @@ test("review workspace does not mistake original screening for a revised claim a
   assert.ok(html.includes("Review required"));
   assert.ok(html.includes("No matching clinical studies retrieved"));
   assert.ok(html.includes("Resubmit revision"));
+});
+
+test("Path C workspace shows a compliance check and keeps Path A studies as collapsed reference", () => {
+  const studies = "Study: Trial of blueberry\nURL: https://example.test/trial";
+  const data = {
+    item: { ...item, path_type: "Path C", proposed_copy: "A wellness blend of ingredients of fruit and vegetable supplements" },
+    package: { package_code: "PKG-1", sku: "Fruits & Veggies", channel: "Web", department: "Marketing", submitter_name: "Alex",
+      original_marketing_input: "", created_at: stage, dossier_snapshot: { claim: { supporting_study: studies }, retrievedStudyExcerpts: [{ title: "Path A excerpt", content: "x", url: "https://example.test/a" }] } },
+    reviews: [], revisions: [], stages: [], siblings: [], canResubmit: false,
+  };
+  const html = renderToStaticMarkup(React.createElement(ReviewWorkspace, { data, onBack() {}, onSibling() {} }));
+  assert.ok(html.includes("Path C Compliance &amp; Identity Check"));
+  assert.ok(html.includes("Needs Redline") && html.includes("Found: wellness") && html.includes("Verified"));
+  assert.ok(!html.includes("Clinical studies &amp; evidence") && !html.includes("Substantiation &amp; Scope Assessment"));
+  assert.ok(html.includes("Reference Only") && html.includes("Label &amp; blend breakdown"));
 });
 
 test("sheet sync writes item links and a replay-safe clickable link list without creating Docs", async () => {
@@ -122,8 +137,8 @@ test("sheet sync writes item links and a replay-safe clickable link list without
     if (target.includes("fields=sheets.properties(sheetId,title,gridProperties.columnCount)")) return Response.json({ sheets: [{ properties: { title: "Review Template", sheetId: 7, gridProperties: { columnCount: 28 } } }] });
     if (target.includes("fields=sheets.properties(sheetId,title)")) return Response.json({ sheets: [{ properties: { title: "Review Template", sheetId: 7 } }] });
     if (target.includes("fields=sheets.properties.title")) return Response.json({ sheets: [{ properties: { title: "Claim Items" } }] });
-    if (decoded.includes("'Claim Items'!A1:O1")) return Response.json({ values: [["Item_Code", "Package_Code", "SKU", "Path", "Assigned_Team", "Proposed_Copy", "Status", "Stage_Entered_At", "Submitter_Name", "Review_Link", "Revised_Copy", "Feedback_Notes", "Reviewer_Email", "Reviewed_At", "Sync_Status"]] });
-    if (decoded.includes("'Claim Items'!A2:O")) return Response.json({});
+    if (decoded.includes("'Claim Items'!A1:P1")) return Response.json({ values: [["Item_Code", "Package_Code", "SKU", "Path", "Assigned_Team", "Proposed_Copy", "Status", "Stage_Entered_At", "Submitter_Name", "Review_Link", "Revised_Copy", "Feedback_Notes", "Reviewer_Email", "Reviewed_At", "Sync_Status"]] });
+    if (decoded.includes("'Claim Items'!A2:P")) return Response.json({});
     if (decoded.includes("'Claim Items'!A:O") && target.includes(":append")) return Response.json({ updates: { updatedRows: 1 } });
     if (target.includes(":batchUpdate")) return Response.json({ replies: [{}] });
     throw new Error(`Unexpected request: ${target}`);
@@ -155,9 +170,10 @@ test("approved items append to Claims Matrix once per approval event with versio
   const pkg = { id: packageId, package_code: "PKG-1", source_submission_id: itemId, sku: "Fruits & Veggies",
     original_marketing_input: "", dossier_snapshot: { screening: [{ path: "C", copy: "Draft copy", explanation: "Identity confirmed." }] },
     google_doc_url: null, submitter_name: "Alex", submitter_email: "alex@example.test", department: "Marketing", channel: "Web", created_at: stage };
-  const reviews = [{ id: "r1", reviewer_role: "Compliance", reviewer_email: "legal@example.test", revised_copy: "Final ingredients of fruit and vegetable powder supplements", feedback_notes: "Keep label", created_at: "2026-01-02T00:00:00Z" },
-    { id: "r2", reviewer_role: "Compliance", reviewer_email: "legal@example.test", revised_copy: null, feedback_notes: "", created_at: "2026-02-03T00:00:00Z" }];
-  const jobs = [["r1", 1], ["r1", 2], ["r2", 3]].map(([review, id]) => ({ id, kind: "item_sheet", package_id: packageId, claim_item_id: itemId, claim_review_id: review, attempts: 1 }));
+  const reviews = [{ id: "r1", reviewer_role: "IA", reviewer_email: "brand@example.test", revised_copy: "Final ingredients of fruit and vegetable supplements", feedback_notes: "Keep label", created_at: "2026-01-02T00:00:00Z" },
+    { id: "r2", reviewer_role: "IA", reviewer_email: "brand@example.test", revised_copy: null, feedback_notes: "", created_at: "2026-02-03T00:00:00Z" },
+    { id: "rc", reviewer_role: "Compliance", reviewer_email: "legal@example.test", revised_copy: null, feedback_notes: "", created_at: "2026-01-01T00:00:00Z" }];
+  const jobs = [["rc", 0], ["r1", 1], ["r1", 2], ["r2", 3]].map(([review, id]) => ({ id, kind: "item_sheet", package_id: packageId, claim_item_id: itemId, claim_review_id: review, attempts: 1 }));
   const matrix = []; const exportsTable = new Map(); const writes = [];
   let headers = []; let tab = false;
   global.fetch = async (url, init = {}) => {
@@ -181,14 +197,14 @@ test("approved items append to Claims Matrix once per approval event with versio
     if (target.includes("fields=sheets.properties.title")) return Response.json({ sheets: [{ properties: { title: "Claim Items" } }, ...(tab ? [{ properties: { title: "Claims Matrix" } }] : [])] });
     if (target.includes(":batchUpdate") && JSON.parse(init.body).requests[0].updateCells) return Response.json({ replies: [{}] });
     if (target.includes(":batchUpdate")) { tab = true; writes.push("addSheet"); return Response.json({ replies: [{}] }); }
-    if (decoded.includes("'Claims Matrix'!A1:L1")) {
+    if (decoded.includes("'Claims Matrix'!A1:M1")) {
       if (init.method === "PUT") { headers = JSON.parse(init.body).values[0]; writes.push("headers"); return Response.json({}); }
       return Response.json(headers.length ? { values: [headers] } : {});
     }
     if (decoded.includes("'Claims Matrix'!A2:A")) return Response.json(matrix.length ? { values: matrix.map((row) => [row[0]]) } : {});
-    if (decoded.includes("'Claims Matrix'!A:L") && target.includes(":append")) { matrix.push(JSON.parse(init.body).values[0]); return Response.json({ updates: { updatedRows: 1 } }); }
-    if (decoded.includes("'Claim Items'!A1:O1")) return Response.json({ values: [["Item_Code", "Package_Code", "SKU", "Path", "Assigned_Team", "Proposed_Copy", "Status", "Stage_Entered_At", "Submitter_Name", "Review_Link", "Revised_Copy", "Feedback_Notes", "Reviewer_Email", "Reviewed_At", "Sync_Status"]] });
-    if (decoded.includes("'Claim Items'!A2:O")) return Response.json({});
+    if (decoded.includes("'Claims Matrix'!A:M") && target.includes(":append")) { matrix.push(JSON.parse(init.body).values[0]); return Response.json({ updates: { updatedRows: 1 } }); }
+    if (decoded.includes("'Claim Items'!A1:P1")) return Response.json({ values: [["Item_Code", "Package_Code", "SKU", "Path", "Assigned_Team", "Proposed_Copy", "Status", "Stage_Entered_At", "Submitter_Name", "Review_Link", "Revised_Copy", "Feedback_Notes", "Reviewer_Email", "Reviewed_At", "Sync_Status"]] });
+    if (decoded.includes("'Claim Items'!A2:P")) return Response.json({});
     if (decoded.includes("'Claim Items'!A:O") && target.includes(":append")) return Response.json({ updates: { updatedRows: 1 } });
     if (target.includes("fields=sheets.properties(sheetId,title")) return Response.json({ sheets: [] });
     throw new Error(`Unexpected request: ${target}`);
@@ -199,8 +215,9 @@ test("approved items append to Claims Matrix once per approval event with versio
     assert.deepEqual(writes, ["addSheet", "headers"]);
     assert.equal(matrix.length, 2);
     assert.deepEqual(matrix.map((row) => row[0]), [approved.item_code, `${approved.item_code}-v2`]);
-    assert.equal(matrix[0].length, 12);
-    assert.equal(matrix[0][3], "Final ingredients of fruit and vegetable powder supplements");
+    assert.equal(matrix[0].length, 13);
+    assert.equal(matrix[0][12], "brand@example.test");
+    assert.equal(matrix[0][3], "Final ingredients of fruit and vegetable supplements");
     assert.equal(matrix[0][4], "None (Path C routine claim)");
     assert.equal(matrix[0][6], "Standard label identity required");
     assert.equal(matrix[0][9], "N/A");
@@ -405,4 +422,118 @@ test("decision sync ingests the correct item and links its package, SKU and deci
     assert.equal(writes.find((entry) => entry.target.includes("/review_decision_vectors?")).data[0].claim_review_id, requestId);
     assert.ok(writes.find((entry) => entry.target.includes("/review_sync_outbox?")).data.completed_at);
   } finally { global.fetch = originalFetch; }
+});
+
+test("duplicate-claim detection matches shared keywords and ignores unrelated claims", () => {
+  assert.ok(claimOverlap("afternoon energy and focus", "Support afternoon energy during busy workdays") >= 0.5);
+  assert.equal(claimOverlap("afternoon energy and focus", "Pack gym bag essentials for travel days"), 0);
+  assert.equal(claimOverlap("energy", "energy"), 0);
+});
+
+test("only Admins can route a draft, and only to the path's own team", async () => {
+  const draft = { ...item, status: "draft" };
+  let teams = ["Admin"]; let routed = null;
+  const pkg = { id: packageId, package_code: "PKG-1", sku: "Fruits", channel: "Web", submitter_email: "owner@example.test", submitter_name: "Alex",
+    created_at: stage, source_submission_id: requestId, original_marketing_input: "", department: "Marketing", google_doc_url: null, dossier_snapshot: {} };
+  const original = global.fetch;
+  global.fetch = async (url, init) => {
+    const target = String(url);
+    if (target.includes("/auth/v1/user")) return Response.json({ email: "admin@example.test", email_confirmed_at: "yes", app_metadata: { provider: "google", providers: ["google"] } });
+    if (target.includes("/review_team_memberships?")) return Response.json(teams.map((team) => ({ team })));
+    if (target.includes("/review_packages?")) return Response.json([pkg]);
+    if (target.includes("/claim_items?")) return Response.json([draft]);
+    if (target.includes("/rpc/route_claim_item")) { routed = JSON.parse(init.body); return Response.json(requestId); }
+    throw new Error(`Unexpected request: ${target}`);
+  };
+  const route = (target) => handlePipeline(new Request(`https://portal.test/api/claim-pipeline?id=${itemId}`, {
+    method: "POST", headers: { authorization: `Bearer ${token("oauth")}` },
+    body: JSON.stringify({ action: "route", target, request_id: requestId, expected_stage: stage }),
+  }), env);
+  try {
+    assert.equal((await route("R&D")).status, 422);
+    assert.equal(routed, null);
+    assert.equal((await route("Compliance")).status, 200);
+    assert.equal(routed.p_target, "Compliance");
+    routed = null; teams = ["Compliance"];
+    assert.equal((await route("Compliance")).status, 403);
+    assert.equal(routed, null);
+  } finally { global.fetch = original; }
+});
+
+test("workspace labels the approval by stage and shows R&D substantiation to downstream reviewers", () => {
+  const base = { item: { ...item, status: "ia_review", assigned_team: "IA", substantiation_attachments: [
+      { id: "f1", kind: "file", name: "study.pdf", size: 2048, added_by: "rd@example.test", added_at: stage },
+      { id: "l1", kind: "link", name: "Trial citation", url: "https://example.test/trial", note: "Primary study", added_by: "rd@example.test", added_at: stage }] },
+    package: { package_code: "PKG-1", sku: "Fruits", channel: "Web", department: "Marketing", submitter_name: "Alex", original_marketing_input: "", created_at: stage, dossier_snapshot: {} },
+    reviews: [], revisions: [], stages: [], siblings: [], canResubmit: false };
+  const render = (data, extra = {}) => renderToStaticMarkup(React.createElement(ReviewWorkspace, { data, onBack() {}, onSibling() {}, onDecision() {}, ...extra }));
+  const ia = render(base);
+  assert.ok(ia.includes("Approve &amp; Lock"));
+  for (const text of ["R&amp;D Substantiation &amp; Study Upload", "study.pdf", "Trial citation", "Primary study"]) assert.ok(ia.includes(text), text);
+  assert.ok(!ia.includes("Drop a study"));
+  assert.ok(render({ ...base, item: { ...base.item, status: "compliance_review" } }).includes("Approve &amp; Send to IA"));
+  const rd = render({ ...base, item: { ...base.item, status: "rd_review" } }, { substantiation: { canEdit: true, onUpload: async () => {}, onLink: async () => {}, onDownload: async () => {} } });
+  assert.ok(rd.includes("Drop a study") && rd.includes("Approve &amp; Send to Compliance"));
+});
+
+test("Claim Items sync clears Notified_At only when the stage changes", async () => {
+  const originalFetch = global.fetch;
+  const pkg = { id: packageId, package_code: "PKG-1", source_submission_id: itemId, sku: "Fruits", original_marketing_input: "", dossier_snapshot: {},
+    google_doc_url: null, submitter_name: "Alex", submitter_email: "alex@example.test", department: "Marketing", channel: "Web", created_at: stage };
+  const headers = [...ITEM_SHEET_HEADERS, "Notified_At"];
+  const run = async (sheetStatus, status) => {
+    let written = null;
+    const queued = [{ id: 1, kind: "item_sheet", package_id: packageId, claim_item_id: itemId, claim_review_id: null, attempts: 1 }];
+    global.fetch = async (url, init = {}) => {
+      const target = String(url); const decoded = decodeURIComponent(target);
+      if (target.includes("/rpc/claim_review_sync_jobs")) return Response.json(queued.length ? [queued.shift()] : []);
+      if (target.includes("/review_packages?")) return Response.json([pkg]);
+      if (target.includes("/claim_items?")) return Response.json([{ ...item, status, assigned_team: "IA" }]);
+      if (target.includes("/claim_reviews?") || target.includes("/claim_review_drafts?")) return Response.json([]);
+      if (target.includes("/review_sync_outbox?")) return new Response(null, { status: 204 });
+      if (decoded.includes("'Review Template'!A2:B")) return Response.json({});
+      if (target.includes("fields=sheets.properties.title")) return Response.json({ sheets: [{ properties: { title: "Claim Items" } }] });
+      if (decoded.includes("'Claim Items'!A1:P1")) return Response.json({ values: [headers] });
+      if (decoded.includes("'Claim Items'!A2:P2") && init.method === "PUT") { written = JSON.parse(init.body).values[0]; return Response.json({ updatedRows: 1 }); }
+      if (decoded.includes("'Claim Items'!A2:P")) return Response.json({ values: [[item.item_code, "", "", "", "", "", sheetStatus, "", "", "", "", "", "", "", "Synced", "2026-01-01T00:00:00Z"]] });
+      throw new Error(`Unexpected request: ${target}`);
+    };
+    await processReviewOutbox({ ...env, RD_SHEET_ID: "sheet", PORTAL_ORIGIN: "https://portal.test", GOOGLE_SERVICE_ACCOUNT_EMAIL: "test", GOOGLE_PRIVATE_KEY: "test" },
+      { googleToken: async () => "test", embedding: async () => null });
+    return written;
+  };
+  try {
+    const advanced = await run("compliance_review", "ia_review");
+    assert.equal(advanced.length, 16); assert.equal(advanced[6], "ia_review"); assert.equal(advanced[15], "");
+    assert.equal((await run("ia_review", "ia_review"))[15], "2026-01-01T00:00:00Z");
+  } finally { global.fetch = originalFetch; }
+});
+
+test("only R&D or Admin can attach substantiation, and only during R&D review", async () => {
+  const pathA = { ...item, path_type: "Path A", assigned_team: "R&D", status: "rd_review" };
+  let teams = ["Compliance"]; let attached = null; let status = "rd_review";
+  const pkg = { id: packageId, package_code: "PKG-1", sku: "Fruits", channel: "Web", submitter_email: "owner@example.test", submitter_name: "Alex",
+    created_at: stage, source_submission_id: requestId, original_marketing_input: "", department: "Marketing", google_doc_url: null, dossier_snapshot: {} };
+  const original = global.fetch;
+  global.fetch = async (url, init) => {
+    const target = String(url);
+    if (target.includes("/auth/v1/user")) return Response.json({ email: "person@example.test", email_confirmed_at: "yes", app_metadata: { provider: "google", providers: ["google"] } });
+    if (target.includes("/review_team_memberships?")) return Response.json(teams.map((team) => ({ team })));
+    if (target.includes("/review_packages?")) return Response.json([pkg]);
+    if (target.includes("/claim_items?")) return Response.json([{ ...pathA, status }]);
+    if (target.includes("/rpc/add_substantiation_attachment")) { attached = JSON.parse(init.body); return new Response(null, { status: 204 }); }
+    throw new Error(`Unexpected request: ${target}`);
+  };
+  const link = () => handlePipeline(new Request(`https://portal.test/api/claim-pipeline?id=${itemId}`, { method: "POST", headers: { authorization: `Bearer ${token("oauth")}` },
+    body: JSON.stringify({ action: "attach_link", title: "Trial", url: "https://example.test/trial", note: "n" }) }), env);
+  try {
+    assert.equal((await link()).status, 404);
+    teams = ["R&D"];
+    assert.equal((await link()).status, 200);
+    assert.equal(attached.p_attachment.kind, "link");
+    attached = null; status = "compliance_review";
+    teams = ["R&D", "Admin"];
+    assert.equal((await link()).status, 403);
+    assert.equal(attached, null);
+  } finally { global.fetch = original; }
 });

@@ -4,11 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Inbox, RefreshCw, Search, X } from "lucide-react";
 import ReviewWorkspace, { type ReviewDetail } from "./review-workspace";
 
-type Item = { id: string; package_id: string; item_code: string; path_type: "Path A" | "Path C"; assigned_team: "R&D" | "Compliance"; proposed_copy: string; status: string; stage_entered_at: string };
+type Item = { id: string; package_id: string; item_code: string; path_type: "Path A" | "Path C"; assigned_team: "R&D" | "Compliance" | "IA" | "Submitter"; proposed_copy: string; status: string; stage_entered_at: string };
+type Team = "R&D" | "Compliance" | "IA";
 type Package = { id: string; package_code: string; sku: string; submitter_name: string };
 type Data = { items: Item[]; packages: Package[]; teams: string[]; pendingSync: Array<{ claim_item_id: string | null; package_id: string; failed: boolean }>; nextOffset: number | null };
-type Props = { headers: () => Promise<Record<string, string>>; onClose: () => void; view: "board" | "queue" };
-const columns = [["draft", "Draft"], ["rd_review", "In R&D Review"], ["compliance_review", "In Compliance Review"], ["revisions_requested", "Revisions Requested"], ["approved", "Approved & Locked"]] as const;
+type Props = { headers: () => Promise<Record<string, string>>; onClose: () => void; view: "board" | "queue"; initialItemId?: string };
+const columns = [["draft", "Draft"], ["rd_review", "In R&D Review"], ["compliance_review", "In Compliance Review"], ["ia_review", "In IA Review"], ["revisions_requested", "Revisions Requested"], ["approved", "Approved & Locked"]] as const;
 
 function age(since: string, now: number): { text: string; color: string } {
   const elapsed = Math.max(0, now - Date.parse(since));
@@ -22,7 +23,7 @@ async function responseJson(response: Response): Promise<unknown> {
   return data;
 }
 
-export default function ClaimPipeline({ headers, onClose, view }: Props) {
+export default function ClaimPipeline({ headers, onClose, view, initialItemId }: Props) {
   const [data, setData] = useState<Data | null>(null);
   const [detail, setDetail] = useState<ReviewDetail | null>(null);
   const [packageFilter, setPackageFilter] = useState<string | null>(null);
@@ -35,6 +36,9 @@ export default function ClaimPipeline({ headers, onClose, view }: Props) {
   const [pathFilter, setPathFilter] = useState<"all" | "Path A" | "Path C">("all");
   const [sort, setSort] = useState<"oldest" | "newest">("oldest");
   const [search, setSearch] = useState("");
+  const [routing, setRouting] = useState<string | null>(null);
+  const [dragging, setDragging] = useState<Item | null>(null);
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
   const listRequest = useRef(0);
   const detailRequest = useRef(0);
 
@@ -57,6 +61,7 @@ export default function ClaimPipeline({ headers, onClose, view }: Props) {
   }
   useEffect(() => {
     void load();
+    if (initialItemId) void open(initialItemId);
     const timer = window.setInterval(() => setNow(Date.now()), 60_000);
     return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -74,9 +79,43 @@ export default function ClaimPipeline({ headers, onClose, view }: Props) {
       if (!refreshed) { setDetail(null); setError("Changes saved, but the updated dossier could not be loaded. Refresh before continuing."); }
     } finally { setBusy(false); }
   }
+  async function route(item: Item, target: Team) {
+    setRouting(item.id); setError("");
+    try {
+      await responseJson(await fetch(`/api/claim-pipeline?id=${encodeURIComponent(item.id)}`, { method: "POST", headers: await headers(),
+        body: JSON.stringify({ action: "route", target, request_id: crypto.randomUUID(), expected_stage: item.stage_entered_at }) }));
+      await load();
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not route this claim."); }
+    finally { setRouting(null); setDragging(null); setDropTarget(null); }
+  }
+  const stageTeam = (status: string): Team | null => status === "rd_review" ? "R&D" : status === "compliance_review" ? "Compliance" : status === "ia_review" ? "IA" : null;
+  const itemUrl = (id: string, extra = "") => `/api/claim-pipeline?id=${encodeURIComponent(id)}${extra}`;
+  const substantiation = detail && detail.item.status === "rd_review" && (data?.teams.includes("R&D") || data?.teams.includes("Admin")) ? {
+    canEdit: true,
+    onUpload: async (file: File) => {
+      await responseJson(await fetch(itemUrl(detail.item.id, "&upload=1"), { method: "POST", body: file,
+        headers: { ...await headers(), "Content-Type": file.type || "application/octet-stream", "x-file-name": encodeURIComponent(file.name) } }));
+      await open(detail.item.id);
+    },
+    onLink: async (title: string, url: string, note: string) => {
+      await responseJson(await fetch(itemUrl(detail.item.id), { method: "POST", headers: await headers(), body: JSON.stringify({ action: "attach_link", title, url, note }) }));
+      await open(detail.item.id);
+    },
+    onDownload: (id: string, name: string) => download(detail.item.id, id, name),
+  } : detail?.item.substantiation_attachments?.length ? {
+    canEdit: false, onUpload: async () => undefined, onLink: async () => undefined,
+    onDownload: (id: string, name: string) => download(detail.item.id, id, name),
+  } : undefined;
+  async function download(itemId: string, fileId: string, name: string) {
+    const response = await fetch(itemUrl(itemId, `&file=${encodeURIComponent(fileId)}`), { headers: await headers() });
+    if (!response.ok) throw new Error("The file could not be downloaded.");
+    const href = URL.createObjectURL(await response.blob());
+    const link = document.createElement("a"); link.href = href; link.download = name; link.click();
+    window.setTimeout(() => URL.revokeObjectURL(href), 10_000);
+  }
   const isAdmin = Boolean(data?.teams.includes("Admin"));
   const canAct = (item: Item) => isAdmin || Boolean(data?.teams.includes(item.assigned_team));
-  const inReview = (item: Item) => item.status === "rd_review" || item.status === "compliance_review";
+  const inReview = (item: Item) => item.status === "rd_review" || item.status === "compliance_review" || item.status === "ia_review";
   const needle = search.trim().toLowerCase();
   const queueBase = (data?.items ?? []).filter((item) => (!packageFilter || item.package_id === packageFilter) && (pathFilter === "all" || item.path_type === pathFilter)
     && (!needle || [item.item_code, item.proposed_copy, data?.packages.find((entry) => entry.id === item.package_id)?.sku, data?.packages.find((entry) => entry.id === item.package_id)?.submitter_name, data?.packages.find((entry) => entry.id === item.package_id)?.package_code].some((value) => value?.toLowerCase().includes(needle))));
@@ -114,17 +153,26 @@ export default function ClaimPipeline({ headers, onClose, view }: Props) {
           <div className="rq-side"><span className={`rw-status is-${item.status}`}>{item.status.replaceAll("_", " ")}</span><span className={`cp-age ${elapsed.color}`}>{elapsed.text} in stage</span>
             <button type="button" className={actionable ? "rq-open is-primary" : "rq-open"} onClick={() => void open(item.id)}>{actionable ? "Review" : "View"} <ArrowRight size={13} /></button></div></article>; })}
         {!queue.length && <div className="rq-empty"><Inbox size={22} /><strong>{tab === "needs" ? "Nothing is waiting on you" : "No claims match"}</strong><span>{tab === "needs" ? "New R&D and Compliance submissions will appear here, oldest first." : "Try another tab, path or search."}</span></div>}</div></div>}
-    <div className="cp-board" hidden={view !== "board"}>{displayColumns.map(([status, title]) => { const items = visible.filter((item) => item.status === status); return <section className={`cp-column cp-stage-${status}`} key={status}>
+    <div className="cp-board" hidden={view !== "board"}>{displayColumns.map(([status, title]) => { const items = visible.filter((item) => item.status === status); const team = stageTeam(status); const droppable = Boolean(isAdmin && dragging && team && dragging.status === "draft" && (team !== "R&D" || dragging.path_type === "Path A"));
+      return <section className={`cp-column cp-stage-${status}${droppable ? " is-droppable" : ""}${dropTarget === status && droppable ? " is-drop-over" : ""}`} key={status}
+        onDragOver={droppable ? (event) => { event.preventDefault(); setDropTarget(status); } : undefined} onDragLeave={() => setDropTarget((current) => current === status ? null : current)}
+        onDrop={droppable && team ? (event) => { event.preventDefault(); void route(dragging as Item, team); } : undefined}>
       <h3><span><i /> {title}</span><b>{items.length}</b></h3>
       {items.map((item) => { const pkg = data?.packages.find((entry) => entry.id === item.package_id); const elapsed = age(item.stage_entered_at, now); const pending = data?.pendingSync.some((job) => job.claim_item_id === item.id || job.package_id === item.package_id);
-        return <article className="cp-card" key={item.id}><button type="button" className="cp-card-open" onClick={() => void open(item.id)}>
+        const draggable = isAdmin && item.status === "draft" && routing !== item.id;
+        return <article className={`cp-card${draggable ? " is-draggable" : ""}${dragging?.id === item.id ? " is-dragging" : ""}`} key={item.id} draggable={draggable}
+          onDragStart={draggable ? (event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", item.id); setDragging(item); } : undefined}
+          onDragEnd={() => { setDragging(null); setDropTarget(null); }}><button type="button" className="cp-card-open" onClick={() => void open(item.id)}>
           <span className="cp-card-top"><strong>{item.item_code}</strong><span className={`cp-path ${item.path_type === "Path A" ? "is-a" : "is-c"}`}>{item.path_type}</span><span className={`cp-age ${elapsed.color}`}>{elapsed.text}</span></span>
           <span className="cp-preview">{item.proposed_copy}</span><span className="cp-sku">{pkg?.sku ?? "SKU unavailable"}</span><span className="cp-submitter">Submitted by <strong>{pkg?.submitter_name ?? "Unknown"}</strong></span></button>
-          <div className="cp-card-footer"><button type="button" className="cp-package-link" onClick={() => setPackageFilter(item.package_id)}>{pkg?.package_code ?? "Package"} <ArrowRight size={12} /></button><span className={`cp-sync ${pending ? "is-pending" : ""}`}><i /> {pending ? "Sync pending" : "Synced"}</span></div></article>;
+          <div className="cp-card-footer"><button type="button" className="cp-package-link" onClick={() => setPackageFilter(item.package_id)}>{pkg?.package_code ?? "Package"} <ArrowRight size={12} /></button><span className={`cp-sync ${pending ? "is-pending" : ""}`}><i /> {pending ? "Sync pending" : "Synced"}</span></div>
+          {isAdmin && item.status === "draft" && <label className="cp-route"><span>Route</span><select aria-label={`Route ${item.item_code}`} disabled={routing === item.id} value="" onChange={(event) => { const target = event.target.value; if (target === "R&D" || target === "Compliance" || target === "IA") void route(item, target); }}>
+            <option value="">{routing === item.id ? "Routing…" : "Choose team…"}</option>
+            {item.path_type === "Path A" && <option value="R&D">Route to R&D</option>}<option value="Compliance">Route to Compliance</option><option value="IA">Route to IA</option></select></label>}</article>;
       })}</section>; })}</div>
     {data?.nextOffset !== null && data?.nextOffset !== undefined && <button className="cp-button" type="button" onClick={() => void load(data.nextOffset ?? 0)}>Load more</button>}
-    {detail && <ReviewWorkspace data={detail} busy={busy} error={error} onNext={nextId ? () => void open(nextId) : undefined} onBack={() => { ++detailRequest.current; setDetail(null); setError(""); }} onSibling={(id) => void open(id)}
-      onDecision={detail.item.review_token ? (decision, copy, notes, requestId) => action("review", { decision, revised_copy: copy, feedback_notes: notes, request_id: requestId }) : undefined}
+    {detail && <ReviewWorkspace data={detail} busy={busy} error={error} onNext={nextId ? () => void open(nextId) : undefined} onBack={() => { ++detailRequest.current; setDetail(null); setError(""); }} onSibling={(id) => void open(id)} substantiation={substantiation}
+      onDecision={detail.item.review_token && detail.item.status !== "draft" ? (decision, copy, notes, requestId) => action("review", { decision, revised_copy: copy, feedback_notes: notes, request_id: requestId }) : undefined}
       onResubmit={detail.canResubmit ? (copy, notes, requestId) => action("resubmit", { proposed_copy: copy, notes, request_id: requestId }) : undefined} />}
   </section>;
 }

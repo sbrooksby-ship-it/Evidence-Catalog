@@ -1,8 +1,8 @@
 export const pathCComplianceRules = {
   products: {
-    "Fruits & Veggies": { identities: ["ingredients of fruit and vegetable powder supplements"], ingredientCount: 31, blendMg: 4021 },
-    Fruits: { identities: ["fruit-powder supplements", "powdered fruit supplements", "ingredients of fruit powder supplements"], ingredientCount: 16, blendMg: 2011 },
-    Veggies: { identities: ["vegetable-powder supplements", "powdered vegetable supplements", "ingredients of vegetable powder supplements"], ingredientCount: 15, blendMg: 2010 },
+    "Fruits & Veggies": { identities: ["ingredients of fruit and vegetable supplements"], ingredientCount: 31, blendMg: 4021 },
+    Fruits: { identities: ["fruit-powder supplements", "powdered fruit supplements", "ingredients of fruit powder supplements", "ingredients of fruit supplements"], ingredientCount: 16, blendMg: 2011 },
+    Veggies: { identities: ["vegetable-powder supplements", "powdered vegetable supplements", "ingredients of vegetable powder supplements", "ingredients of vegetable supplements"], ingredientCount: 15, blendMg: 2010 },
     "Fiber & Spice": { identities: ["fiber and spice supplements"], ingredientCount: null, blendMg: null },
   },
   bannedTerms: [
@@ -28,6 +28,8 @@ export const COMPLIANCE_INSTRUCTIONS = `Compliance Officer's product-specific re
 - Path C must not claim physiological effects. Write original copy, not stock calibration examples. Do not infer ingredients or attributes.`;
 
 const CALIBRATION_COPY = [
+  "Add a convenient blend of ingredients of fruit and vegetable supplements to your daily routine",
+  "Complement your everyday active lifestyle with a thoughtfully crafted blend of ingredients of fruit and vegetable supplements in every capsule",
   "Add a convenient blend of ingredients of fruit and vegetable powder supplements to your daily routine",
   "Complement your everyday active lifestyle with a thoughtfully crafted blend of ingredients of fruit and vegetable powder supplements in every capsule",
   "Complement your daily routine with a blend of powdered fruit supplements crafted to fit seamlessly into your everyday lifestyle",
@@ -89,5 +91,6 @@ export function hasProductIdentity(copy: string, product: string | null): boolea
   const rules = pathCRulesFor(product);
   if (!rules) return true;
   const text = copy.toLowerCase().replace(/[‐‑‒–—]/g, "-").replace(/\s+/g, " ");
-  return rules.identities.some((identity) => text.includes(identity));
+  // "powder" is optional in the combined-SKU identity so existing and new claims both pass.
+  return rules.identities.some((identity) => text.includes(identity)) || (product === "Fruits & Veggies" && /ingredients of fruit and vegetable (?:powder )?supplements/.test(text));
 }

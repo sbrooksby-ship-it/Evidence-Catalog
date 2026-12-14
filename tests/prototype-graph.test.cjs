@@ -729,6 +729,7 @@ test("compliance redlines enforce banned wording and SKU-specific supplement ide
     ["Veggies", "Add powdered vegetable supplements to your daily routine."],
   ]) assert.equal(validPathCHeadline(headline, [], product), true, headline);
   assert.equal(validPathCHeadline("Add fruit capsules to your routine.", [], "Fruits"), false);
+  assert.equal(validPathCHeadline("Make ingredients of fruit and vegetable supplements part of your daily routine.", [], "Fruits & Veggies"), true);
   assert.equal(validPathCHeadline("Try powdered vegetable supplements.", [], "Fruits"), false);
   assert.equal(validPathCHeadline("Our fruit powder is convenient.", [], "Fruits"), false);
 });
@@ -1219,7 +1220,7 @@ for (const [selectedTrack, generalFails, graphFails, retryHeadline, rejectCopy, 
         assert.match(prompt, /Packed afternoons at work/);
         assert.match(prompt, /time of day, setting, or occasion/);
         writerCalls += 1;
-        const identity = "ingredients of fruit and vegetable powder supplements";
+        const identity = "ingredients of fruit and vegetable supplements";
         const copies = [`Try ${identity} for your routine.`, `Keep ${identity} close at hand.`, `Choose ${identity} for your day.`];
         if (refill) { copies[1] += " Exclude."; copies[2] += " Exclude."; }
         result = { options: copies.map((copy) => ({ copy, why: "A lifestyle idea." })) };
@@ -1236,7 +1237,7 @@ for (const [selectedTrack, generalFails, graphFails, retryHeadline, rejectCopy, 
       { url: "https://pubmed.ncbi.nlm.nih.gov/1/", title: "General review", markdown: `## Abstract\n${"Review of evidence. ".repeat(30)}` },
       { url: "https://pubmed.ncbi.nlm.nih.gov/2/", title: "Spinach trial", markdown: `## Abstract\n${"Randomized human trial of spinach and fatigue; n=40, 500 mg. ".repeat(9)}` },
     ] } });
-    if (target.includes("/rpc/match_scraped_content")) return Response.json([
+    if ((target.includes("/rpc/match_scraped_content") || target.includes("/rpc/match_study_chunks_light"))) return Response.json([
       { id: "approved", title: "Approved R&D", url: "rd-study://approved", content: "Approved spinach evidence.",
         source_type: "rd_study", approval_status: "approved", drive_url: "https://drive.google.com/approved",
         evidence_id: "EV-1", similarity: 0.9 },
@@ -1275,7 +1276,7 @@ for (const [selectedTrack, generalFails, graphFails, retryHeadline, rejectCopy, 
     assert.equal(completion.dual_track.marketing_context, "Packed afternoons at work");
     assert.ok(completion.supporting_study.indexOf("Spinach trial") < completion.supporting_study.indexOf("General review"));
     assert.match(completion.supporting_study, /Tested ingredients: Spinach\nDose: 500 mg\nForm \/ Preparation: freeze-dried whole powder\nAdministration route: Not reported\nStudy design: Human randomized controlled trial\nStudy type: human\nSample size: 40/);
-    const expectedCopy = rejectCopy ? "Make ingredients of fruit and vegetable powder supplements part of your daily routine." : "Try ingredients of fruit and vegetable powder supplements for your routine.";
+    const expectedCopy = rejectCopy ? "Make ingredients of fruit and vegetable supplements part of your daily routine." : "Try ingredients of fruit and vegetable supplements for your routine.";
     assert.equal(completion.dual_track.path_c.copy, expectedCopy);
     assert.equal(completion.dual_track.path_c_status, "available");
     assert.equal(completion.dual_track.path_c_alternatives.length, 2);
@@ -1500,7 +1501,7 @@ for (const [product, names, other] of [
     if (target === "https://api.firecrawl.dev/v2/search") return Response.json({ data: { web: [{
       url: "https://pubmed.ncbi.nlm.nih.gov/1/", title: "Mixed ingredient trial", markdown: `## Abstract\n${"Human randomized trial for fatigue. ".repeat(20)}`,
     }] } });
-    if (target.includes("/rpc/match_scraped_content") || target.includes("/rpc/traverse_entity_graph") || target.includes("/rpc/match_claims")
+    if ((target.includes("/rpc/match_scraped_content") || target.includes("/rpc/match_study_chunks_light")) || target.includes("/rpc/traverse_entity_graph") || target.includes("/rpc/match_claims")
       || target.includes("/rest/v1/claims?")) return Response.json([]);
     if (target.includes("/rest/v1/scraped_content")) return Response.json(target.includes("select=id") ? [{ id: "stored" }] : []);
     if (target.includes("/rpc/prototype_create_graph") || target.includes("/rest/v1/prototype_claim_graphs")) return new Response(null, { status: 204 });

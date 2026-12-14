@@ -2,7 +2,8 @@ import { hasProductIdentity, pathCRulesFor, prohibitedCopyTerms } from "./compli
 import { parseStudySources } from "./app/components/dossier-utils";
 import { REVIEW_HEADERS } from "./review-package";
 
-type Team = "Marketing" | "R&D" | "Compliance" | "Admin";
+type Team = "Marketing" | "R&D" | "Compliance" | "IA" | "Admin";
+type Attachment = { id: string; kind: "file" | "link"; name: string; url?: string; path?: string; content_type?: string; size?: number; note?: string; added_by: string; added_at: string };
 type Environment = {
   SUPABASE_URL?: string;
   NEXT_PUBLIC_SUPABASE_URL?: string;
@@ -21,8 +22,8 @@ type Dependencies = {
 type Actor = { email: string; teams: Team[]; google: boolean };
 type Item = {
   id: string; package_id: string; item_code: string; path_type: "Path A" | "Path C";
-  assigned_team: "R&D" | "Compliance"; proposed_copy: string; status: string;
-  stage_entered_at: string; review_token: string; created_at: string;
+  assigned_team: "R&D" | "Compliance" | "IA" | "Submitter"; proposed_copy: string; status: string;
+  stage_entered_at: string; review_token: string; created_at: string; substantiation_attachments: Attachment[];
 };
 type Package = {
   id: string; package_code: string; source_submission_id: string; sku: string;
@@ -81,7 +82,7 @@ function parseItem(value: unknown): Item {
     || typeof value.package_id !== "string" || !uuid.test(value.package_id)
     || typeof value.item_code !== "string" || !itemCode.test(value.item_code)
     || (value.path_type !== "Path A" && value.path_type !== "Path C")
-    || (value.assigned_team !== "R&D" && value.assigned_team !== "Compliance")
+    || (value.assigned_team !== "R&D" && value.assigned_team !== "Compliance" && value.assigned_team !== "IA" && value.assigned_team !== "Submitter")
     || typeof value.proposed_copy !== "string" || typeof value.status !== "string"
     || typeof value.stage_entered_at !== "string" || typeof value.review_token !== "string"
     || !uuid.test(value.review_token) || typeof value.created_at !== "string") {
@@ -89,7 +90,8 @@ function parseItem(value: unknown): Item {
   }
   return { id: value.id, package_id: value.package_id, item_code: value.item_code, path_type: value.path_type,
     assigned_team: value.assigned_team, proposed_copy: value.proposed_copy, status: value.status,
-    stage_entered_at: value.stage_entered_at, review_token: value.review_token, created_at: value.created_at };
+    stage_entered_at: value.stage_entered_at, review_token: value.review_token, created_at: value.created_at,
+    substantiation_attachments: Array.isArray(value.substantiation_attachments) ? value.substantiation_attachments.filter(record) as Attachment[] : [] };
 }
 
 function parsePackage(value: unknown): Package {
@@ -119,9 +121,13 @@ async function getPackage(env: Environment, id: string): Promise<Package> {
   return parsePackage(rows[0]);
 }
 
-function safeItem(item: Item): Omit<Item, "review_token"> {
-  const { review_token: _token, ...safe } = item;
+function safeItem(item: Item): Omit<Item, "review_token" | "substantiation_attachments"> {
+  const { review_token: _token, substantiation_attachments: _attachments, ...safe } = item;
   return safe;
+}
+
+function publicAttachments(item: Item): Array<Omit<Attachment, "path">> {
+  return item.substantiation_attachments.map(({ path: _path, ...entry }) => entry);
 }
 
 function sessionMethods(authorization: string): string[] {
@@ -158,13 +164,13 @@ export async function pipelineActor(request: Request, env: Environment): Promise
   }
   const email = user.email.trim().toLowerCase();
   const memberships = requireRows(await db(env, query("review_team_memberships", { email: `eq.${email}`, select: "team" })));
-  const teams = memberships.flatMap((entry): Team[] => entry.team === "Marketing" || entry.team === "R&D" || entry.team === "Compliance" || entry.team === "Admin" ? [entry.team] : []);
+  const teams = memberships.flatMap((entry): Team[] => entry.team === "Marketing" || entry.team === "R&D" || entry.team === "Compliance" || entry.team === "IA" || entry.team === "Admin" ? [entry.team] : []);
   if (!google && !teams.length) throw new PipelineError("Your account is not assigned to a review team.", 403);
   return { email, teams, google };
 }
 
 function canReview(actor: Actor, item: Item): boolean {
-  return actor.teams.includes("Admin") || actor.teams.includes(item.assigned_team);
+  return actor.teams.includes("Admin") || (item.status !== "draft" && actor.teams.includes(item.assigned_team as Team));
 }
 
 function canView(actor: Actor, item: Item, pkg: Package): boolean {
@@ -173,6 +179,48 @@ function canView(actor: Actor, item: Item, pkg: Package): boolean {
 
 function canResubmit(actor: Actor, pkg: Package): boolean {
   return pkg.submitter_email.toLowerCase() === actor.email || actor.teams.includes("Marketing") || actor.teams.includes("Admin");
+}
+
+const STOP_WORDS = new Set(["the", "and", "for", "with", "your", "our", "that", "this", "from", "into", "are", "can", "you", "all", "help", "helps", "supports", "support", "daily", "routine", "supplement", "supplements", "a", "an", "of", "to", "in", "on", "is", "it", "as", "by", "or", "be"]);
+function keywords(text: string): Set<string> {
+  return new Set(text.toLowerCase().replace(/[^a-z0-9]+/g, " ").split(" ")
+    .filter((word) => word.length > 2 && !STOP_WORDS.has(word)).map((word) => word.replace(/(?:ing|ed|es|s)$/, "")));
+}
+export function claimOverlap(input: string, existing: string): number {
+  const a = keywords(input); const b = keywords(existing);
+  if (a.size < 2 || !b.size) return 0;
+  let shared = 0;
+  a.forEach((word) => { if (b.has(word)) shared += 1; });
+  return shared < 2 ? 0 : shared / Math.min(a.size, b.size);
+}
+
+async function catalogMatches(env: Environment, actor: Actor, sku: string, text: string): Promise<Record<string, unknown>[]> {
+  const terms = Array.from(keywords(text)).sort((a, b) => b.length - a.length).slice(0, 4);
+  if (terms.length < 2) return [];
+  const rows = requireRows(await db(env, query("claim_items", {
+    select: "id,item_code,path_type,status,proposed_copy,assigned_team,review_packages!inner(sku,package_code,submitter_email)",
+    "review_packages.sku": `eq.${sku}`, status: "in.(approved,rd_review,compliance_review,ia_review,revisions_requested)",
+    or: `(${terms.map((term) => `proposed_copy.ilike.*${term}*`).join(",")})`,
+    order: "stage_entered_at.desc", limit: "5",
+  })));
+  const matches = rows.flatMap((row) => {
+    const pkg = Array.isArray(row.review_packages) ? row.review_packages[0] : row.review_packages;
+    if (typeof row.id !== "string" || typeof row.proposed_copy !== "string" || !record(pkg)) return [];
+    const score = claimOverlap(text, row.proposed_copy);
+    return score >= 0.5 ? [{ row, pkg, score }] : [];
+  }).sort((a, b) => (b.row.status === "approved" ? 1 : 0) - (a.row.status === "approved" ? 1 : 0) || b.score - a.score).slice(0, 3);
+  const approvedIds = matches.filter((match) => match.row.status === "approved").map((match) => String(match.row.id));
+  const approvals = approvedIds.length ? requireRows(await db(env, query("claim_reviews", {
+    select: "claim_item_id,revised_copy,created_at", claim_item_id: `in.(${approvedIds.join(",")})`, decision: "eq.approved", order: "created_at.desc",
+  }))) : [];
+  return matches.map(({ row, pkg }) => {
+    const approved = row.status === "approved";
+    const viewable = String(pkg.submitter_email).toLowerCase() === actor.email || actor.teams.includes("Admin") || actor.teams.includes(String(row.assigned_team) as Team);
+    const revised = approvals.find((entry) => entry.claim_item_id === row.id && typeof entry.revised_copy === "string" && entry.revised_copy.trim());
+    return { id: row.id, item_code: row.item_code, path_type: row.path_type, status: row.status, package_code: pkg.package_code,
+      copy: approved ? (revised?.revised_copy ?? row.proposed_copy) : viewable ? row.proposed_copy : null,
+      disclaimer: approved ? row.path_type === "Path A" ? DSHEA_DISCLAIMER : "Standard label identity required" : null, can_view: viewable };
+  });
 }
 
 async function bodyJson(request: Request): Promise<Record<string, unknown>> {
@@ -216,7 +264,7 @@ async function itemDetail(env: Environment, item: Item, pkg: Package, actor: Act
       snapshot.claim = { ...snapshot.claim, dual_track: dualTrack };
     }
   }
-  return { item: includeToken ? item : safeItem(item), package: { ...pkg, dossier_snapshot: snapshot },
+  return { item: { ...(includeToken ? { ...item, substantiation_attachments: undefined } : safeItem(item)), substantiation_attachments: publicAttachments(item) }, package: { ...pkg, dossier_snapshot: snapshot },
     canResubmit: canResubmit(actor, pkg), reviews: requireRows(reviewRows),
     revisions: requireRows(revisionRows), stages: requireRows(stageRows),
     siblings: requireRows(siblingRows).map(parseItem).filter((sibling) => canView(actor, sibling, pkg)).map(safeItem),
@@ -236,12 +284,67 @@ async function applyDecision(env: Environment, item: Item, email: string, body: 
   }) });
 }
 
+const UPLOAD_TYPES = new Set(["application/pdf", "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.ms-excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "text/plain", "text/csv", "image/png", "image/jpeg"]);
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+
+function storageUrl(env: Environment, path: string): { url: URL; key: string } {
+  const { url, key } = dbConfig(env);
+  return { url: new URL(`/storage/v1/object/claim-substantiation/${path}`, url), key };
+}
+
+function canSubstantiate(actor: Actor, item: Item): boolean {
+  return item.status === "rd_review" && (actor.teams.includes("R&D") || actor.teams.includes("Admin"));
+}
+
+async function attachSubstantiation(env: Environment, item: Item, actor: Actor, attachment: Attachment): Promise<void> {
+  if (!canSubstantiate(actor, item)) throw new PipelineError("Only R&D can add substantiation during R&D review.", 403);
+  await db(env, "rpc/add_substantiation_attachment", { method: "POST", body: JSON.stringify({
+    p_item_id: item.id, p_email: actor.email, p_attachment: attachment }) });
+}
+
+async function uploadSubstantiation(request: Request, env: Environment, item: Item, actor: Actor): Promise<Response> {
+  if (!canSubstantiate(actor, item)) throw new PipelineError("Only R&D can add substantiation during R&D review.", 403);
+  const type = (request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+  if (!UPLOAD_TYPES.has(type)) throw new PipelineError("Upload a PDF, Word, Excel, text, CSV, PNG or JPEG file.", 415);
+  if (Number(request.headers.get("content-length") ?? 0) > MAX_UPLOAD_BYTES) throw new PipelineError("Files must be 10 MB or smaller.", 413);
+  const bytes = await request.arrayBuffer();
+  if (!bytes.byteLength || bytes.byteLength > MAX_UPLOAD_BYTES) throw new PipelineError("Files must be between 1 byte and 10 MB.", 413);
+  let name = "";
+  try { name = decodeURIComponent(request.headers.get("x-file-name") ?? ""); } catch { name = ""; }
+  name = name.replace(/[^\w.\- ()]/g, "_").slice(0, 120).trim();
+  if (!name) throw new PipelineError("A file name is required.", 400);
+  const id = crypto.randomUUID();
+  const path = `${item.id}/${id}-${name.replace(/ /g, "_")}`;
+  const { url, key } = storageUrl(env, path);
+  const stored = await fetch(url, { method: "POST", headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": type, "x-upsert": "false" },
+    body: bytes, signal: AbortSignal.timeout(30_000) });
+  if (!stored.ok) throw new PipelineError("The file could not be stored.", 502);
+  await attachSubstantiation(env, item, actor, { id, kind: "file", name, path, content_type: type, size: bytes.byteLength, added_by: actor.email, added_at: new Date().toISOString() });
+  return json({ ok: true });
+}
+
+async function downloadSubstantiation(env: Environment, item: Item, fileId: string): Promise<Response> {
+  const attachment = item.substantiation_attachments.find((entry) => entry.id === fileId && entry.kind === "file" && typeof entry.path === "string");
+  if (!attachment?.path) throw new PipelineError("Attachment not found.", 404);
+  const { url, key } = storageUrl(env, attachment.path);
+  const stored = await fetch(url, { headers: { apikey: key, Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(30_000) });
+  if (!stored.ok || !stored.body) throw new PipelineError("The file could not be retrieved.", 502);
+  return new Response(stored.body, { headers: { "Content-Type": attachment.content_type || "application/octet-stream",
+    "Content-Disposition": `attachment; filename="${attachment.name.replace(/"/g, "")}"`, "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store" } });
+}
+
 export async function handlePipeline(request: Request, env: Environment): Promise<Response> {
   try {
     const actor = await pipelineActor(request, env);
     const url = new URL(request.url);
     const id = url.searchParams.get("id");
     if (request.method === "GET" && !id && url.searchParams.get("teams") === "1") return json({ teams: actor.teams });
+    if (request.method === "GET" && !id && url.searchParams.get("match") === "1") {
+      const sku = requireText(url.searchParams.get("sku"), "a product", 80);
+      const text = requireText(url.searchParams.get("q"), "claim text", 600);
+      return json({ matches: await catalogMatches(env, actor, sku, text) });
+    }
     if (request.method === "GET" && !id) {
       const offset = Number(url.searchParams.get("offset") ?? 0);
       if (!Number.isInteger(offset) || offset < 0 || offset > 100_000) throw new PipelineError("Invalid pipeline page.", 400);
@@ -266,11 +369,39 @@ export async function handlePipeline(request: Request, env: Environment): Promis
     const pkg = await getPackage(env, item.package_id);
     if (request.method === "GET") {
       if (!canView(actor, item, pkg)) throw new PipelineError("Review item not found.", 404);
+      const fileId = url.searchParams.get("file");
+      if (fileId) return downloadSubstantiation(env, item, fileId);
       return json(await itemDetail(env, item, pkg, actor, canReview(actor, item)));
     }
     if (request.method !== "POST") throw new PipelineError("Method not allowed.", 405);
-    if (!canResubmit(actor, pkg)) throw new PipelineError("Only the submitter, Marketing, or an Admin can resubmit this item.", 403);
+    if (url.searchParams.get("upload") === "1") {
+      if (!canView(actor, item, pkg)) throw new PipelineError("Review item not found.", 404);
+      return uploadSubstantiation(request, env, item, actor);
+    }
     const body = await bodyJson(request);
+    if (body.action === "attach_link") {
+      if (!canView(actor, item, pkg)) throw new PipelineError("Review item not found.", 404);
+      const link = requireText(body.url, "a study URL", 2000);
+      let parsed: URL;
+      try { parsed = new URL(link); } catch { throw new PipelineError("Enter a valid study URL.", 400); }
+      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") throw new PipelineError("Study links must use http or https.", 400);
+      await attachSubstantiation(env, item, actor, { id: crypto.randomUUID(), kind: "link", name: requireText(body.title || parsed.hostname, "a title", 200),
+        url: parsed.toString(), note: requireText(body.note ?? "", "a note", 1000, true), added_by: actor.email, added_at: new Date().toISOString() });
+      return json({ ok: true });
+    }
+    if (body.action === "route") {
+      if (!actor.teams.includes("Admin")) throw new PipelineError("Only an Admin can route draft claims.", 403);
+      const target = body.target;
+      if (target !== "R&D" && target !== "Compliance" && target !== "IA") throw new PipelineError("Choose R&D, Compliance or IA.", 400);
+      if (item.status !== "draft") throw new PipelineError("Only draft claims can be routed.", 409);
+      if (target === "R&D" && item.path_type !== "Path A") throw new PipelineError("Only Path A claims go through R&D review.", 422);
+      await db(env, "rpc/route_claim_item", { method: "POST", body: JSON.stringify({
+        p_item_id: item.id, p_request_id: requestId(body.request_id), p_email: actor.email, p_target: target,
+        p_expected_stage: requireText(body.expected_stage, "stage timestamp", 80),
+      }) });
+      return json({ ok: true, sync: "queued" });
+    }
+    if (!canResubmit(actor, pkg)) throw new PipelineError("Only the submitter, Marketing, or an Admin can resubmit this item.", 403);
     const copy = requireText(body.proposed_copy, "revised copy", 500);
     if (item.path_type === "Path C" && (prohibitedCopyTerms(copy, pkg.sku).length || !hasProductIdentity(copy, pkg.sku))) {
       throw new PipelineError("The revised Path C copy does not meet the current wording rules.", 422);
@@ -382,7 +513,8 @@ function sheetRows(value: unknown): unknown[][] {
   return Array.isArray(value.values) ? value.values : [];
 }
 
-async function ensureItemSheet(id: string, token: string): Promise<void> {
+// Returns true when the tab also carries an optional Notified_At column (P) that must be reset on every stage change.
+async function ensureItemSheet(id: string, token: string): Promise<boolean> {
   const metadata = await googleJson(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(id)}?fields=sheets.properties.title`, token);
   if (!record(metadata) || !Array.isArray(metadata.sheets)) throw new Error("Could not read spreadsheet tabs.");
   const exists = metadata.sheets.some((sheet: unknown) => record(sheet) && record(sheet.properties) && sheet.properties.title === "Claim Items");
@@ -391,14 +523,18 @@ async function ensureItemSheet(id: string, token: string): Promise<void> {
       method: "POST", body: JSON.stringify({ requests: [{ addSheet: { properties: { title: "Claim Items" } } }] }),
     });
   }
-  const headers = sheetRows(await googleJson(googleRange(id, "'Claim Items'!A1:O1"), token))[0] ?? [];
+  const headers = sheetRows(await googleJson(googleRange(id, "'Claim Items'!A1:P1"), token))[0] ?? [];
   if (!headers.length) {
     await googleJson(`${googleRange(id, "'Claim Items'!A1:O1")}?valueInputOption=RAW`, token, {
       method: "PUT", body: JSON.stringify({ majorDimension: "ROWS", values: [ITEM_SHEET_HEADERS] }),
     });
-  } else if (headers.length !== ITEM_SHEET_HEADERS.length || ITEM_SHEET_HEADERS.some((header, index) => headers[index] !== header)) {
+    return false;
+  }
+  const extra = headers.length === ITEM_SHEET_HEADERS.length + 1 && headers[ITEM_SHEET_HEADERS.length] === "Notified_At";
+  if ((headers.length !== ITEM_SHEET_HEADERS.length && !extra) || ITEM_SHEET_HEADERS.some((header, index) => headers[index] !== header)) {
     throw new Error("Claim Items headers do not match the required columns.");
   }
+  return extra;
 }
 
 function portalOrigin(env: Environment): string {
@@ -419,7 +555,8 @@ function reviewLink(env: Environment, item: Item): string {
 async function packageLinks(env: Environment, pkg: Package): Promise<string[]> {
   const items = requireRows(await db(env, query("claim_items", { package_id: `eq.${pkg.id}`, select: "*", order: "created_at.asc,item_code.asc" }))).map(parseItem);
   if (!items.length) throw new Error("The review package has no claim items.");
-  return items.map((item) => reviewLink(env, item));
+  // Draft items are not routed yet, so no review link (and no notification) is published for them.
+  return items.filter((item) => item.status !== "draft").map((item) => reviewLink(env, item));
 }
 
 async function writePackageLinks(id: string, token: string, rowNumber: number, links: string[]): Promise<void> {
@@ -505,21 +642,27 @@ async function syncPackageSheet(env: Environment, pkg: Package, token: string): 
 async function syncItemSheet(env: Environment, item: Item, pkg: Package, token: string, reviewId: string | null = null): Promise<void> {
   const id = env.RD_SHEET_ID;
   if (!id) throw new Error("RD_SHEET_ID is not configured.");
-  await ensureItemSheet(id, token);
+  const notifiedColumn = await ensureItemSheet(id, token);
   const [reviews, drafts] = await Promise.all([
     db(env, query("claim_reviews", { claim_item_id: `eq.${item.id}`, select: "reviewer_email,revised_copy,feedback_notes,created_at", order: "created_at.desc", limit: "1" })),
     db(env, query("claim_review_drafts", { claim_item_id: `eq.${item.id}`, select: "reviewer_email,revised_copy,feedback_notes,updated_at", limit: "1" })),
   ]);
   const review = requireRows(reviews)[0];
   const draft = requireRows(drafts)[0];
-  const current = item.status === "rd_review" || item.status === "compliance_review" ? draft : review;
+  const current = item.status === "rd_review" || item.status === "compliance_review" || item.status === "ia_review" ? draft : review;
   const row = [item.item_code, pkg.package_code, pkg.sku, item.path_type, item.assigned_team, item.proposed_copy,
     item.status, item.stage_entered_at, pkg.submitter_name, reviewLink(env, item), current?.revised_copy ?? "",
     current?.feedback_notes ?? "", current?.reviewer_email ?? "", current?.created_at ?? "", "Synced"];
-  const existing = sheetRows(await googleJson(googleRange(id, "'Claim Items'!A2:O"), token));
+  const existing = sheetRows(await googleJson(googleRange(id, "'Claim Items'!A2:P"), token));
   const positions = existing.flatMap((entry, index) => entry[0] === item.item_code ? [index + 2] : []);
   if (positions.length > 1) throw new Error(`Claim Items has duplicate rows for ${item.item_code}.`);
-  const range = positions.length ? `'Claim Items'!A${positions[0]}:O${positions[0]}` : "'Claim Items'!A:O";
+  if (notifiedColumn) {
+    // A new stage clears Notified_At so the next team's email automation fires; an unchanged stage keeps it.
+    const previous = positions.length ? existing[positions[0] - 2] : null;
+    row.push(previous && previous[6] === item.status ? previous[15] ?? "" : "");
+  }
+  const last = notifiedColumn ? "P" : "O";
+  const range = positions.length ? `'Claim Items'!A${positions[0]}:${last}${positions[0]}` : `'Claim Items'!A:${last}`;
   const suffix = positions.length ? "?valueInputOption=RAW" : ":append?valueInputOption=RAW&insertDataOption=INSERT_ROWS";
   const result = await googleJson(`${googleRange(id, range)}${suffix}`, token, {
     method: positions.length ? "PUT" : "POST", body: JSON.stringify({ majorDimension: "ROWS", values: [row] }),
@@ -539,9 +682,11 @@ async function syncItemSheet(env: Environment, item: Item, pkg: Package, token: 
 export const CLAIMS_MATRIX_HEADERS = ["Claim ID", "Product", "Claim Type", "Exact Approved Wording", "Supporting Evidence IDs",
   "Required Context & Limitations", "Required Disclaimer", "Approved Channels", "Brand Policy Reference",
   "Scientific Reviewer", "Compliance Reviewer", "Verification Status"] as const;
+const IA_MATRIX_HEADER = "IA Brand Reviewer";
 const DSHEA_DISCLAIMER = "*These statements have not been evaluated by the Food and Drug Administration. This product is not intended to diagnose, treat, cure, or prevent any disease.";
 
-async function ensureMatrixSheet(id: string, token: string): Promise<void> {
+// Returns true when column M ("IA Brand Reviewer") belongs to us; any other content there is left alone.
+async function ensureMatrixSheet(id: string, token: string): Promise<boolean> {
   const metadata = await googleJson(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(id)}?fields=sheets.properties.title`, token);
   if (!record(metadata) || !Array.isArray(metadata.sheets)) throw new Error("Could not read spreadsheet tabs.");
   if (!metadata.sheets.some((sheet: unknown) => record(sheet) && record(sheet.properties) && sheet.properties.title === "Claims Matrix")) {
@@ -549,14 +694,24 @@ async function ensureMatrixSheet(id: string, token: string): Promise<void> {
       method: "POST", body: JSON.stringify({ requests: [{ addSheet: { properties: { title: "Claims Matrix" } } }] }),
     });
   }
-  const headers = sheetRows(await googleJson(googleRange(id, "'Claims Matrix'!A1:L1"), token))[0] ?? [];
+  const headers = sheetRows(await googleJson(googleRange(id, "'Claims Matrix'!A1:M1"), token))[0] ?? [];
   if (!headers.length) {
-    await googleJson(`${googleRange(id, "'Claims Matrix'!A1:L1")}?valueInputOption=RAW`, token, {
-      method: "PUT", body: JSON.stringify({ majorDimension: "ROWS", values: [CLAIMS_MATRIX_HEADERS] }),
+    await googleJson(`${googleRange(id, "'Claims Matrix'!A1:M1")}?valueInputOption=RAW`, token, {
+      method: "PUT", body: JSON.stringify({ majorDimension: "ROWS", values: [[...CLAIMS_MATRIX_HEADERS, IA_MATRIX_HEADER]] }),
     });
-  } else if (CLAIMS_MATRIX_HEADERS.some((header, index) => headers[index] !== header)) {
+    return true;
+  }
+  if (CLAIMS_MATRIX_HEADERS.some((header, index) => headers[index] !== header)) {
     throw new Error("Claims Matrix headers do not match the required columns.");
   }
+  if (headers[12] === IA_MATRIX_HEADER) return true;
+  if (headers[12] === undefined || headers[12] === "") {
+    await googleJson(`${googleRange(id, "'Claims Matrix'!M1")}?valueInputOption=RAW`, token, {
+      method: "PUT", body: JSON.stringify({ majorDimension: "ROWS", values: [[IA_MATRIX_HEADER]] }),
+    });
+    return true;
+  }
+  return false;
 }
 
 function nextMatrixClaimId(codes: unknown[], code: string): string {
@@ -575,8 +730,9 @@ async function syncClaimsMatrix(env: Environment, item: Item, pkg: Package, revi
   const reviews = requireRows(await db(env, query("claim_reviews", { claim_item_id: `eq.${item.id}`, decision: "eq.approved", select: "id,reviewer_role,reviewer_email,revised_copy,feedback_notes,created_at", order: "created_at.desc" })));
   const approval = reviews.find((review) => review.id === reviewId);
   if (!approval) throw new Error("Approval event is missing or is not an approval.");
-  if (item.status !== "approved") return;
-  await ensureMatrixSheet(id, token);
+  // Only the final (IA) approval locks a claim; earlier stage approvals never export.
+  if (item.status !== "approved" || approval.reviewer_role !== "IA") return;
+  const iaColumn = await ensureMatrixSheet(id, token);
   const existing = requireRows(await db(env, query("claims_matrix_exports", { claim_review_id: `eq.${reviewId}`, select: "claim_id", limit: "1" })))[0];
   const codes = sheetRows(await googleJson(googleRange(id, "'Claims Matrix'!A2:A"), token)).map((row) => row[0]);
   let claimId: string;
@@ -595,8 +751,9 @@ async function syncClaimsMatrix(env: Environment, item: Item, pkg: Package, revi
   const wording = (typeof approval.revised_copy === "string" && approval.revised_copy.trim()) || item.proposed_copy;
   const snapshot = record(pkg.dossier_snapshot) ? pkg.dossier_snapshot : {};
   const claim = record(snapshot.claim) ? snapshot.claim : {};
-  const studies = Array.from(new Set(parseStudySources(typeof claim.supporting_study === "string" ? claim.supporting_study : null, null)
-    .map((study) => study.evidenceId || study.title).filter(Boolean)));
+  const studies = Array.from(new Set([...parseStudySources(typeof claim.supporting_study === "string" ? claim.supporting_study : null, null)
+    .map((study) => study.evidenceId || study.title).filter(Boolean),
+    ...item.substantiation_attachments.map((entry) => `R&D substantiation: ${entry.name}`)]));
   const firstRevision = requireRows(await db(env, query("claim_item_revisions", { claim_item_id: `eq.${item.id}`, select: "previous_copy", order: "created_at.asc", limit: "1" })))[0];
   const copies = new Set([item.proposed_copy, wording, typeof firstRevision?.previous_copy === "string" ? firstRevision.previous_copy : ""]);
   const screening = (Array.isArray(snapshot.screening) ? snapshot.screening : []).filter((entry): entry is Record<string, unknown> =>
@@ -606,7 +763,7 @@ async function syncClaimsMatrix(env: Environment, item: Item, pkg: Package, revi
   const identity = pathLetter === "C" ? pathCRulesFor(pkg.sku)?.identities : null;
   const normalized = wording.toLowerCase().replace(/[‐‑‒–—]/g, "-").replace(/\s+/g, " ");
   const policy = identity ? `Statement of Identity: "${identity.find((value) => normalized.includes(value)) ?? identity.join('" or "')}"` : "DSHEA / FTC Substantiation Policy";
-  const approver = (role: "R&D" | "Compliance") => {
+  const approver = (role: "R&D" | "Compliance" | "IA") => {
     const match = reviews.find((review) => review.reviewer_role === role && typeof review.reviewer_email === "string");
     return typeof match?.reviewer_email === "string" ? match.reviewer_email : item.assigned_team === role && typeof approval.reviewer_email === "string" ? approval.reviewer_email : "N/A";
   };
@@ -614,10 +771,10 @@ async function syncClaimsMatrix(env: Environment, item: Item, pkg: Package, revi
   const row = [claimId, pkg.sku, pathLetter === "A" ? "Path A — Structure/Function" : "Path C — Routine / Identity", wording,
     studies.length ? studies.join("; ") : pathLetter === "C" ? "None (Path C routine claim)" : "See R&D Dossier", context,
     pathLetter === "A" ? DSHEA_DISCLAIMER : "Standard label identity required", pkg.channel, policy,
-    approver("R&D"), approver("Compliance"), `Approved & Locked (${approvedAt})`];
+    approver("R&D"), approver("Compliance"), `Approved & Locked (${approvedAt})`, ...(iaColumn ? [approver("IA")] : [])];
   const fresh = sheetRows(await googleJson(googleRange(id, "'Claims Matrix'!A2:A"), token)).map((entry) => entry[0]);
   if (fresh.includes(claimId)) return;
-  const result = await googleJson(`${googleRange(id, "'Claims Matrix'!A:L")}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, token, {
+  const result = await googleJson(`${googleRange(id, iaColumn ? "'Claims Matrix'!A:M" : "'Claims Matrix'!A:L")}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, token, {
     method: "POST", body: JSON.stringify({ majorDimension: "ROWS", values: [row] }),
   });
   if (!record(result) || !record(result.updates) || result.updates.updatedRows !== 1) throw new Error("The Claims Matrix append was not confirmed.");

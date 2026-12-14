@@ -195,6 +195,19 @@ const supabase: SupabaseClient | null = supabaseUrl && supabaseAnonKey
   ? createClient(supabaseUrl, supabaseAnonKey)
   : null;
 
+type CatalogMatch = { id: string; item_code: string; path_type: string; status: string; package_code: string; copy: string | null; disclaimer: string | null; can_view: boolean };
+
+function parseCatalogMatches(value: unknown): CatalogMatch[] {
+  if (!value || typeof value !== "object" || !("matches" in value) || !Array.isArray(value.matches)) return [];
+  return value.matches.flatMap((entry: unknown): CatalogMatch[] => {
+    if (!entry || typeof entry !== "object") return [];
+    const row = entry as Record<string, unknown>;
+    return typeof row.id === "string" && typeof row.item_code === "string" && typeof row.path_type === "string" && typeof row.status === "string" && typeof row.package_code === "string"
+      ? [{ id: row.id, item_code: row.item_code, path_type: row.path_type, status: row.status, package_code: row.package_code,
+        copy: typeof row.copy === "string" ? row.copy : null, disclaimer: typeof row.disclaimer === "string" ? row.disclaimer : null, can_view: row.can_view === true }] : [];
+  });
+}
+
 async function authenticatedHeaders(): Promise<Record<string, string>> {
   if (!supabase) throw new Error("Supabase is not configured.");
   const { data, error } = await supabase.auth.getSession();
@@ -229,6 +242,10 @@ export default function MarketingWorkspace() {
   const [recentThreadsInitialized, setRecentThreadsInitialized] = useState(false);
   const [activeThreadId, setActiveThreadId] = useState("main");
   const [pipelineOpen, setPipelineOpen] = useState(false);
+  const [pipelineItemId, setPipelineItemId] = useState<string | undefined>();
+  const [catalogMatches, setCatalogMatches] = useState<CatalogMatch[]>([]);
+  const [catalogDismissed, setCatalogDismissed] = useState("");
+  const [catalogQuery, setCatalogQuery] = useState("");
   const [pipelineView, setPipelineView] = useState<"board" | "queue">("board");
   const [reviewAccess, setReviewAccess] = useState(false);
   const [selectedClaimId, setSelectedClaimId] = useState("");
@@ -421,11 +438,25 @@ export default function MarketingWorkspace() {
         const response = await fetch("/api/claim-pipeline?teams=1", { headers: await authenticatedHeaders() });
         const body: unknown = await response.json();
         const teams = body && typeof body === "object" && "teams" in body && Array.isArray(body.teams) ? body.teams : [];
-        if (active) setReviewAccess(teams.some((team) => team === "R&D" || team === "Compliance" || team === "Admin"));
+        if (active) setReviewAccess(teams.some((team) => team === "R&D" || team === "Compliance" || team === "IA" || team === "Admin"));
       } catch { /* the queue entry simply stays hidden */ }
     })();
     return () => { active = false; };
   }, [signedInEmail]);
+
+  const catalogText = (claim.trim() || chatInput.trim()).slice(0, 600);
+  useEffect(() => {
+    setCatalogMatches([]);
+    if (!signedInEmail || catalogQuery.length < 8 || !claimProduct) return;
+    let active = true;
+    void (async () => {
+      try {
+        const response = await fetch(`/api/claim-pipeline?match=1&sku=${encodeURIComponent(claimProduct)}&q=${encodeURIComponent(catalogQuery)}`, { headers: await authenticatedHeaders() });
+        if (response.ok && active) setCatalogMatches(parseCatalogMatches(await response.json()));
+      } catch { /* the duplicate check is advisory */ }
+    })();
+    return () => { active = false; };
+  }, [signedInEmail, catalogQuery, claimProduct]);
 
   async function toggleGoogleSignIn() {
     if (!supabase) {
@@ -1015,7 +1046,7 @@ export default function MarketingWorkspace() {
       </aside>
 
       <main className="fd-main">
-        {pipelineOpen ? <ClaimPipeline key={pipelineView} view={reviewAccess ? pipelineView : "board"} headers={authenticatedHeaders} onClose={() => setPipelineOpen(false)} /> : <>
+        {pipelineOpen ? <ClaimPipeline key={`${pipelineView}-${pipelineItemId ?? ""}`} initialItemId={pipelineItemId} view={reviewAccess ? pipelineView : "board"} headers={authenticatedHeaders} onClose={() => { setPipelineOpen(false); setPipelineItemId(undefined); }} /> : <>
         <div className="fd-topline">
           <div className="fd-breadcrumb"><span>Campaign workspace</span><b>/</b><strong>01</strong></div>
           <div className="fd-user-area">
@@ -1117,17 +1148,27 @@ export default function MarketingWorkspace() {
                 </div>)}
                 {chatLoading && <div className="fd-chat-message is-assistant" role="status"><Sparkles aria-hidden="true" /><p>Thinking through the claim…</p></div>}
               </div>
-              <form className="fd-chat-compose" onSubmit={sendChatMessage}>
+              <form className="fd-chat-compose" onSubmit={(event) => { setCatalogQuery(catalogText); void sendChatMessage(event); }}>
                 <label className="fd-sr-only" htmlFor="claim-chat-input">Message Ivy</label>
-                <textarea id="claim-chat-input" value={chatInput} onChange={(event) => setChatInput(event.target.value)} placeholder="Describe the product benefit or claim you want to explore..." maxLength={3000} required />
+                <textarea id="claim-chat-input" onBlur={() => setCatalogQuery(catalogText)} value={chatInput} onChange={(event) => setChatInput(event.target.value)} placeholder="Describe the product benefit or claim you want to explore..." maxLength={3000} required />
                 <button type="submit" aria-label="Send message" disabled={chatLoading || !chatInput.trim() || !claimProduct}><Send aria-hidden="true" /></button>
               </form>
               <p className="fd-chat-foot">AI brainstorming is not legal advice. Claims need human review.</p>
             </div>
+            {catalogMatches.length > 0 && catalogDismissed !== `${claimProduct}|${catalogQuery}` && <div className="fd-catalog-matches" role="status">
+              {catalogMatches.map((match) => <div className={`fd-catalog-card${match.status === "approved" ? " is-approved" : ""}`} key={match.id}>
+                <strong>{match.status === "approved" ? "Existing Approved Claim Found" : "Already in Review"}: {match.item_code}</strong>
+                <span>{match.package_code} · {match.path_type}{match.status === "approved" ? "" : ` · ${match.status.replace(/_/g, " ")}`}</span>
+                {match.copy && <blockquote>“{match.copy}”</blockquote>}
+                {match.disclaimer && <small>{match.disclaimer}</small>}
+                <div>{match.can_view ? <button type="button" onClick={() => { setPipelineItemId(match.id); setPipelineOpen(true); }}>{match.status === "approved" ? "View Dossier" : "Open active review"}</button> : <small>Open it from the pipeline if you have access.</small>}
+                  {match.status === "approved" && <button type="button" className="is-secondary" onClick={() => setCatalogDismissed(`${claimProduct}|${catalogQuery}`)}>Generate New Variant Anyway</button>}</div>
+              </div>)}
+            </div>}
             {(claim || (!chatLoading && chatMessages.some((message) => message.role === "user"))) && <div className="fd-form fd-claim-review">
               <label className="fd-field fd-claim-field">
                 <span className="fd-field-head"><span className="fd-field-label">Proposed claim</span><span className="fd-field-meta">{claim.length} / 180</span></span>
-                <textarea value={claim} onChange={(event) => setClaim(event.target.value)} maxLength={180} placeholder="Type a claim, or let Ivy suggest one above..." required />
+                <textarea value={claim} onBlur={() => setCatalogQuery(catalogText)} onChange={(event) => setClaim(event.target.value)} maxLength={180} placeholder="Type a claim, or let Ivy suggest one above..." required />
               </label>
               <button
                 className="fd-find-studies"

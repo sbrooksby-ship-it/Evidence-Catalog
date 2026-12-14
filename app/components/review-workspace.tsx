@@ -1,19 +1,22 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, ClipboardCheck, FileText, FlaskConical, Leaf, Printer, RotateCcw, ShieldCheck, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, ClipboardCheck, Download, FileText, FlaskConical, Leaf, Link2, Printer, RotateCcw, ShieldCheck, Upload, X } from "lucide-react";
 import PrintDossier, { type PrintableDossier } from "./print-dossier";
 import { parseStudySources, reportField } from "./dossier-utils";
+import { hasProductIdentity, pathCRulesFor, prohibitedCopyTerms } from "../../compliance-policy";
 import { formCompatibilityLabel, matchedTrialDoses, type SummaryEdge, type SummaryNode } from "./evidence-chain-summary";
 
-type Item = { id: string; item_code: string; path_type: string; assigned_team: string; proposed_copy: string; status: string; stage_entered_at: string; review_token?: string };
+export type Attachment = { id: string; kind: "file" | "link"; name: string; url?: string; content_type?: string; size?: number; note?: string; added_by: string; added_at: string };
+type Item = { id: string; item_code: string; path_type: string; assigned_team: string; proposed_copy: string; status: string; stage_entered_at: string; review_token?: string; substantiation_attachments?: Attachment[] };
+export type Substantiation = { canEdit: boolean; onUpload: (file: File) => Promise<void>; onLink: (title: string, url: string, note: string) => Promise<void>; onDownload: (id: string, name: string) => Promise<void> };
 type Event = { created_at: string; decision?: string; reviewer_role?: string; reviewer_email?: string; proposed_copy?: string; revised_copy?: string | null; feedback_notes?: string; actor_email?: string; previous_copy?: string; notes?: string };
 type Stage = { changed_at: string; from_status: string; to_status: string };
 export type ReviewDetail = PrintableDossier & { item: Item; package: PrintableDossier["package"] & { department: string; original_marketing_input: string; google_doc_url?: string | null };
   reviews: Event[]; revisions: Event[]; stages: Stage[]; siblings: Item[]; canResubmit: boolean };
 type Decision = "approved" | "revisions_requested" | "rejected";
 type Props = { data: ReviewDetail; onBack: () => void; onSibling: (id: string) => void; onNext?: () => void; onDecision?: (decision: Decision, copy: string, notes: string, requestId: string) => Promise<void>;
-  onResubmit?: (copy: string, notes: string, requestId: string) => Promise<void>; error?: string; busy?: boolean };
+  onResubmit?: (copy: string, notes: string, requestId: string) => Promise<void>; substantiation?: Substantiation; error?: string; busy?: boolean };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const text = (value: unknown): string => typeof value === "string" && value.trim() ? value.trim() : "Not reported";
@@ -25,11 +28,44 @@ function sourceUrl(value: unknown): string | null {
   try { const url = new URL(value); return ["http:", "https:"].includes(url.protocol) ? url.toString() : null; } catch { return null; }
 }
 
+const approveLabel: Record<string, string> = { rd_review: "Approve & Send to Compliance", compliance_review: "Approve & Send to IA", ia_review: "Approve & Lock" };
+const sizeText = (bytes?: number) => bytes ? bytes > 1_048_576 ? `${(bytes / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB` : "";
+
+function SubstantiationPanel({ attachments, tools, status, busy }: { attachments: Attachment[]; tools?: Substantiation; status: string; busy?: boolean }) {
+  const [title, setTitle] = useState(""); const [url, setUrl] = useState(""); const [note, setNote] = useState("");
+  const [over, setOver] = useState(false); const [working, setWorking] = useState(false); const [problem, setProblem] = useState("");
+  const editable = Boolean(tools?.canEdit) && status === "rd_review";
+  if (!editable && !attachments.length) return null;
+  async function run(task: () => Promise<void>) {
+    setWorking(true); setProblem("");
+    try { await task(); } catch (reason) { setProblem(reason instanceof Error ? reason.message : "That did not save."); } finally { setWorking(false); }
+  }
+  const files = (list: FileList | null) => { const file = list?.[0]; if (file && tools) void run(() => tools.onUpload(file)); };
+  return <section className="rw-card rw-substantiation"><SectionTitle icon={FlaskConical} eyebrow="R&D EVIDENCE" title="R&D Substantiation & Study Upload" />
+    {editable && tools && <div className="rw-sub-form">
+      <label className={`rw-dropzone${over ? " is-over" : ""}`} onDragOver={(event) => { event.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
+        onDrop={(event) => { event.preventDefault(); setOver(false); files(event.dataTransfer.files); }}>
+        <Upload size={20} /><strong>Drop a study or document here</strong><small>PDF, Word, Excel, text, CSV, PNG or JPEG · 10 MB maximum</small>
+        <input type="file" disabled={busy || working} accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,.csv,.png,.jpg,.jpeg" onChange={(event) => { files(event.target.files); event.target.value = ""; }} /></label>
+      <div className="rw-sub-link"><input value={title} maxLength={200} placeholder="Citation or study title" onChange={(event) => setTitle(event.target.value)} />
+        <input value={url} maxLength={2000} placeholder="https://study-link" onChange={(event) => setUrl(event.target.value)} />
+        <input value={note} maxLength={1000} placeholder="Note for Compliance and IA (optional)" onChange={(event) => setNote(event.target.value)} />
+        <button type="button" disabled={busy || working || !url.trim()} onClick={() => void run(async () => { await tools.onLink(title.trim(), url.trim(), note.trim()); setTitle(""); setUrl(""); setNote(""); })}><Link2 size={14} /> Add link</button></div>
+      {problem && <p className="rw-error" role="alert">{problem}</p>}</div>}
+    {attachments.length ? <div className="rw-sub-list">{attachments.map((entry) => { const link = entry.kind === "link" ? sourceUrl(entry.url) : null;
+      return <article key={entry.id} className="rw-sub-card"><span className="rw-section-icon">{entry.kind === "file" ? <FileText size={16} /> : <Link2 size={16} />}</span>
+        <div><strong>{entry.name}</strong><small>{entry.kind === "file" ? `File ${sizeText(entry.size)}`.trim() : "Study link"} · added by {entry.added_by}</small>{entry.note && <p>{entry.note}</p>}</div>
+        {entry.kind === "file" ? <button type="button" disabled={!tools} onClick={() => tools && void run(() => tools.onDownload(entry.id, entry.name))}><Download size={14} /> Download</button>
+          : link ? <a href={link} target="_blank" rel="noreferrer">Open <ArrowUpRight size={13} /></a> : null}</article>; })}</div>
+      : <p className="rw-empty">No substantiation has been attached yet. Add files, links or notes before approving.</p>}
+    {!editable && problem && <p className="rw-error" role="alert">{problem}</p>}</section>;
+}
+
 function SectionTitle({ icon: Icon, eyebrow, title }: { icon: typeof FileText; eyebrow: string; title: string }) {
   return <div className="rw-section-title"><span className="rw-section-icon"><Icon size={18} /></span><div><span className="rw-eyebrow">{eyebrow}</span><h2>{title}</h2></div></div>;
 }
 
-export default function ReviewWorkspace({ data, onBack, onSibling, onNext, onDecision, onResubmit, error, busy }: Props) {
+export default function ReviewWorkspace({ data, onBack, onSibling, onNext, onDecision, onResubmit, substantiation, error, busy }: Props) {
   const [copy, setCopy] = useState(data.item.proposed_copy);
   const [notes, setNotes] = useState("");
   const [localError, setLocalError] = useState("");
@@ -90,7 +126,13 @@ export default function ReviewWorkspace({ data, onBack, onSibling, onNext, onDec
     ...data.revisions.map((event) => ({ time: event.created_at, title: "Revision resubmitted", actor: event.actor_email, copy: event.revised_copy, notes: event.notes })),
     ...data.stages.map((stage) => ({ time: stage.changed_at, title: `${statusText(stage.from_status)} → ${statusText(stage.to_status)}`, actor: undefined, copy: undefined, notes: undefined })),
   ].sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
-  const reviewable = data.item.status === "rd_review" || data.item.status === "compliance_review";
+  const pathA = data.item.path_type === "Path A";
+  const identityRequired = pathCRulesFor(data.package.sku)?.identities ?? null;
+  const identityOk = hasProductIdentity(data.item.proposed_copy, data.package.sku);
+  const banned = prohibitedCopyTerms(data.item.proposed_copy, data.package.sku);
+  const needsRedline = !identityOk || banned.length > 0;
+  const reviewable = data.item.status === "rd_review" || data.item.status === "compliance_review" || data.item.status === "ia_review";
+  const returnTeam = [...data.reviews].reverse().find((event) => event.decision === "revisions_requested")?.reviewer_role ?? (pathA ? "R&D" : "Compliance");
   async function submit(decision: Decision | "resubmit") {
     if (submitting.current) return;
     const changed = copy.trim() !== data.item.proposed_copy.trim();
@@ -121,10 +163,12 @@ export default function ReviewWorkspace({ data, onBack, onSibling, onNext, onDec
           <blockquote>“{data.item.proposed_copy}”</blockquote><div className="rw-context"><span>ORIGINAL MARKETING INPUT</span><p>{data.package.original_marketing_input || "Not provided."}</p></div>
           <dl className="rw-metadata">{[["Product", data.package.sku], ["Channel", data.package.channel], ["Department", data.package.department], ["Submitted by", data.package.submitter_name]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || "Not reported"}</dd></div>)}</dl>
           {googleDoc && <a className="rw-doc-link" href={googleDoc} target="_blank" rel="noreferrer">Open existing Google Doc <ArrowUpRight size={13} /></a>}</section>
-        <section className="rw-card"><div className="rw-title-row"><SectionTitle icon={ShieldCheck} eyebrow="IVY'S ASSESSMENT" title="Substantiation & scope" />
+        {pathA ? <>
+        <section className="rw-card"><div className="rw-title-row"><SectionTitle icon={ShieldCheck} eyebrow="IVY'S ASSESSMENT" title="Substantiation & Scope Assessment" />
           <span className={`rw-assessment ${flagged && currentScreening ? "is-flag" : ""}`}>{!currentScreening ? "Review required" : !assessed ? "Not assessed" : flagged ? "Flag" : screening.some((entry) => entry.verdict === "related") ? "In scope" : "Review required"}</span></div>
           <p className="rw-disclaimer">Saved dossier assessment · not an approval or proof of substantiation. Revisions may require a new assessment.</p>
           <dl className="rw-facts">{[["Classification", classification], ["Substantiation risk", risk], ["Study design", reportField(report, ["Study design"])], ["Sample size", reportField(report, ["Sample size (n)", "Sample size"])], ["Clinical outcomes", reportField(report, ["Clinical Outcomes"])]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+          {pathA && doses.some((entry) => ["different", "route_mismatch", "route_review", "unspecified"].includes(entry.compatibility)) && <div className="rw-warning" role="note"><strong>Form / dose discrepancy</strong>{doses.filter((entry) => entry.compatibility !== "match").map((entry) => <p key={entry.id}>{entry.ingredients.join(", ") || "Study ingredient"} · {entry.dose || "dose not reported"} — {formCompatibilityLabel(entry.compatibility)}. Compare against the product's proprietary blend ratios.</p>)}</div>}
           {screening.map((entry, index) => <p className="rw-screening" key={index}><strong>Pre-flight screening{currentScreening ? "" : " of original copy"}:</strong> {text(entry.explanation)}</p>)}
           {report && <details className="rw-report"><summary>Read full assessment <ChevronDown size={15} /></summary><p>{report.replace(/\*\*/g, "")}</p></details>}</section>
         <section className="rw-card"><SectionTitle icon={FlaskConical} eyebrow="THE RESEARCH" title="Clinical studies & evidence" />
@@ -139,6 +183,13 @@ export default function ReviewWorkspace({ data, onBack, onSibling, onNext, onDec
               <p><strong>Design / n</strong> {text(node.properties.design)} · {text(node.properties.sample_size)}</p><p><strong>Ingredient / dose</strong> {dose?.ingredients.join(", ") || "Not reported"} · {text(node.properties.dose)}</p><span className="rw-form-badge">{dose ? formCompatibilityLabel(dose.compatibility) : "Form needs review"}</span></article>; })}
             {generalSources.map((entry, index) => <article className="rw-study" key={`general-${index}`}><h3>{text(entry.title)}</h3><a href={sourceUrl(entry.url) || undefined} target="_blank" rel="noreferrer">View source <ArrowUpRight size={13} /></a><p>General study source · Details not reported</p></article>)}</div>
             : supporting ? <div className="rw-study"><h3>Supporting study notes</h3><p className="rw-supporting">{supporting}</p></div> : <div className="rw-empty"><FlaskConical size={18} /> No matching clinical studies retrieved — R&amp;D formulation review required.</div>}</section>
+        </> : <section className="rw-card rw-compliance"><div className="rw-title-row"><SectionTitle icon={ShieldCheck} eyebrow="COMPLIANCE REVIEW" title="Path C Compliance & Identity Check" />
+          <span className={`rw-assessment ${needsRedline ? "is-flag" : ""}`}>{needsRedline ? "Needs Redline" : "In Scope"}</span></div>
+          <p className="rw-disclaimer">Automated check of the copy under review against company Path C redlines · not an approval.</p>
+          <dl className="rw-facts"><div><dt>Statement of Identity</dt><dd>{identityRequired ? `${identityOk ? "Verified" : "Missing"} — ${identityRequired.join(" / ")}` : "No SKU identity rule applies"}</dd></div>
+            <div><dt>Prohibited-term check</dt><dd>{banned.length ? `Found: ${banned.join(", ")}` : "No prohibited terms found"}</dd></div>
+            <div><dt>Claim type</dt><dd>Routine / identity claim — no clinical substantiation required</dd></div></dl>
+          {screening.length ? screening.map((entry, index) => <p className="rw-screening" key={index}><strong>Path C screening{currentScreening ? "" : " of original copy"}:</strong> {text(entry.explanation)}</p>) : <p className="rw-screening"><strong>Path C screening:</strong> No saved screening rationale for this copy.</p>}</section>}
         <section className="rw-card"><SectionTitle icon={Leaf} eyebrow="PRODUCT FACTS" title="Label & blend breakdown" />
           <p className="rw-disclaimer">AI-extracted label information · confirm against the source label.</p>
           {panels.length ? panels.map(({ panel, label }, index) => <details className="rw-label" key={index}><summary><span><Leaf size={15} /> <strong>{text(panel.name)}</strong></span><span>{text(panel.blend_total)} <ChevronDown size={15} /></span></summary>
@@ -146,16 +197,21 @@ export default function ReviewWorkspace({ data, onBack, onSibling, onNext, onDec
               <p>{records(panel.ingredients).map((ingredient) => text(ingredient.name)).join(", ") || "Ingredients not reported."}</p>
               {[panel.source_image_url, ...(Array.isArray(label.image_urls) ? label.image_urls : [])].filter((value, i, all) => all.indexOf(value) === i).map((value, i) => { const url = sourceUrl(value); return url ? <a href={url} target="_blank" rel="noreferrer" key={url}>Label image {i + 1} <ArrowUpRight size={13} /></a> : null; })}</div></details>)
             : <div className="rw-empty"><Leaf size={18} /> Label panels are unavailable in this dossier.</div>}</section>
+        <SubstantiationPanel attachments={data.item.substantiation_attachments ?? []} tools={substantiation} status={data.item.status} busy={busy} />
+        {!pathA && <details className="rw-technical rw-reference"><summary>Original Package Context (Path A Assessment &amp; Studies — Reference Only) <ChevronDown size={15} /></summary>
+          <div className="rw-reference-body"><p className="rw-disclaimer">Path C routine claims do not rely on clinical studies. This Path A material is shown for context only.</p>
+            <dl className="rw-facts">{[["Classification", classification], ["Substantiation risk", risk]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+            {studies.length || excerpts.length ? <ul>{studies.map((study, index) => <li key={`${study.url}-${index}`}>{study.title}{sourceUrl(study.url) && <> · <a href={sourceUrl(study.url) || undefined} target="_blank" rel="noreferrer">source</a></>}</li>)}{excerpts.filter((entry) => !studies.some((study) => study.url === entry.url || study.url === entry.sourceUrl)).map((entry, index) => <li key={`excerpt-${index}`}>{text(entry.title)}</li>)}</ul> : <p>No studies were retrieved.</p>}</div></details>}
         <details className="rw-technical"><summary>Raw technical snapshot (JSON) <ChevronDown size={15} /></summary><pre>{JSON.stringify(snapshot, null, 2)}</pre></details>
       </main><aside className="rw-aside">
         <section className="rw-side-card"><span className="rw-eyebrow">IN THIS PACKAGE</span><h2>Sibling items</h2><p>Each claim moves independently.</p>
           <div className="rw-siblings">{data.siblings.map((sibling) => <button key={sibling.id} type="button" disabled={busy} className={sibling.id === data.item.id ? "is-current" : ""} onClick={() => onSibling(sibling.id)}><span><strong>{sibling.item_code}</strong><small>{sibling.path_type}</small></span><span className={`rw-status is-${sibling.status}`}>{statusText(sibling.status)}</span></button>)}</div></section>
         <section className="rw-side-card rw-action"><span className="rw-eyebrow">REVIEW & SIGN-OFF</span><h2>{reviewable && onDecision ? "Your decision" : data.item.status === "revisions_requested" && onResubmit ? "Revise this claim" : "Review status"}</h2>
-          <p>{reviewable && onDecision ? `This item is assigned to ${data.item.assigned_team}. Your decision will be recorded in the audit history.` : data.item.status === "revisions_requested" && onResubmit ? `Return your revision to ${data.item.assigned_team} for review.` : "No action is available to your account at this stage."}</p>
+          <p>{reviewable && onDecision ? `This item is assigned to ${data.item.assigned_team}. Your decision will be recorded in the audit history.` : data.item.status === "revisions_requested" && onResubmit ? `Return your revision to ${returnTeam} for review.` : "No action is available to your account at this stage."}</p>
           {(reviewable && onDecision || data.item.status === "revisions_requested" && onResubmit) && <><label>Revised copy / redline<textarea value={copy} disabled={busy} maxLength={500} onChange={(event) => setCopy(event.target.value)} /></label>
             {reviewable && onDecision && <p className="rw-redline-note">A redline is recorded in the review history; it does not replace the current claim. Request revisions to have the submitter update it.</p>}
             <label>Review notes / rationale<textarea value={notes} disabled={busy} maxLength={5000} onChange={(event) => setNotes(event.target.value)} placeholder="Share context for the next reviewer…" /></label>
-            {reviewable && onDecision ? <div className="rw-actions"><button disabled={busy} className="rw-approve" type="button" onClick={() => void submit("approved")}><Check size={16} /> Approve &amp; lock</button><button disabled={busy} type="button" onClick={() => void submit("revisions_requested")}><RotateCcw size={15} /> Request revisions</button><button disabled={busy} className="rw-reject" type="button" onClick={() => void submit("rejected")}><X size={15} /> Reject</button></div>
+            {reviewable && onDecision ? <div className="rw-actions"><button disabled={busy} className="rw-approve" type="button" onClick={() => void submit("approved")}><Check size={16} /> {approveLabel[data.item.status] ?? "Approve"}</button><button disabled={busy} type="button" onClick={() => void submit("revisions_requested")}><RotateCcw size={15} /> Request revisions</button><button disabled={busy} className="rw-reject" type="button" onClick={() => void submit("rejected")}><X size={15} /> Reject</button></div>
               : <div className="rw-actions"><button disabled={busy} className="rw-approve" type="button" onClick={() => void submit("resubmit")}><RotateCcw size={15} /> Resubmit revision</button></div>}</>}
           {(localError || error) && <p className="rw-error" role="alert">{localError || error}</p>}</section>
         <section className="rw-side-card"><span className="rw-eyebrow">THE PAPER TRAIL</span><h2>Discussion & history</h2>
