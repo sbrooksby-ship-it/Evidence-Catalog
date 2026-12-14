@@ -11,6 +11,7 @@ export type PrintableDossier = {
   package: { package_code: string; sku: string; channel: string; submitter_name: string; created_at: string; dossier_snapshot: unknown };
   reviews: ReviewEvent[];
   revisions: RevisionEvent[];
+  stages?: { changed_at: string; from_status: string; to_status: string }[];
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -40,6 +41,8 @@ export function DossierContent({ data }: { data: PrintableDossier }) {
       proposed: event.proposed_copy, copy: event.revised_copy, notes: event.feedback_notes })),
     ...data.revisions.map((event) => ({ time: event.created_at, title: `${event.actor_email || "Submitter"} resubmitted`,
       proposed: event.previous_copy, copy: event.revised_copy, notes: event.notes })),
+    ...(data.stages ?? []).map((stage) => ({ time: stage.changed_at, title: `${stage.from_status.replaceAll("_", " ")} → ${stage.to_status.replaceAll("_", " ")}`,
+      proposed: undefined, copy: undefined, notes: undefined })),
   ].sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
   return <article className="dossier-print">
     <h1>Claim Review Dossier</h1>

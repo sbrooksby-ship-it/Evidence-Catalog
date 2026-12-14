@@ -14,6 +14,7 @@ require.extensions[".tsx"] = (module, filename) => {
 const { handleClaimReview, handlePipeline, handleSheetReview, processReviewOutbox } = require("../review-pipeline.ts");
 const { REVIEW_HEADERS } = require("../review-package.ts");
 const { DossierContent } = require("../app/components/print-dossier.tsx");
+const ReviewWorkspace = require("../app/components/review-workspace.tsx").default;
 const React = require("react");
 const { renderToStaticMarkup } = require("react-dom/server");
 const reviewTemplateHeaders = [
@@ -43,10 +44,52 @@ test("print dossier includes all studies and chronologically interleaved feedbac
     reviews: [{ created_at: "2026-01-03T00:00:00Z", reviewer_role: "R&D", decision: "approved", reviewer_email: "rd@example.test", proposed_copy: "Current copy" },
       { created_at: "2026-01-01T00:00:00Z", reviewer_role: "R&D", decision: "revisions_requested", revised_copy: "Suggested copy", feedback_notes: "Dose issue" }],
     revisions: [{ created_at: "2026-01-02T00:00:00Z", actor_email: "alex@example.test", previous_copy: "Old copy", revised_copy: "Current copy" }],
+    stages: [{ changed_at: "2026-01-02T12:00:00Z", from_status: "revisions_requested", to_status: "rd_review" }],
   } }));
   for (const text of ["PKG-1", "CLM-1-A1", "Fruits", "Web", "Path A", "Alex", stage, "Study one", "Study two", "Study three", "Study four", "Full excerpt", "Suggested copy", "Dose issue"]) assert.ok(html.includes(text), text);
   assert.ok(html.indexOf("revisions requested") < html.indexOf("resubmitted"));
   assert.ok(html.indexOf("resubmitted") < html.indexOf("approved"));
+  assert.ok(html.indexOf("resubmitted") < html.indexOf("revisions requested → rd review"));
+  assert.ok(html.indexOf("revisions requested → rd review") < html.indexOf("approved"));
+});
+
+test("review workspace renders saved evidence, label facts, screening and role-gated actions", () => {
+  const detail = {
+    item: { ...item, path_type: "Path A", assigned_team: "R&D", proposed_copy: "Supports comfort", status: "rd_review" },
+    package: { package_code: "PKG-1", sku: "Fruits", channel: "Web", department: "Marketing", submitter_name: "Alex",
+      original_marketing_input: "Comfort after exercise", created_at: stage, dossier_snapshot: {
+        claim: { ai_evaluation: "- **Substantiation Risk:** High\n- **Study design:** Human RCT",
+          supporting_study: "Study: Apple trial\nSource: https://example.test/trial\nStudy design: Human RCT\nSample size: 40\nTested ingredients: Apple\nDose: 100 mg\nForm / Preparation: powder" },
+        screening: [{ copy: "Supports comfort", path: "A", verdict: "related", explanation: "Check dose." }],
+        graph: { nodes: [], edges: [], labels: [{ image_urls: ["https://example.test/label"], extracted_facts: [
+          { name: "Maintain Blend", blend_total: "731 mg", serving_size: "3 capsules", proprietary_blend: true, ingredients: [{ name: "Apple" }] },
+        ] }] },
+      } },
+    reviews: [], revisions: [], stages: [{ changed_at: stage, from_status: "draft", to_status: "rd_review" }],
+    siblings: [item], canResubmit: false,
+  };
+  const props = { data: detail, onBack() {}, onSibling() {} };
+  const readonly = renderToStaticMarkup(React.createElement(ReviewWorkspace, props));
+  for (const value of ["Apple trial", "100 mg", "Human RCT", "Maintain Blend", "731 mg", "Check dose.", "Flag", "draft → rd review", "No action is available"]) assert.ok(readonly.includes(value), value);
+  assert.ok(!readonly.includes("Approve &amp; lock"));
+  const reviewer = renderToStaticMarkup(React.createElement(ReviewWorkspace, { ...props, onDecision() {} }));
+  assert.ok(reviewer.includes("Approve &amp; lock"));
+  assert.ok(reviewer.includes("Supports comfort"));
+  assert.ok(reviewer.includes("Request revisions"));
+});
+
+test("review workspace does not mistake original screening for a revised claim assessment", () => {
+  const data = {
+    item: { ...item, proposed_copy: "Revised claim", status: "revisions_requested" },
+    package: { package_code: "PKG-1", sku: "Fruits", channel: "Web", department: "Marketing", submitter_name: "Alex",
+      original_marketing_input: "", created_at: stage, dossier_snapshot: { screening: [{ path: "C", copy: "Original claim", verdict: "related", explanation: "Original rationale" }] } },
+    reviews: [], revisions: [{ created_at: stage, previous_copy: "Original claim", revised_copy: "Revised claim" }], stages: [], siblings: [], canResubmit: true,
+  };
+  const html = renderToStaticMarkup(React.createElement(ReviewWorkspace, { data, onBack() {}, onSibling() {}, onResubmit() {} }));
+  assert.ok(html.includes("Pre-flight screening of original copy"));
+  assert.ok(html.includes("Review required"));
+  assert.ok(html.includes("No matching clinical studies retrieved"));
+  assert.ok(html.includes("Resubmit revision"));
 });
 
 test("sheet sync writes item links and a replay-safe clickable link list without creating Docs", async () => {
