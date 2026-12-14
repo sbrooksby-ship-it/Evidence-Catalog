@@ -27,6 +27,7 @@ const FRONT_PATH = "M0 22A22 22 0 0 1 22 0L118 0C144 0 146 32 172 32L318 32A22 2
 const categoryCodes: Record<string, string> = {
   Clinical: "CLI", Consumer: "CON", Lab: "LAB", Field: "FIE",
   "Clinical Claims": "T3", "Substantiated Claims": "T2", "Indicative Claims": "T1", "Field Claims": "OTH",
+  "Fruits & Veggies": "F&V", "Fiber & Spice": "F&S", "Guiltless Snacks": "GS", "Whole Health System": "WHS",
 };
 const FAN_COUNT = 4;
 

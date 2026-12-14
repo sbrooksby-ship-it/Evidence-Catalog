@@ -895,3 +895,26 @@ h1 { font-family: 'Newsreader', Georgia, serif; font-size: clamp(36px, 4vw, 51px
 .cp-card-footer .cp-package-link { flex: none; }
 .cp-card-footer .cp-submitter { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-card-footer .cp-sync { flex: none; }
+
+/* Product-line folders */
+.gf-root[data-category="Fruits & Veggies"] .gf-art { background-image: radial-gradient(ellipse at 76% 18%, rgba(255,255,255,.42), transparent 44%), linear-gradient(132deg, #344f40 0%, #587660 42%, #94aa91 73%, #cbd6c3 100%); }
+.gf-root[data-category="Fiber & Spice"] .gf-art { background-image: radial-gradient(ellipse at 24% 78%, rgba(255,248,241,.4), transparent 44%), linear-gradient(142deg, #744b43 0%, #a9624d 39%, #cf927a 72%, #ead1c1 100%); }
+.gf-root[data-category="Guiltless Snacks"] .gf-art { background-image: radial-gradient(ellipse at 78% 23%, rgba(255,255,241,.45), transparent 40%), linear-gradient(128deg, #5b4a2a 0%, #98793f 40%, #cfb06f 73%, #efe0b8 100%); }
+.gf-root[data-category="Whole Health System"] .gf-art { background-image: radial-gradient(ellipse at 24% 18%, rgba(247,250,240,.42), transparent 42%), linear-gradient(136deg, #2b4a52 0%, #4d7580 43%, #8fb0b4 73%, #cfe0df 100%); }
+.fd-path-toggle { display: inline-flex; gap: 4px; margin-left: auto; padding-left: 10px; border-left: 1px solid #e0ddd3; }
+
+/* Ivy recommended claim callout */
+.fd-recommended-claim { flex: 0 0 100%; display: grid; gap: 8px; padding: 12px 14px; background: #fff; border: 1px solid #dfe5df; border-left: 4px solid var(--fd-green, #1f3a2e); border-radius: 10px; box-shadow: 0 2px 10px #1f3a2e12; color: #1f3a2e; }
+.fd-recommended-claim > span { font-size: 9px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #66836d; }
+.fd-recommended-claim blockquote { margin: 0; font: 700 16px/1.4 Georgia, 'Times New Roman', serif; }
+.fd-recommended-claim button { justify-self: start; padding: 8px 14px; border: 0; border-radius: 8px; background: var(--fd-green, #1f3a2e); color: #fff; font-size: 11px; font-weight: 700; cursor: pointer; }
+
+/* Refine with Ivy card */
+.fd-dossier-actions .fd-dossier-chat { padding: 18px; background: #fff; border: 1px solid #d9dfd6; border-radius: 14px; box-shadow: 0 4px 18px #1f3a2e10; }
+.fd-dossier-chat-heading h4 { font: 700 18px Georgia, 'Times New Roman', serif; color: #1f3a2e; }
+.fd-chat-count { padding: 3px 9px; border-radius: 99px; background: #e3ede4; color: #1f3a2e !important; font-weight: 700; }
+.fd-dossier-chat-log { max-height: 320px; min-height: 120px; }
+.fd-dossier-chat .fd-thread-compose textarea { min-height: 84px; font-size: 13px; }
+.fd-dossier-chat .fd-thread-compose button { background: #1f3a2e; color: #fff; border-color: #1f3a2e; }
+.fd-prompt-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.fd-prompt-chips .fd-path-c-request { margin-top: 0; border-radius: 99px; background: #f1f6f1; }

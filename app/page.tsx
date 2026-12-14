@@ -78,7 +78,7 @@ type RdCatalogSyncResult = {
 };
 
 const CLAIM_THREAD_COLUMNS = "id, topic_title, proposed_claim, product, dual_track, target_tier, supporting_study, work_email, status, ai_evaluation, created_at";
-const CLAIM_CATEGORIES = ["Clinical Claims", "Substantiated Claims", "Indicative Claims", "Field Claims"] as const;
+const CLAIM_CATEGORIES = ["Fruits & Veggies", "Fiber & Spice", "Guiltless Snacks", "Whole Health System"] as const;
 const CLAIM_PRODUCTS = ["Fruits & Veggies", "Fruits", "Veggies", "Fiber & Spice", "Whole Health System"] as const;
 const RD_EVIDENCE_TYPES: RdEvidenceType[] = ["Clinical Study", "Ingredient Research", "Product & Lab Testing"];
 const RD_DEFAULT_AUTHOR_SOURCE = "Academic Studies / Internal Research Team";
@@ -89,11 +89,13 @@ const INITIAL_CHAT_MESSAGE: ChatMessage = {
   content: "Hi, I’m Ivy—I’ll help workshop the wording and find supporting studies to strengthen your product benefit or draft claim.",
 };
 
-function claimCategory(tier: string | null): typeof CLAIM_CATEGORIES[number] {
-  if (tier === "T3") return "Clinical Claims";
-  if (tier === "T2") return "Substantiated Claims";
-  if (tier === "T1") return "Indicative Claims";
-  return "Field Claims";
+// Each claim belongs to exactly one product folder; legacy claims without a product fall back to the original default line.
+function productFolder(product: string | null): typeof CLAIM_CATEGORIES[number] {
+  const value = (product ?? "").trim().toLowerCase();
+  if (value.includes("whole health")) return "Whole Health System";
+  if (value.includes("fiber") || value.includes("spice")) return "Fiber & Spice";
+  if (value.includes("guiltless") || value.includes("snack")) return "Guiltless Snacks";
+  return "Fruits & Veggies";
 }
 
 function claimTopicTitle(claim: string): string {
@@ -229,6 +231,7 @@ export default function MarketingWorkspace() {
   const [search, setSearch] = useState("");
   const [claimFilter, setClaimFilter] = useState("All claims");
   const [openFolder, setOpenFolder] = useState("");
+  const [pathFilter, setPathFilter] = useState<"all" | "A" | "C">("all");
   const [claim, setClaim] = useState("");
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([INITIAL_CHAT_MESSAGE]);
   const [firstMarketingMessage, setFirstMarketingMessage] = useState("");
@@ -670,13 +673,15 @@ export default function MarketingWorkspace() {
 
   const visibleClaims = useMemo(() => claimThreads.filter((thread) => {
     const matchesText = `${thread.topic_title ?? ""} ${thread.proposed_claim} ${thread.supporting_study ?? ""}`.toLowerCase().includes(search.toLowerCase());
-    const matchesCategory = claimFilter === "All claims" || claimCategory(thread.target_tier) === claimFilter;
-    return matchesText && matchesCategory;
-  }), [claimThreads, search, claimFilter]);
+    const matchesCategory = claimFilter === "All claims" || productFolder(thread.product) === claimFilter;
+    const matchesPath = pathFilter === "all"
+      || (pathFilter === "A" ? Boolean(thread.dual_track?.path_a.copy) : Boolean(thread.dual_track?.path_c.copy));
+    return matchesText && matchesCategory && matchesPath;
+  }), [claimThreads, search, claimFilter, pathFilter]);
 
   const groupedClaims = useMemo(() => CLAIM_CATEGORIES.map((category) => [
     category,
-    visibleClaims.filter((thread) => claimCategory(thread.target_tier) === category),
+    visibleClaims.filter((thread) => productFolder(thread.product) === category),
   ] as const), [visibleClaims]);
   const claimFilterOptions = ["All claims", ...CLAIM_CATEGORIES];
   const recentThreads = recentThreadIds
@@ -731,7 +736,7 @@ export default function MarketingWorkspace() {
   const selectedClaimStudyNotes = selectedClaim ? supportingStudyNotes(selectedClaim.supporting_study) : "";
   const selectedClaimRisk = reportField(selectedClaim?.ai_evaluation ?? "", ["Substantiation Risk", "Regulatory risk", "Risk level"]);
   const selectedClaimWarnings = auditAvailabilityWarnings(selectedClaim?.ai_evaluation ?? "");
-  const claimCategoryCount = new Set(claimThreads.map((thread) => claimCategory(thread.target_tier))).size;
+  const claimCategoryCount = new Set(claimThreads.map((thread) => productFolder(thread.product))).size;
   const pendingClaimCount = claimThreads.filter((thread) => thread.status === "pending" || thread.status === "processing").length;
 
   function trackClaimThread(thread: ClaimThread) {
@@ -891,9 +896,9 @@ export default function MarketingWorkspace() {
         return;
       }
       trackClaimThread(newThread);
-      setOpenFolder(claimCategory(newThread.target_tier));
+      setOpenFolder(productFolder(newThread.product));
       toast.success("Study search started", {
-        description: "It is now in Recent Claims as pending and will appear in the Claim Catalog under Substantiated Claims.",
+        description: "It is now in Recent Claims as pending and will appear in the Claim Catalog under its product folder.",
       });
     } catch (error) {
       toast.error("The study search could not be started", {
@@ -1091,10 +1096,11 @@ export default function MarketingWorkspace() {
 
         <div className="fd-content-grid">
           <section className="fd-panel fd-library" aria-labelledby="library-heading">
-            <div className="fd-section-head"><div><h2 id="library-heading">Claim catalog</h2><p>Audits grouped by target tier, with live status updates.</p></div><span className="fd-results">{visibleClaims.length} {visibleClaims.length === 1 ? "claim" : "claims"}</span></div>
+            <div className="fd-section-head"><div><h2 id="library-heading">Claim catalog</h2><p>Audits grouped by product line, with live status updates.</p></div><span className="fd-results">{visibleClaims.length} {visibleClaims.length === 1 ? "claim" : "claims"}</span></div>
             <label className="fd-search"><Search aria-hidden="true" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search claims, studies, and reports..." aria-label="Search claims, supporting studies, and reports" /></label>
-            <div className="fd-filters" role="group" aria-label="Filter claims by tier">
+            <div className="fd-filters" role="group" aria-label="Filter claims by product">
               {claimFilterOptions.map((category) => <button className={claimFilter === category ? "selected" : ""} type="button" key={category} onClick={() => setClaimFilter(category)} aria-pressed={claimFilter === category}>{category}</button>)}
+              <span className="fd-path-toggle" role="group" aria-label="Filter by path">{(["all", "A", "C"] as const).map((value) => <button className={pathFilter === value ? "selected" : ""} type="button" key={value} onClick={() => setPathFilter(value)} aria-pressed={pathFilter === value}>{value === "all" ? "Any path" : `Path ${value}`}</button>)}</span>
             </div>
             <div className="fd-folder-grid">
               {threadsLoading && <div className="fd-message">Loading claim audits…</div>}
@@ -1136,6 +1142,11 @@ export default function MarketingWorkspace() {
                 {chatMessages.map((message, index) => <div className={`fd-chat-message ${message.role === "user" ? "is-user" : "is-assistant"}`} key={`${index}-${message.role}`}>
                   {message.role === "assistant" && <Sparkles aria-hidden="true" />}
                   <p>{message.content}</p>
+                  {message.role === "assistant" && message.workshoppedClaim && <div className="fd-recommended-claim">
+                    <span>Ivy&apos;s recommended claim</span>
+                    <blockquote>{message.workshoppedClaim}</blockquote>
+                    <button type="button" onClick={() => setClaim(message.workshoppedClaim ?? "")}>Use this claim</button>
+                  </div>}
                   {message.studySources?.map((source) => <a
                     className="fd-chat-source"
                     href={source.url}
@@ -1199,7 +1210,7 @@ export default function MarketingWorkspace() {
               <details className="fd-dossier-details">
                 <summary>Study and dossier details</summary>
                 <dl className="fd-dossier-properties">
-                  <div><dt>Category</dt><dd>{claimCategory(selectedClaim.target_tier)}{selectedClaim.target_tier ? ` · ${selectedClaim.target_tier}` : ""}</dd></div>
+                  <div><dt>Category</dt><dd>{productFolder(selectedClaim.product)}{selectedClaim.target_tier ? ` · ${selectedClaim.target_tier}` : ""}</dd></div>
                   <div><dt>Product</dt><dd>{selectedClaim.product || "Not selected (legacy dossier)"}</dd></div>
                   <div><dt>Audited claim copy</dt><dd className="fd-dossier-claim">{selectedClaim.proposed_claim}</dd></div>
                   <div><dt>General Nutritional &amp; Well-Being Evidence (Path C)</dt><dd>
@@ -1246,7 +1257,7 @@ export default function MarketingWorkspace() {
             </div>
             <div className="fd-dossier-actions">
               <div className="fd-dossier-chat">
-                <div className="fd-dossier-chat-heading"><h4><MessageSquare aria-hidden="true" /> Follow-up discussion</h4><span>{threadMessages.length} messages</span></div>
+                <div className="fd-dossier-chat-heading"><h4><MessageSquare aria-hidden="true" /> Refine with Ivy</h4><span className="fd-chat-count">{threadMessages.length} {threadMessages.length === 1 ? "message" : "messages"}</span></div>
                 <div className="fd-dossier-chat-log" role="log" aria-live="polite" aria-label="Claim audit discussion">
                   {threadMessages.length === 0 && <p className="fd-thread-empty">Ask the Claims Researcher to clarify a finding or suggest a revision.</p>}
                   {threadMessages.map((message) => <div key={message.id} className={`fd-dossier-message${message.role === "user" ? " is-user" : ""}`}><span>{message.role === "user" ? "You" : "Claims Researcher"}</span><p>{message.role === "assistant" ? parseDiscussionVariations(message.content).text : message.content}</p></div>)}
@@ -1257,10 +1268,13 @@ export default function MarketingWorkspace() {
                   <textarea id="claim-thread-input" value={threadInput} onChange={(event) => setThreadInput(event.target.value)} maxLength={3000} placeholder="Suggest a revision or ask whether the studies support it…" required />
                   <button type="submit" disabled={threadSending || !threadInput.trim() || !supabase} aria-label="Send discussion message"><Send aria-hidden="true" /></button>
                 </form>
-                <button className="fd-path-c-request" type="button" disabled={threadSending || !supabase || selectedClaim.status !== "completed"}
-                  onClick={() => void sendThreadTurn("Please suggest three distinct Path C options for this dossier, following the Path C wording rules and using only known product facts.")}>
-                  Suggest 3 Path C options
-                </button>
+                <div className="fd-prompt-chips">
+                  {[
+                    ["Suggest 3 Path C options", "Please suggest three distinct Path C options for this dossier, following the Path C wording rules and using only known product facts."],
+                    ["Make copy more conversational", "Please make the current copy more conversational while keeping it compliant and supported by the dossier."],
+                    ["Check capsule label fit", "Please check whether this copy fits the capsule label and known product facts, and flag anything that does not."],
+                  ].map(([label, prompt]) => <button className="fd-path-c-request" type="button" key={label} disabled={threadSending || !supabase || selectedClaim.status !== "completed"} onClick={() => void sendThreadTurn(prompt)}>{label}</button>)}
+                </div>
               </div>
               {selectedClaim.status === "completed"
                 ? <ReviewPackageForm key={selectedClaim.id} submissionId={selectedClaim.id} claim={selectedClaim.proposed_claim} track={selectedClaim.dual_track} product={selectedClaim.product} headers={authenticatedHeaders} discussionVariations={threadMessages.filter((message) => message.role === "assistant").flatMap((message) => parseDiscussionVariations(message.content).variations)} />
