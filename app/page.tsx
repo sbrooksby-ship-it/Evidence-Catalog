@@ -26,7 +26,6 @@ import { toast } from "sonner";
 import GlassEvidenceFolder from "./components/glass-evidence-folder";
 import EvidenceChainPanel from "./components/evidence-chain-panel";
 import ReviewPackageForm from "./components/review-package-form";
-import SilkCanvas from "./components/silk-canvas";
 import ClaimPipeline from "./components/claim-pipeline";
 import { auditAvailabilityWarnings, marketingContext, parseDiscussionVariations, parseDualTrack, parseStudySources, readableAuditReport, reportField, splitStudySources, type DualTrack, type StudySourceDisplay } from "./components/dossier-utils";
 
@@ -1027,7 +1026,6 @@ export default function MarketingWorkspace() {
   if (!supabase || !authChecked || !signedInEmail) {
     return (
       <main className="fd-signin">
-        <SilkCanvas />
         <header className="fd-signin-nav">
           <span className="fd-signin-logo"><span className="fd-signin-logo-mark">c</span>Claims Portal</span>
           <nav aria-label="Help links"><span>Support</span><i>•</i><span>Contact</span></nav>
