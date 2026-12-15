@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Inter:wght@400;500;600&family=Playfair+Display:wght@700&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -920,38 +920,25 @@ h1 { font-family: 'Newsreader', Georgia, serif; font-size: clamp(36px, 4vw, 51px
 .fd-prompt-chips .fd-path-c-request { margin-top: 0; border-radius: 99px; background: #f1f6f1; }
 
 /* Sign-in landing */
-.fd-signin { position: relative; min-height: 100vh; display: grid; place-items: center; padding: 32px 24px; overflow: hidden; background: linear-gradient(135deg, #f6f1e7 0%, #efe6d3 55%, #e3ebdf 100%); }
-.fd-signin-orb { position: absolute; border-radius: 50%; filter: blur(70px); opacity: .55; pointer-events: none; animation: fd-signin-drift 18s ease-in-out infinite alternate; }
-.fd-signin-orb-a { width: 460px; height: 460px; top: -140px; left: -120px; background: #7fa890; }
-.fd-signin-orb-b { width: 380px; height: 380px; bottom: -120px; right: 8%; background: #e8a083; animation-delay: -6s; }
-.fd-signin-orb-c { width: 300px; height: 300px; top: 30%; right: -80px; background: #e3c56b; opacity: .35; animation-delay: -11s; }
-@keyframes fd-signin-drift { to { transform: translate(40px, 30px) scale(1.12); } }
-.fd-signin-grid { position: relative; z-index: 1; width: min(1040px, 100%); display: grid; grid-template-columns: 1.15fr 1fr; align-items: center; gap: 56px; }
-.fd-signin-hero { display: grid; gap: 18px; color: #1f3a2e; }
-.fd-signin-eyebrow { font: 11px 'DM Mono', monospace; letter-spacing: .16em; text-transform: uppercase; color: #c95731; }
-.fd-signin-headline { margin: 0; font: 500 clamp(38px, 5vw, 60px)/1.04 'Newsreader', Georgia, serif; letter-spacing: -.01em; }
-.fd-signin-headline em { color: #355d4c; background: linear-gradient(transparent 68%, #e3c56b88 68%); }
-.fd-signin-sub { margin: 0; max-width: 440px; color: #55655b; font-size: 16px; line-height: 1.55; }
-.fd-signin-stack { position: relative; height: 190px; margin-top: 10px; }
-.fd-signin-chip { position: absolute; display: grid; gap: 2px; padding: 12px 16px 12px 38px; width: 300px; border: 1px solid #ffffffcc; border-radius: 14px; background: #ffffffb8; backdrop-filter: blur(10px); box-shadow: 0 14px 34px #1f3a2e22; font-size: 13px; font-weight: 700; color: #1f3a2e; animation: fd-signin-float 7s ease-in-out infinite alternate; }
-.fd-signin-chip small { color: #7a857d; font-size: 11px; font-weight: 500; }
-.fd-signin-chip i { position: absolute; left: 15px; top: 17px; width: 10px; height: 10px; border-radius: 50%; background: #3f7a5f; box-shadow: 0 0 0 4px #3f7a5f26; }
-.fd-signin-chip.is-one { top: 0; left: 0; }
-.fd-signin-chip.is-two { top: 62px; left: 70px; animation-delay: -2s; }
-.fd-signin-chip.is-two i { background: #c95731; box-shadow: 0 0 0 4px #c9573126; }
-.fd-signin-chip.is-three { top: 124px; left: 28px; animation-delay: -4s; }
-@keyframes fd-signin-float { to { transform: translateY(-8px); } }
-.fd-signin-card { width: 100%; max-width: 400px; justify-self: center; display: grid; justify-items: center; gap: 14px; padding: 44px 36px 32px; text-align: center; background: #ffffffd9; backdrop-filter: blur(18px); border: 1px solid #ffffff; border-radius: 24px; box-shadow: 0 30px 80px #1f3a2e2e, 0 2px 0 #fff inset; }
-.fd-signin-card .fd-brand-mark { width: 56px; height: 56px; display: grid; place-items: center; border-radius: 16px 16px 16px 5px; background: linear-gradient(145deg, #2d5a47, #162b21); color: #f7f3e9; font: italic 600 30px 'Newsreader', Georgia, serif; box-shadow: 0 10px 24px #1f3a2e40; }
-.fd-signin-card h1 { margin: 0; color: #1f3a2e; font: 500 34px 'Newsreader', Georgia, serif; }
-.fd-signin-card p { margin: 0; color: #67736a; font-size: 14px; line-height: 1.5; }
-.fd-signin-card button { width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 10px; margin-top: 6px; padding: 14px 22px; border: 0; border-radius: 12px; background: linear-gradient(145deg, #2d5a47, #1b3529); color: #fff; font-size: 14px; font-weight: 700; cursor: pointer; box-shadow: 0 10px 24px #1f3a2e40; transition: transform .15s ease, box-shadow .15s ease; }
-.fd-signin-card button:hover { transform: translateY(-2px); box-shadow: 0 14px 30px #1f3a2e55; }
+.fd-signin { position: relative; min-height: 100vh; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; background: #f3efe6; font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; }
+.fd-signin-waves { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.fd-signin-nav { position: relative; z-index: 1; height: 64px; display: flex; align-items: center; justify-content: space-between; padding: 0 clamp(24px, 17vw, 280px); background: #ffffffa6; backdrop-filter: blur(12px); border-bottom: 1px solid #ffffff66; }
+.fd-signin-logo { display: inline-flex; align-items: center; gap: 10px; color: #163327; font: 700 18px 'Playfair Display', Georgia, serif; letter-spacing: -.01em; }
+.fd-signin-logo-mark { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 6px; background: #163327; color: #fff; font: 700 14px 'Playfair Display', Georgia, serif; box-shadow: 0 1px 2px #0003; }
+.fd-signin-nav nav, .fd-signin-footer { display: inline-flex; align-items: center; gap: 12px; color: #57534e; font-size: 12px; font-weight: 500; }
+.fd-signin-nav nav i, .fd-signin-footer i { color: #a8a29e; font-style: normal; }
+.fd-signin-center { position: relative; z-index: 1; flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px 16px; }
+.fd-signin-frame { padding: 10px; border-radius: 24px; background: #ffffff4d; backdrop-filter: blur(24px); border: 1px solid #ffffff80; box-shadow: 0 24px 60px -15px #122b2147; }
+.fd-signin-card { width: min(400px, calc(100vw - 52px)); padding: 40px 32px; text-align: center; border-radius: 18px; background: #ffffffcc; backdrop-filter: blur(40px); border: 1px solid #ffffffcc; box-shadow: inset 0 2px 4px #0000000d; }
+.fd-signin-card .fd-brand-mark { width: 48px; height: 48px; display: grid; place-items: center; margin: 0 auto 20px; border-radius: 12px; background: #163327; color: #fff; font: 700 24px/1 'Playfair Display', Georgia, serif; box-shadow: 0 6px 12px #16332733; }
+.fd-signin-card h1 { margin: 0 0 10px; color: #163327; font: 700 26px 'Playfair Display', Georgia, serif; letter-spacing: -.01em; }
+.fd-signin-card p { max-width: 260px; margin: 0 auto 28px; color: #57534e; font-size: 13px; line-height: 1.6; }
+.fd-signin-card button { display: inline-flex; align-items: center; justify-content: center; gap: 10px; padding: 10px 20px; border: 0; border-radius: 8px; background: #163327; color: #fff; font: 500 13px 'Inter', sans-serif; cursor: pointer; box-shadow: 0 6px 12px #16332733; transition: background .15s, transform .15s; }
+.fd-signin-card button:hover { background: #1e4434; }
+.fd-signin-card button:active { transform: scale(.99); }
 .fd-signin-card button:focus-visible { outline: 3px solid #e3c56b; outline-offset: 2px; }
-.fd-signin-card button svg { width: 18px; height: 18px; }
-.fd-signin-card small { color: #8a948d; font-size: 12px; }
-@media (max-width: 860px) { .fd-signin-grid { grid-template-columns: 1fr; gap: 32px; } .fd-signin-hero { text-align: center; justify-items: center; } .fd-signin-stack { display: none; } }
-@media (prefers-reduced-motion: reduce) { .fd-signin-orb, .fd-signin-chip { animation: none; } }
+.fd-signin-card button svg { width: 16px; height: 16px; }
+.fd-signin-footer { position: relative; z-index: 1; justify-content: center; padding: 20px 0; font-size: 11px; }
 
 /* Channel multi-select pills */
 .fd-channel-group { border: 0; padding: 0; margin: 0; min-width: 0; grid-column: 1 / -1; }

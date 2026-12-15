@@ -1026,31 +1026,52 @@ export default function MarketingWorkspace() {
   if (!supabase || !authChecked || !signedInEmail) {
     return (
       <main className="fd-signin">
-        <div className="fd-signin-orb fd-signin-orb-a" aria-hidden="true" />
-        <div className="fd-signin-orb fd-signin-orb-b" aria-hidden="true" />
-        <div className="fd-signin-orb fd-signin-orb-c" aria-hidden="true" />
-        <div className="fd-signin-grid">
-          <section className="fd-signin-hero" aria-hidden="true">
-            <span className="fd-signin-eyebrow">Evidence-backed claims</span>
-            <p className="fd-signin-headline">Every claim, <em>proven</em> before it ships.</p>
-            <p className="fd-signin-sub">Workshop ideas with Ivy, trace each benefit to the science, and move it through review with confidence.</p>
-            <div className="fd-signin-stack">
-              <div className="fd-signin-chip is-one"><i />Cognitive and Energy Support<small>completed · T2</small></div>
-              <div className="fd-signin-chip is-two"><i />Cardiovascular and Immune Health<small>in compliance review</small></div>
-              <div className="fd-signin-chip is-three"><i />Foundational Nutrition Support<small>approved &amp; locked</small></div>
-            </div>
-          </section>
-          <section className="fd-signin-card" aria-labelledby="signin-heading">
-            <div className="fd-brand-mark">c</div>
-            <h1 id="signin-heading">Claims Portal</h1>
-            <p>{!supabase ? "Supabase is not configured." : !authChecked ? "Checking your session…" : "Sign in with your Google Workspace account to continue."}</p>
-            {supabase && authChecked && <button type="button" onClick={() => void toggleGoogleSignIn()}>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#fff" d="M21.35 11.1H12v2.98h5.35c-.23 1.4-1.64 4.1-5.35 4.1a5.9 5.9 0 0 1 0-11.8c1.87 0 3.12.8 3.84 1.48l2.6-2.5A9.2 9.2 0 0 0 12 3a9 9 0 1 0 0 18c5.2 0 8.64-3.65 8.64-8.8 0-.6-.07-1.04-.15-1.1z" /></svg>
-              Sign in with Google
-            </button>}
-            <small>Access is limited to your Google Workspace team.</small>
-          </section>
+        <svg className="fd-signin-waves" viewBox="0 0 1600 800" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+          <defs>
+            <linearGradient id="sw-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#f7f1e3" /><stop offset=".55" stopColor="#efe6d2" /><stop offset="1" stopColor="#e4dcc6" /></linearGradient>
+            <linearGradient id="sw-green" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#7fae94" /><stop offset=".5" stopColor="#2f6a52" /><stop offset="1" stopColor="#0f2d21" /></linearGradient>
+            <linearGradient id="sw-green2" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#0f2d21" /><stop offset=".6" stopColor="#3d7a60" /><stop offset="1" stopColor="#a9c8b4" /></linearGradient>
+            <linearGradient id="sw-glass" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stopColor="#fff" stopOpacity=".05" /><stop offset=".5" stopColor="#fff" stopOpacity=".5" /><stop offset="1" stopColor="#f0dcae" stopOpacity=".18" /></linearGradient>
+            <linearGradient id="sw-gold" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stopColor="#c9a96a" stopOpacity="0" /><stop offset=".35" stopColor="#e9d3a0" /><stop offset=".7" stopColor="#b8934d" /><stop offset="1" stopColor="#e9d3a0" stopOpacity="0" /></linearGradient>
+            <radialGradient id="sw-glow" cx=".5" cy=".5" r=".5"><stop offset="0" stopColor="#fff8e4" stopOpacity=".9" /><stop offset="1" stopColor="#fff8e4" stopOpacity="0" /></radialGradient>
+            <filter id="sw-soft"><feGaussianBlur stdDeviation="14" /></filter>
+          </defs>
+          <rect width="1600" height="800" fill="url(#sw-bg)" />
+          <ellipse cx="260" cy="90" rx="520" ry="260" fill="url(#sw-glow)" />
+          <path d="M0 420 C250 300 520 330 760 520 C980 690 1250 650 1600 380 L1600 800 L0 800 Z" fill="url(#sw-green)" opacity=".95" />
+          <path d="M0 560 C240 470 470 520 700 650 C900 760 1100 760 1250 800 L0 800 Z" fill="#0f2d21" opacity=".7" />
+          <path d="M1600 40 C1380 80 1180 210 1010 330 C880 420 760 400 700 380 L1600 380 Z" fill="url(#sw-green2)" opacity=".9" />
+          <path d="M1600 120 C1450 200 1320 330 1160 470 C1020 590 880 600 760 560 C960 640 1180 600 1350 460 C1450 380 1520 330 1600 300 Z" fill="#14392b" opacity=".75" />
+          <path d="M0 320 C220 250 470 280 690 420 C900 560 1150 590 1400 470 C1500 420 1560 380 1600 350 L1600 460 C1400 600 1120 690 860 600 C620 520 440 340 0 390 Z" fill="url(#sw-glass)" filter="url(#sw-soft)" opacity=".8" />
+          <path d="M0 340 C240 270 480 300 700 440 C910 570 1150 600 1400 480 C1500 430 1560 390 1600 360" fill="none" stroke="url(#sw-gold)" strokeWidth="3" />
+          <path d="M0 400 C220 320 430 360 650 500 C880 650 1180 680 1600 430" fill="none" stroke="url(#sw-gold)" strokeWidth="2" opacity=".8" />
+          <path d="M0 270 C260 230 520 250 760 400" fill="none" stroke="url(#sw-gold)" strokeWidth="2" opacity=".7" />
+          <path d="M840 700 C1100 700 1400 560 1600 520" fill="none" stroke="url(#sw-gold)" strokeWidth="2.5" opacity=".9" />
+          <ellipse cx="1180" cy="560" rx="260" ry="70" fill="url(#sw-glow)" opacity=".55" />
+        </svg>
+        <header className="fd-signin-nav">
+          <span className="fd-signin-logo"><span className="fd-signin-logo-mark">c</span>Claims Portal</span>
+          <nav aria-label="Help links"><span>Support</span><i>•</i><span>Contact</span></nav>
+        </header>
+        <div className="fd-signin-center">
+          <div className="fd-signin-frame">
+            <section className="fd-signin-card" aria-labelledby="signin-heading">
+              <div className="fd-brand-mark">c</div>
+              <h1 id="signin-heading">Claims Portal</h1>
+              <p>{!supabase ? "Supabase is not configured." : !authChecked ? "Checking your session…" : "Sign in with your Google Workspace account to continue."}</p>
+              {supabase && authChecked && <button type="button" onClick={() => void toggleGoogleSignIn()}>
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z" />
+                  <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z" />
+                  <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z" />
+                  <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z" />
+                </svg>
+                <span>Sign in with Google</span>
+              </button>}
+            </section>
+          </div>
         </div>
+        <footer className="fd-signin-footer"><span>Privacy Policy</span><i>•</i><span>Terms of Service</span><i>•</i><span>Help Center</span></footer>
       </main>
     );
   }
