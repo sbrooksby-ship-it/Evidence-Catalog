@@ -401,6 +401,19 @@ export async function handlePipeline(request: Request, env: Environment): Promis
       }) });
       return json({ ok: true, sync: "queued" });
     }
+    if (body.action === "move") {
+      if (!actor.teams.includes("Admin")) throw new PipelineError("Only an Admin can move claims between stages.", 403);
+      const target = body.target;
+      if (typeof target !== "string" || !["draft", "rd_review", "compliance_review", "ia_review", "revisions_requested", "approved"].includes(target)) throw new PipelineError("Choose a valid stage.", 400);
+      if (item.status === "rejected") throw new PipelineError("Rejected claims cannot be moved.", 409);
+      if (item.status === target) throw new PipelineError("The claim is already in that stage.", 409);
+      if (target === "rd_review" && item.path_type !== "Path A") throw new PipelineError("Only Path A claims go through R&D review.", 422);
+      await db(env, "rpc/admin_move_claim_item", { method: "POST", body: JSON.stringify({
+        p_item_id: item.id, p_request_id: requestId(body.request_id), p_email: actor.email, p_target_status: target,
+        p_expected_stage: requireText(body.expected_stage, "stage timestamp", 80),
+      }) });
+      return json({ ok: true, sync: "queued" });
+    }
     if (!canResubmit(actor, pkg)) throw new PipelineError("Only the submitter, Marketing, or an Admin can resubmit this item.", 403);
     const copy = requireText(body.proposed_copy, "revised copy", 500);
     if (item.path_type === "Path C" && (prohibitedCopyTerms(copy, pkg.sku).length || !hasProductIdentity(copy, pkg.sku))) {

@@ -94,7 +94,15 @@ export default function ClaimPipeline({ headers, onClose, view, initialItemId }:
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not route this claim."); }
     finally { setRouting(null); setDragging(null); setDropTarget(null); }
   }
-  const stageTeam = (status: string): Team | null => status === "rd_review" ? "R&D" : status === "compliance_review" ? "Compliance" : status === "ia_review" ? "IA" : null;
+  async function move(item: Item, target: string) {
+    setRouting(item.id); setError("");
+    try {
+      await responseJson(await fetch(`/api/claim-pipeline?id=${encodeURIComponent(item.id)}`, { method: "POST", headers: await headers(),
+        body: JSON.stringify({ action: "move", target, request_id: crypto.randomUUID(), expected_stage: item.stage_entered_at }) }));
+      await load();
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not move this claim."); }
+    finally { setRouting(null); setDragging(null); setDropTarget(null); }
+  }
   const itemUrl = (id: string, extra = "") => `/api/claim-pipeline?id=${encodeURIComponent(id)}${extra}`;
   const substantiation = detail && detail.item.status === "rd_review" && (data?.teams.includes("R&D") || data?.teams.includes("Admin")) ? {
     canEdit: true,
@@ -159,13 +167,13 @@ export default function ClaimPipeline({ headers, onClose, view, initialItemId }:
           <div className="rq-side"><span className={`rw-status is-${item.status}`}>{item.status.replaceAll("_", " ")}</span><span className={`cp-age ${elapsed.color}`}>{elapsed.text} in stage</span>
             <button type="button" className={actionable ? "rq-open is-primary" : "rq-open"} onClick={() => void open(item.id)}>{actionable ? "Review" : "View"} <ArrowRight size={13} /></button></div></article>; })}
         {!queue.length && <div className="rq-empty"><Inbox size={22} /><strong>{tab === "needs" ? "Nothing is waiting on you" : "No claims match"}</strong><span>{tab === "needs" ? "New R&D and Compliance submissions will appear here, oldest first." : "Try another tab, path or search."}</span></div>}</div></div>}
-    <div className="cp-board" hidden={view !== "board"}>{displayColumns.map(([status, title]) => { const items = visible.filter((item) => item.status === status); const team = stageTeam(status); const droppable = Boolean(isAdmin && dragging && team && dragging.status === "draft" && (team !== "R&D" || dragging.path_type === "Path A"));
+    <div className="cp-board" hidden={view !== "board"}>{displayColumns.map(([status, title]) => { const items = visible.filter((item) => item.status === status); const droppable = Boolean(isAdmin && dragging && dragging.status !== status && status !== "rejected" && (status !== "rd_review" || dragging.path_type === "Path A"));
       return <section className={`cp-column cp-stage-${status}${droppable ? " is-droppable" : ""}${dropTarget === status && droppable ? " is-drop-over" : ""}`} key={status}
         onDragOver={droppable ? (event) => { event.preventDefault(); setDropTarget(status); } : undefined} onDragLeave={() => setDropTarget((current) => current === status ? null : current)}
-        onDrop={droppable && team ? (event) => { event.preventDefault(); void route(dragging as Item, team); } : undefined}>
+        onDrop={droppable ? (event) => { event.preventDefault(); void move(dragging as Item, status); } : undefined}>
       <h3><span><i /> {title}</span><b>{items.length}</b></h3>
       {items.map((item) => { const pkg = data?.packages.find((entry) => entry.id === item.package_id); const elapsed = age(item.stage_entered_at, now); const pending = data?.pendingSync.some((job) => job.claim_item_id === item.id || job.package_id === item.package_id);
-        const draggable = isAdmin && item.status === "draft" && routing !== item.id;
+        const draggable = isAdmin && item.status !== "rejected" && routing !== item.id;
         return <article style={skuStyle(pkg?.sku)} className={`cp-card${draggable ? " is-draggable" : ""}${dragging?.id === item.id ? " is-dragging" : ""}`} key={item.id} draggable={draggable}
           onDragStart={draggable ? (event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", item.id); setDragging(item); } : undefined}
           onDragEnd={() => { setDragging(null); setDropTarget(null); }}><button type="button" className="cp-card-open" onClick={() => void open(item.id)}>

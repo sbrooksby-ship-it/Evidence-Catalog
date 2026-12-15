@@ -708,7 +708,7 @@ export default function MarketingWorkspace() {
   const claimFilterOptions = ["All claims", ...CLAIM_CATEGORIES];
   const recentThreads = recentThreadIds
     .map((id) => claimThreads.find((thread) => thread.id === id))
-    .filter((thread): thread is ClaimThread => thread !== undefined && thread.created_by_email === signedInEmail.toLowerCase());
+    .filter((thread): thread is ClaimThread => thread !== undefined);
   const selectedClaim = claimThreads.find((thread) => thread.id === selectedClaimId);
   const selectedPathA = selectedClaim?.dual_track?.path_a.copy;
   const selectedPathATitle = selectedClaim?.dual_track?.path_a_title;

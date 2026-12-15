@@ -460,6 +460,37 @@ test("only Admins can route a draft, and only to the path's own team", async () 
   } finally { global.fetch = original; }
 });
 
+test("only Admins can move a claim from any stage to any other stage", async () => {
+  const inReview = { ...item, status: "compliance_review", assigned_team: "Compliance" };
+  let teams = ["Admin"]; let moved = null;
+  const pkg = { id: packageId, package_code: "PKG-1", sku: "Fruits", channel: "Web", submitter_email: "owner@example.test", submitter_name: "Alex",
+    created_at: stage, source_submission_id: requestId, original_marketing_input: "", department: "Marketing", google_doc_url: null, dossier_snapshot: {} };
+  const original = global.fetch;
+  global.fetch = async (url, init) => {
+    const target = String(url);
+    if (target.includes("/auth/v1/user")) return Response.json({ email: "admin@example.test", email_confirmed_at: "yes", app_metadata: { provider: "google", providers: ["google"] } });
+    if (target.includes("/review_team_memberships?")) return Response.json(teams.map((team) => ({ team })));
+    if (target.includes("/review_packages?")) return Response.json([pkg]);
+    if (target.includes("/claim_items?")) return Response.json([inReview]);
+    if (target.includes("/rpc/admin_move_claim_item")) { moved = JSON.parse(init.body); return Response.json(requestId); }
+    throw new Error(`Unexpected request: ${target}`);
+  };
+  const move = (target) => handlePipeline(new Request(`https://portal.test/api/claim-pipeline?id=${itemId}`, {
+    method: "POST", headers: { authorization: `Bearer ${token("oauth")}` },
+    body: JSON.stringify({ action: "move", target, request_id: requestId, expected_stage: stage }),
+  }), env);
+  try {
+    assert.equal((await move("draft")).status, 200);
+    assert.equal(moved.p_target_status, "draft");
+    moved = null;
+    assert.equal((await move("compliance_review")).status, 409);
+    assert.equal((await move("bogus")).status, 400);
+    teams = ["Compliance"];
+    assert.equal((await move("ia_review")).status, 403);
+    assert.equal(moved, null);
+  } finally { global.fetch = original; }
+});
+
 test("workspace labels the approval by stage and shows R&D substantiation to downstream reviewers", () => {
   const base = { item: { ...item, status: "ia_review", assigned_team: "IA", substantiation_attachments: [
       { id: "f1", kind: "file", name: "study.pdf", size: 2048, added_by: "rd@example.test", added_at: stage },
