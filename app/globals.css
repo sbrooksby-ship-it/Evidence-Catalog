@@ -1164,3 +1164,12 @@ h1 { font-family: 'Newsreader', Georgia, serif; font-size: clamp(36px, 4vw, 51px
 .rq-open.is-primary { padding: 8px 16px; border: 1.5px solid #c9b384; border-radius: 10px; font-size: 11px; font-weight: 600;
   background: linear-gradient(to bottom, #1f4a38, #12291f); box-shadow: 0 0 0 1px rgba(201, 179, 132, .35), 0 4px 10px rgba(21, 50, 38, .35), inset 0 1px 0 rgba(255, 255, 255, .22); }
 .rq-open.is-primary:hover { box-shadow: 0 0 0 2px rgba(201, 179, 132, .55), 0 6px 14px rgba(21, 50, 38, .4), inset 0 1px 0 rgba(255, 255, 255, .25); }
+
+/* Approved & Locked: stay readable over the dark green wave */
+.cp-stage-approved { background: rgba(248, 238, 200, .78); border-color: rgba(196, 169, 111, .8); }
+.cp-stage-approved h3 { color: #3d3416; background: rgba(255, 250, 232, .6); }
+.cp-stage-approved h3 b { background: rgba(255, 255, 255, .85); color: #3d3416; }
+.cp-lane:has(.cp-stage-approved) .cp-pipe-label { top: -2px; left: 50%; right: auto; width: max-content; transform: translateX(-50%); padding: 2px 11px 3px; border-radius: 999px;
+  background: rgba(255, 252, 244, .85); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); color: #6e5628; box-shadow: 0 1px 3px rgba(21, 50, 38, .15); }
+.cp-lane:has(.cp-stage-approved) .cp-pipe-label b { color: #8c713e; }
+.cp-lane:has(.cp-stage-approved) .cp-pipe-tube { background: linear-gradient(to bottom, rgba(255, 255, 255, .85), rgba(255, 250, 235, .55) 50%, rgba(255, 255, 255, .75)); }
