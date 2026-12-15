@@ -4,7 +4,7 @@ import type { LabelPanel, StudyFacts } from "./prototype-graph";
 import { parseDualTrack, type DualTrack } from "./app/components/dossier-utils";
 import { buildReviewRow, parseReviewScreen, type ReviewVariation } from "./review-package";
 import { COMPLIANCE_INSTRUCTIONS, hasProductIdentity, isCalibrationCopy, parseChannels, pathCRulesFor, prohibitedCopyTerms, removeCalibrationCopy } from "./compliance-policy";
-import { createPipelinePackage, handleClaimReview, handlePipeline, handleSheetReview, pipelineActor, PipelineError, processReviewOutbox } from "./review-pipeline";
+import { createPipelinePackage, handleClaimImport, handleClaimReview, handlePipeline, handleSheetReview, pipelineActor, PipelineError, processReviewOutbox } from "./review-pipeline";
 import { isConventionalFood } from "./product-registry";
 import { CONVENTIONAL_FALLBACK_TEMPLATES, CONVENTIONAL_FOOD_INSTRUCTIONS, CONVENTIONAL_FOOD_SYSTEM_PROMPT, claimNeedsVariety, conventionalHeadlineIssues, detectVariety, screenConventionalClaim, type NutritionFacts } from "./conventional-food";
 import { getVarietyNutrition } from "./guiltless-nutrition";
@@ -1907,13 +1907,14 @@ Return JSON: {"options": [{"copy": string, "why": string}, {"copy": string, "why
   return collected.length ? collected.slice(0, 3) : null;
 }
 
-async function approvedPathCPrecedent(env: WorkerEnvironment, product: string | null, ingredients: string[], labelFacts: unknown): Promise<{ copy: string; why: string } | null> {
+async function approvedPathCPrecedent(env: WorkerEnvironment, product: string | null, ingredients: string[], labelFacts: unknown, variety: string | null = null): Promise<{ copy: string; why: string } | null> {
   const url = env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL;
   const key = env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key || !product) return null;
   try {
     const params = new URLSearchParams({ select: "proposed_copy,review_packages!inner(sku)", "review_packages.sku": `eq.${product}`,
-      path_type: "eq.Path C", status: "eq.approved", order: "stage_entered_at.desc", limit: "20" });
+      path_type: "eq.Path C", status: "eq.approved",
+      ...(isConventionalFood(product) ? { variety: variety ? `in.(${variety},All)` : "eq.All" } : {}), order: "stage_entered_at.desc", limit: "20" });
     const response = await fetch(`${url}/rest/v1/claim_items?${params}`, { headers: serviceRoleHeaders(key), signal: AbortSignal.timeout(8_000) });
     if (!response.ok) return null;
     const rows: unknown = await response.json();
@@ -2262,7 +2263,7 @@ General nutrition search (candidate sources, not proof of product benefit):\n${g
       );
       if (additional) screened.push(...await screenPathCHeadlines(geminiApiKey, plan?.product ?? claim.product, labelFacts, labelNames, additional));
     }
-    const precedent = await approvedPathCPrecedent(env, pathCProduct, labelNames, labelFacts);
+    const precedent = await approvedPathCPrecedent(env, pathCProduct, labelNames, labelFacts, conventionalVariety);
     if (precedent && !screened.some((option) => option.copy === precedent.copy)) screened.unshift(precedent);
     screened.splice(3);
     const finalPathC = screened[0];
@@ -2493,7 +2494,7 @@ function discussionLabelEvidence(context: string): { ingredients: string[]; fact
   return { ingredients: Array.from(new Set(panels.flatMap((panel) => panel.ingredients.map((item) => item.name)))), facts: supplementLabelFacts(panels) };
 }
 
-async function historicalReviewContext(env: WorkerEnvironment, text: string): Promise<string> {
+async function historicalReviewContext(env: WorkerEnvironment, text: string, sku: string | null = null, variety: string | null = null): Promise<string> {
   const url = env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL;
   if (!url || !env.SUPABASE_SERVICE_ROLE_KEY || !env.GEMINI_API_KEY) {
     console.error("Historical review retrieval is not configured.");
@@ -2505,12 +2506,12 @@ async function historicalReviewContext(env: WorkerEnvironment, text: string): Pr
     const response = await fetch(new URL("/rest/v1/rpc/match_review_decisions", url), {
       method: "POST",
       headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ p_embedding: JSON.stringify(embedding), p_limit: 4 }), signal: AbortSignal.timeout(10_000),
+      body: JSON.stringify({ p_embedding: JSON.stringify(embedding), p_limit: 4, p_sku: sku, p_variety: variety }), signal: AbortSignal.timeout(10_000),
     });
     if (!response.ok) throw new Error(`Historical review retrieval failed (HTTP ${response.status}).`);
     const rows: unknown = await response.json();
     if (!Array.isArray(rows) || !rows.every(isRecord)) throw new Error("Historical review retrieval returned invalid records.");
-    return rows.length ? `Historical reviewer decisions (not scientific substantiation or approval of this claim): ${JSON.stringify(rows)}`
+    return rows.length ? `Historical reviewer decisions (not scientific substantiation or approval of this claim${sku === "Guiltless Snacks" ? "; each carries a variety, and nutrient-content claims or %DV values from one variety must never be applied to another. Mirror approved brand terminology such as variety-named product phrases and process descriptions only as worded" : ""}): ${JSON.stringify(rows)}`
       : "No matching historical reviewer decisions were found.";
   } catch (error) {
     console.error("Could not retrieve historical reviewer decisions.", error);
@@ -2666,7 +2667,7 @@ When suggesting a specific, standalone marketing copy variation, include the cop
         : "Do not claim that an external search ran. The Find Studies button can search the internal library and external scientific sources."
     }`
     : "\nNo evidence search was run for this turn. Do not describe the internal catalog as empty or imply that research has already been searched. The user can start an internal and external search with the Find Studies button.";
-  const historicalReviews = await historicalReviewContext(env, [selectedProduct, workshoppedClaim, latestUserMessage.content].filter(Boolean).join("\n"));
+  const historicalReviews = await historicalReviewContext(env, [selectedProduct, workshoppedClaim, latestUserMessage.content].filter(Boolean).join("\n"), selectedProduct, conventionalVariety);
   const systemInstruction = `${conventional
     ? dossierContext ? `You are Ivy, a friendly FDA conventional-food claim workshopping assistant. Help Marketing refine copy for Guiltless Snacks without presenting drafts as approved.\n\n${CONVENTIONAL_FOOD_INSTRUCTIONS}` : `${CONVENTIONAL_FOOD_SYSTEM_PROMPT}\n\n${CONVENTIONAL_FOOD_INSTRUCTIONS}`
     : `${dossierContext ? "You are Ivy, a friendly dietary supplement claim workshopping assistant. Help Marketing refine copy and understand evidence without presenting drafts as approved." : SYSTEM_PROMPT}
@@ -4201,6 +4202,9 @@ export default {
       if (request.method === "POST" && response.ok) ctx.waitUntil(processReviewOutbox(env, { googleToken: getGoogleSheetsAccessToken,
         embedding: (text, key) => generateEmbedding(text, key, "RETRIEVAL_DOCUMENT", 768) }));
       return response;
+    }
+    if (url.pathname === "/api/claim-import") {
+      return handleClaimImport(request, env, { embedding: (text, key) => generateEmbedding(text, key, "RETRIEVAL_DOCUMENT", 768) });
     }
     if (url.pathname === "/api/claim-review" || url.pathname === "/api/webhooks/sheet-review") {
       const response = url.pathname === "/api/claim-review" ? await handleClaimReview(request, env) : await handleSheetReview(request, env);

@@ -1,3 +1,4 @@
+import { dedupeImportClaims, importSummary, MAX_IMPORT_CLAIMS, parsePastedClaims, type ImportClaim } from "./claim-import";
 import { isConventionalFood } from "./product-registry";
 import { hasProductIdentity, pathCRulesFor, prohibitedCopyTerms } from "./compliance-policy";
 import { parseStudySources } from "./app/components/dossier-utils";
@@ -195,12 +196,17 @@ export function claimOverlap(input: string, existing: string): number {
   return shared < 2 ? 0 : shared / Math.min(a.size, b.size);
 }
 
-async function catalogMatches(env: Environment, actor: Actor, sku: string, text: string): Promise<Record<string, unknown>[]> {
+const GUILTLESS_VARIETIES = ["Apples", "Bananas", "Strawberries", "Peaches", "Pineapple", "Mango", "Mixed Berry"];
+
+async function catalogMatches(env: Environment, actor: Actor, sku: string, text: string, variety: string | null = null): Promise<Record<string, unknown>[]> {
   const terms = Array.from(keywords(text)).sort((a, b) => b.length - a.length).slice(0, 4);
   if (terms.length < 2) return [];
   const rows = requireRows(await db(env, query("claim_items", {
     select: "id,item_code,path_type,status,proposed_copy,assigned_team,review_packages!inner(sku,package_code,submitter_email)",
-    "review_packages.sku": `eq.${sku}`, status: "in.(approved,rd_review,compliance_review,ia_review,revisions_requested)",
+    "review_packages.sku": `eq.${sku}`,
+    // Guiltless Snacks references match the discussed fruit or are brand-wide ("All"); otherwise only brand-wide ones apply.
+    ...(isConventionalFood(sku) ? { variety: variety && GUILTLESS_VARIETIES.includes(variety) ? `in.(${variety},All)` : "eq.All" } : {}),
+    status: "in.(approved,rd_review,compliance_review,ia_review,revisions_requested)",
     or: `(${terms.map((term) => `proposed_copy.ilike.*${term}*`).join(",")})`,
     order: "stage_entered_at.desc", limit: "5",
   })));
@@ -335,6 +341,47 @@ async function downloadSubstantiation(env: Environment, item: Item, fileId: stri
     "Content-Disposition": `attachment; filename="${attachment.name.replace(/"/g, "")}"`, "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store" } });
 }
 
+export async function handleClaimImport(request: Request, env: Environment, deps: Pick<Dependencies, "embedding">): Promise<Response> {
+  try {
+    if (request.method !== "POST") throw new PipelineError("Use POST to import claims.", 405);
+    const actor = await pipelineActor(request, env);
+    if (!actor.teams.includes("Admin")) throw new PipelineError("Only Admin users can import claims.", 403);
+    if (!env.GEMINI_API_KEY) throw new PipelineError("GEMINI_API_KEY is not configured.", 503);
+    const text = await request.text();
+    if (new TextEncoder().encode(text).length > 600_000) throw new PipelineError("The import is too large.", 413);
+    let body: unknown;
+    try { body = JSON.parse(text); } catch { throw new PipelineError("Send a valid JSON import.", 400); }
+    if (!record(body) || !Array.isArray(body.claims) || !body.claims.length || body.claims.length > MAX_IMPORT_CLAIMS) {
+      throw new PipelineError(`Import between 1 and ${MAX_IMPORT_CLAIMS} claims.`, 400);
+    }
+    const errors: string[] = [];
+    const claims = dedupeImportClaims(body.claims.flatMap((entry: unknown, index: number): ImportClaim[] => {
+      if (!record(entry)) { errors.push(`Claim ${index + 1} is invalid.`); return []; }
+      const parsed = parsePastedClaims(String(entry.copy ?? ""), { productLine: String(entry.sku ?? ""), variety: String(entry.variety ?? ""), path: String(entry.path ?? "") });
+      errors.push(...parsed.errors.map((error) => `Claim ${index + 1}: ${error}`));
+      return parsed.claims.length === 1 ? parsed.claims : [];
+    }));
+    if (errors.length) throw new PipelineError(errors.slice(0, 3).join(" "), 400);
+    const items: Array<ImportClaim & { embedding: number[] }> = [];
+    for (let start = 0; start < claims.length; start += 10) {
+      const chunk = claims.slice(start, start + 10);
+      const vectors = await Promise.all(chunk.map((claim) => deps.embedding(JSON.stringify({ sku: claim.sku, variety: claim.variety,
+        path_type: `Path ${claim.path}`, decision: "approved", proposed_copy: claim.copy }), env.GEMINI_API_KEY as string)));
+      vectors.forEach((vector, index) => {
+        if (!vector || vector.length !== 768 || !vector.every(Number.isFinite)) throw new PipelineError("A claim embedding could not be generated. Nothing was imported.", 502);
+        items.push({ ...chunk[index], embedding: vector });
+      });
+    }
+    const result = await db(env, "rpc/import_approved_claims", { method: "POST", body: JSON.stringify({ p_email: actor.email, p_items: items }) });
+    if (!record(result) || typeof result.imported !== "number" || typeof result.duplicates !== "number") throw new PipelineError("The import could not be confirmed.", 502);
+    const duplicates = result.duplicates + (body.claims.length - claims.length);
+    return json({ imported: result.imported, duplicates, message: importSummary(result.imported, duplicates) });
+  } catch (error) {
+    if (error instanceof PipelineError) return json({ error: error.message }, error.status);
+    return json({ error: "The claims could not be imported." }, 500);
+  }
+}
+
 export async function handlePipeline(request: Request, env: Environment): Promise<Response> {
   try {
     const actor = await pipelineActor(request, env);
@@ -344,7 +391,7 @@ export async function handlePipeline(request: Request, env: Environment): Promis
     if (request.method === "GET" && !id && url.searchParams.get("match") === "1") {
       const sku = requireText(url.searchParams.get("sku"), "a product", 80);
       const text = requireText(url.searchParams.get("q"), "claim text", 600);
-      return json({ matches: await catalogMatches(env, actor, sku, text) });
+      return json({ matches: await catalogMatches(env, actor, sku, text, url.searchParams.get("variety")) });
     }
     if (request.method === "GET" && !id) {
       const offset = Number(url.searchParams.get("offset") ?? 0);

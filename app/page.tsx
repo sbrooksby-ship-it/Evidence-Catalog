@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import ClaimImport from "./components/claim-import";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import {
   Activity,
@@ -83,7 +84,7 @@ type RdCatalogSyncResult = {
 
 const CLAIM_THREAD_COLUMNS = "id, topic_title, proposed_claim, product, dual_track, target_tier, supporting_study, work_email, created_by_email, status, ai_evaluation, created_at";
 const CLAIM_CATEGORIES = ["Fruits & Veggies", "Fiber & Spice", "Guiltless Snacks", "Whole Health System"] as const;
-const CLAIM_PRODUCTS = ["Fruits & Veggies", "Fruits", "Veggies", "Fiber & Spice", "Guiltless Snacks", "Whole Health System"] as const;
+const CLAIM_PRODUCTS = ["Whole Health System", "Fruits & Veggies", "Fiber & Spice", "Guiltless Snacks", "Fruits", "Veggies"] as const;
 const RD_EVIDENCE_TYPES: RdEvidenceType[] = ["Clinical Study", "Ingredient Research", "Product & Lab Testing"];
 const RD_DEFAULT_AUTHOR_SOURCE = "Academic Studies / Internal Research Team";
 const RECENT_THREAD_STORAGE_KEY = "claims-portal:recent-chats";
@@ -278,6 +279,7 @@ export default function MarketingWorkspace() {
   const [threadInput, setThreadInput] = useState("");
   const [threadSending, setThreadSending] = useState(false);
   const [rdPortalOpen, setRdPortalOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [signedInEmail, setSignedInEmail] = useState("");
   const [signedInName, setSignedInName] = useState("");
   const [rdStudyTitle, setRdStudyTitle] = useState("");
@@ -1117,6 +1119,9 @@ export default function MarketingWorkspace() {
             {rdAccess && <button className="rd-portal-trigger" type="button" onClick={() => setRdPortalOpen(true)}>
               <Beaker aria-hidden="true" /><span>Academic Studies Portal</span><i>Academic</i>
             </button>}
+            {teams.includes("Admin") && <button className="rd-portal-trigger" type="button" onClick={() => setImportOpen(true)}>
+              <Upload aria-hidden="true" /><span>Import Claims</span><i>Admin</i>
+            </button>}
             <div className="fd-team"><i />Marketing team <b>·</b> Ivy Evergreen</div><div className="fd-avatar">AR</div>
           </div>
         </div>
@@ -1347,6 +1352,7 @@ export default function MarketingWorkspace() {
         <footer className="fd-footer"><span>Claims Portal · Ivy Evergreen</span><span>Research informed · Copy ready</span></footer>
         </>}
       </main>
+      {importOpen && teams.includes("Admin") && <ClaimImport getHeaders={authenticatedHeaders} onClose={() => setImportOpen(false)} />}
       {rdPortalOpen && rdAccess && <div className="rd-portal-overlay">
         <section className="rd-portal-view" role="dialog" aria-modal="true" aria-labelledby="rd-portal-heading">
           <header className="rd-portal-header">

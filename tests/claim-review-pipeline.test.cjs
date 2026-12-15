@@ -624,3 +624,16 @@ test("top-panel Supplement Facts nutrients are stored with blends and drive clai
   assert.equal(blendOnly[0].nutrients, undefined);
   assert.deepEqual(nutrientSearchNames(blendOnly), []);
 });
+
+test("claim importer parses paste and CSV, validates, and dedupes", () => {
+  const { parsePastedClaims, parseCsvClaims, dedupeImportClaims, importSummary } = require("../claim-import.ts");
+  const defaults = { productLine: "Guiltless Snacks", variety: "Mangos", path: "Path C" };
+  const pasted = parsePastedClaims("Mouthwatering Mangos™\n\n- Mouthwatering Mangos™\n", defaults);
+  assert.equal(pasted.claims.length, 2);
+  assert.equal(dedupeImportClaims(pasted.claims).length, 1);
+  const csv = parseCsvClaims('product_line,variety,claim_text,path_type\nFiber & Spice,,"Good source of fiber, really",Path A\nFiber & Spice,Mangos,Nope,Path C\nBogus,,x,Path C', defaults);
+  assert.equal(csv.claims.length, 1);
+  assert.deepEqual([csv.claims[0].sku, csv.claims[0].variety, csv.claims[0].path, csv.claims[0].copy], ["Fiber & Spice", "All", "A", "Good source of fiber, really"]);
+  assert.equal(csv.errors.length, 2);
+  assert.equal(importSummary(21, 0), "Imported 21 claims (0 duplicates skipped)");
+});

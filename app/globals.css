@@ -1030,3 +1030,23 @@ h1 { font-family: 'Newsreader', Georgia, serif; font-size: clamp(36px, 4vw, 51px
 
 .fd-recommended-claim.is-active { border-color: #7fae94; border-left-color: #204437; box-shadow: 0 0 0 2px #7fae9444, 0 2px 10px #1f3a2e12; }
 .fd-recommended-claim.is-active button { background: #3d7a60; }
+
+/* Admin claim importer */
+.ci-overlay { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 20px; background: rgba(15, 35, 27, .45); backdrop-filter: blur(6px); }
+.ci-modal { width: min(640px, 100%); max-height: 92vh; overflow: auto; display: grid; gap: 14px; padding: 22px; border-radius: 18px; background: rgba(255, 255, 255, .88); border: 1px solid rgba(255, 255, 255, .8); box-shadow: 0 24px 60px -15px rgba(18, 43, 33, .35); }
+.ci-modal header { display: flex; justify-content: space-between; align-items: start; }
+.ci-modal header small { font: 9px 'DM Mono', monospace; letter-spacing: .08em; text-transform: uppercase; color: #627760; }
+.ci-modal h2 { margin: 2px 0 0; font-size: 22px; color: #153226; }
+.ci-defaults { display: flex; gap: 10px; flex-wrap: wrap; }
+.ci-defaults label, .ci-field { display: grid; gap: 4px; font-size: 11px; color: #4b5a50; flex: 1 1 160px; }
+.ci-modal select, .ci-modal textarea { width: 100%; padding: 8px 10px; border: 1px solid #cfd9cf; border-radius: 9px; background: rgba(255, 255, 255, .9); font: 13px inherit; color: #153226; }
+.ci-csv { display: flex; align-items: center; gap: 10px; font-size: 11px; color: #627760; }
+.ci-csv button, .ci-modal footer button { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border: 1px solid #cfd9cf; border-radius: 999px; background: rgba(255, 255, 255, .9); color: #153226; cursor: pointer; font-size: 12px; }
+.ci-csv svg { width: 14px; height: 14px; }
+.ci-preview { margin: 0; font-size: 13px; color: #153226; }
+.ci-errors { margin: 0; padding-left: 18px; font-size: 11px; color: #9a4a2e; }
+.ci-result { margin: 0; padding: 9px 12px; border-radius: 9px; background: #e2f0e5; color: #153226; font-size: 13px; }
+.ci-result.ci-fail { background: #f8e3dc; color: #8a3a22; }
+.ci-modal footer { display: flex; justify-content: flex-end; gap: 8px; }
+.ci-modal footer .ci-submit { background: #153226; color: #fff; border-color: #153226; }
+.ci-modal footer .ci-submit:disabled { opacity: .5; cursor: not-allowed; }
