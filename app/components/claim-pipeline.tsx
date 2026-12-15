@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, Inbox, RefreshCw, Search, X } from "lucide-react";
+import { ArrowRight, Inbox, Lock, RefreshCw, Search, X } from "lucide-react";
 import ReviewWorkspace, { type ReviewDetail } from "./review-workspace";
 
 type Item = { id: string; package_id: string; item_code: string; path_type: "Path A" | "Path C"; assigned_team: "R&D" | "Compliance" | "IA" | "Submitter"; proposed_copy: string; status: string; stage_entered_at: string };
@@ -167,8 +167,14 @@ export default function ClaimPipeline({ headers, onClose, view, initialItemId }:
           <div className="rq-side"><span className={`rw-status is-${item.status}`}>{item.status.replaceAll("_", " ")}</span><span className={`cp-age ${elapsed.color}`}>{elapsed.text} in stage</span>
             <button type="button" className={actionable ? "rq-open is-primary" : "rq-open"} onClick={() => void open(item.id)}>{actionable ? "Review" : "View"} <ArrowRight size={13} /></button></div></article>; })}
         {!queue.length && <div className="rq-empty"><Inbox size={22} /><strong>{tab === "needs" ? "Nothing is waiting on you" : "No claims match"}</strong><span>{tab === "needs" ? "New R&D and Compliance submissions will appear here, oldest first." : "Try another tab, path or search."}</span></div>}</div></div>}
-    <div className="cp-board" hidden={view !== "board"}>{displayColumns.map(([status, title]) => { const items = visible.filter((item) => item.status === status); const droppable = Boolean(isAdmin && dragging && dragging.status !== status && status !== "rejected" && (status !== "rd_review" || dragging.path_type === "Path A"));
-      return <section className={`cp-column cp-stage-${status}${droppable ? " is-droppable" : ""}${dropTarget === status && droppable ? " is-drop-over" : ""}`} key={status}
+    <div className="cp-board" hidden={view !== "board"}>{displayColumns.map(([status, title], stageIndex) => { const items = visible.filter((item) => item.status === status); const droppable = Boolean(isAdmin && dragging && dragging.status !== status && status !== "rejected" && (status !== "rd_review" || dragging.path_type === "Path A"));
+      return <div className={`cp-lane${items.length && status !== "rejected" ? " is-active" : ""}${stageIndex === 0 ? " is-first" : ""}${status === "approved" ? " is-last" : ""}`} key={status}>
+      {status !== "rejected" && <div className="cp-pipe" aria-hidden="true">
+        <span className="cp-pipe-label"><b>{String(stageIndex + 1).padStart(2, "0")}</b>{title}</span>
+        <span className="cp-pipe-tube" />{stageIndex === 0 && <span className="cp-pipe-elbow" />}{stageIndex > 0 && <i className="cp-pipe-collar" />}
+        <span className="cp-pipe-node">{status === "approved" ? <Lock size={11} /> : null}</span>
+      </div>}
+      <section className={`cp-column cp-stage-${status}${droppable ? " is-droppable" : ""}${dropTarget === status && droppable ? " is-drop-over" : ""}`}
         onDragOver={droppable ? (event) => { event.preventDefault(); setDropTarget(status); } : undefined} onDragLeave={() => setDropTarget((current) => current === status ? null : current)}
         onDrop={droppable ? (event) => { event.preventDefault(); void move(dragging as Item, status); } : undefined}>
       <h3><span><i /> {title}</span><b>{items.length}</b></h3>
@@ -183,7 +189,7 @@ export default function ClaimPipeline({ headers, onClose, view, initialItemId }:
           {isAdmin && item.status === "draft" && <label className="cp-route"><span>Route</span><select aria-label={`Route ${item.item_code}`} disabled={routing === item.id} value="" onChange={(event) => { const target = event.target.value; if (target === "R&D" || target === "Compliance" || target === "IA") void route(item, target); }}>
             <option value="">{routing === item.id ? "Routing…" : "Choose team…"}</option>
             {item.path_type === "Path A" && <option value="R&D">Route to R&D</option>}<option value="Compliance">Route to Compliance</option><option value="IA">Route to IA</option></select></label>}</article>;
-      })}</section>; })}</div>
+      })}</section></div>; })}</div>
     {data?.nextOffset !== null && data?.nextOffset !== undefined && <button className="cp-button" type="button" onClick={() => void load(data.nextOffset ?? 0)}>Load more</button>}
     {detail && <ReviewWorkspace data={detail} busy={busy} error={error} onNext={nextId ? () => void open(nextId) : undefined} onBack={() => { ++detailRequest.current; setDetail(null); setError(""); }} onSibling={(id) => void open(id)} substantiation={substantiation}
       onDecision={detail.item.review_token && detail.item.status !== "draft" ? (decision, copy, notes, requestId) => action("review", { decision, revised_copy: copy, feedback_notes: notes, request_id: requestId }) : undefined}

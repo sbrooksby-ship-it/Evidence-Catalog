@@ -1050,3 +1050,41 @@ h1 { font-family: 'Newsreader', Georgia, serif; font-size: clamp(36px, 4vw, 51px
 .ci-modal footer { display: flex; justify-content: flex-end; gap: 8px; }
 .ci-modal footer .ci-submit { background: #153226; color: #fff; border-color: #153226; }
 .ci-modal footer .ci-submit:disabled { opacity: .5; cursor: not-allowed; }
+
+/* Claim Pipeline: silk backdrop, glass-and-brass pneumatic tracker, frosted columns */
+.cp-panel {
+  background: linear-gradient(rgba(247, 244, 238, .25), rgba(247, 244, 238, .25)), url('/bg-waves.jpg') center / cover fixed no-repeat, #f6f1e7;
+}
+.cp-board { gap: 14px; padding-top: 6px; align-items: stretch; }
+.cp-lane { position: relative; display: flex; flex-direction: column; min-width: 0; }
+.cp-pipe { position: relative; height: 66px; flex: none; }
+.cp-pipe-label { position: absolute; top: 0; left: 0; right: 0; display: grid; justify-items: center; font: 500 11px/1.25 'Inter', sans-serif; color: #4b5a50; text-align: center; }
+.cp-pipe-label b { font: 400 10px 'DM Mono', monospace; color: #7b8a7e; }
+.cp-pipe-tube { position: absolute; left: -14px; right: 0; bottom: 6px; height: 20px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .8);
+  background: linear-gradient(to bottom, rgba(255, 255, 255, .75), rgba(255, 255, 255, .25) 50%, rgba(255, 255, 255, .6)); backdrop-filter: blur(6px);
+  box-shadow: inset 0 2px 4px rgba(21, 50, 38, .12), 0 3px 8px -3px rgba(21, 50, 38, .2); overflow: hidden; }
+.cp-lane.is-first .cp-pipe-tube { left: 22px; }
+.cp-lane.is-active .cp-pipe-tube::after { content: ""; position: absolute; inset: 3px 12% 3px 12%; border-radius: 999px; background: rgba(52, 211, 153, .35); box-shadow: 0 0 24px rgba(52, 211, 153, .65); }
+.cp-pipe-collar { position: absolute; left: -21px; bottom: 0; width: 10px; height: 28px; border-radius: 3px; border: 1px solid rgba(142, 116, 67, .3);
+  background: linear-gradient(to right, #b89f6d, #e5d3ad, #a68b56); box-shadow: 0 1px 3px rgba(60, 45, 15, .3); z-index: 2; }
+.cp-pipe-node { position: absolute; left: 50%; bottom: 0; width: 32px; height: 32px; margin-left: -16px; display: grid; place-items: center; border-radius: 50%; z-index: 3; color: #7a6130;
+  background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, .9), rgba(255, 255, 255, .35) 60%, rgba(255, 255, 255, .6)); border: 3px solid #c4a96f;
+  box-shadow: 0 2px 6px rgba(60, 45, 15, .3), inset 0 0 0 1px rgba(255, 255, 255, .7); }
+.cp-lane.is-active .cp-pipe-node { box-shadow: 0 0 14px rgba(52, 211, 153, .6), 0 2px 6px rgba(60, 45, 15, .3), inset 0 0 0 1px rgba(255, 255, 255, .7); }
+.cp-lane.is-active .cp-pipe-label { color: #1f6b4c; }
+.cp-lane.is-last .cp-pipe-tube { right: 0; }
+.cp-lane.is-last .cp-pipe-node { background: radial-gradient(circle at 35% 30%, #fff3cf, #e5d3ad 65%, #b89f6d); box-shadow: 0 0 16px rgba(212, 175, 90, .55), 0 2px 6px rgba(60, 45, 15, .3); }
+.cp-pipe-elbow { position: absolute; left: 18px; bottom: -32px; width: 36px; height: 58px; border-left: 13px solid rgba(255, 255, 255, .6); border-top: 13px solid rgba(255, 255, 255, .6);
+  border-top-left-radius: 34px; box-shadow: inset 1px 1px 2px rgba(255, 255, 255, .8), 0 2px 6px rgba(21, 50, 38, .15); z-index: 2; pointer-events: none; }
+.cp-pipe-elbow::after { content: ""; position: absolute; left: -17px; bottom: -4px; width: 21px; height: 7px; border-radius: 3px; background: linear-gradient(to right, #b89f6d, #e5d3ad, #a68b56); }
+.cp-lane.is-first .cp-column h3 > span { padding-left: 44px; }
+.cp-column { flex: 1; min-height: 390px; background: rgba(255, 255, 255, .55); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
+  border: 1px solid rgba(255, 255, 255, .65); border-radius: 16px; overflow: hidden; }
+.cp-column h3 { margin: 0 -9px; padding: 0 12px; border-bottom: 1px solid rgba(255, 255, 255, .6); background: rgba(235, 238, 232, .45); }
+.cp-stage-rd_review h3 { background: rgba(240, 214, 176, .45); }
+.cp-stage-compliance_review h3 { background: rgba(190, 223, 200, .5); }
+.cp-stage-ia_review h3 { background: rgba(190, 218, 225, .5); }
+.cp-stage-revisions_requested h3 { background: rgba(236, 190, 175, .45); }
+.cp-stage-approved h3 { background: rgba(232, 214, 160, .5); }
+.cp-lane.is-active .cp-column { border-color: rgba(52, 211, 153, .7); box-shadow: 0 0 0 2px rgba(52, 211, 153, .2), 0 10px 30px -12px rgba(52, 211, 153, .45); }
+.cp-card { background: rgba(255, 255, 255, .9); box-shadow: 0 1px 4px rgba(21, 50, 38, .1); }
