@@ -953,7 +953,7 @@ h1 { font-family: 'Newsreader', Georgia, serif; font-size: clamp(36px, 4vw, 51px
 /* Luxury glass theme: silk backdrop, frosted surfaces, crisp pills */
 .fd-workspace {
   background:
-    linear-gradient(rgba(247, 244, 238, .18), rgba(247, 244, 238, .18)),
+    linear-gradient(rgba(247, 244, 238, .25), rgba(247, 244, 238, .25)),
     url('/bg-waves.jpg') center / cover fixed no-repeat,
     var(--fd-paper);
 }
