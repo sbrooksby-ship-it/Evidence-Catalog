@@ -14,7 +14,12 @@ const columns = [["draft", "Draft"], ["rd_review", "In R&D Review"], ["complianc
 function skuStyle(sku?: string): React.CSSProperties {
   let hash = 0;
   for (const char of sku ?? "") hash = (hash * 31 + char.charCodeAt(0)) % 360;
-  return { "--sku-bg": `hsl(${hash} 55% 92%)`, "--sku-fg": `hsl(${hash} 45% 24%)`, "--sku-accent": `hsl(${hash} 50% 50%)` } as React.CSSProperties;
+  const palettes = [
+    { "--sku-bg": "var(--sky-soft)", "--sku-fg": "var(--secondary)", "--sku-accent": "var(--sky)" },
+    { "--sku-bg": "var(--surface)", "--sku-fg": "var(--olive)", "--sku-accent": "var(--sage)" },
+    { "--sku-bg": "var(--line-soft)", "--sku-fg": "var(--secondary)", "--sku-accent": "var(--charcoal)" },
+  ];
+  return palettes[hash % palettes.length] as React.CSSProperties;
 }
 
 function age(since: string, now: number): { text: string; color: string } {

@@ -12,7 +12,6 @@ import {
   Clock,
   FileCheck2,
   FileText,
-  Inbox,
   Leaf,
   Layers3,
   LoaderCircle,
@@ -246,6 +245,7 @@ async function verifiedHeaders(): Promise<Record<string, string>> {
 }
 
 export default function MarketingWorkspace() {
+  const [started, setStarted] = useState(false);
   const [search, setSearch] = useState("");
   const [claimFilter, setClaimFilter] = useState("All claims");
   const [openFolder, setOpenFolder] = useState("");
@@ -1058,23 +1058,40 @@ export default function MarketingWorkspace() {
 
   return (
     <div className="fd-workspace">
-      <aside className="fd-sidebar">
-        <div className="fd-brand">
-          <div className="fd-brand-mark">c</div>
-          <div className="fd-brand-copy"><strong>Claims Portal</strong><span>Ivy Evergreen</span></div>
-        </div>
-        <div className="fd-sidebar-label">Workspace</div>
-        <nav className="fd-nav" aria-label="Workspace navigation">
-          <button className={`fd-nav-item${!pipelineOpen && activeThreadId === "main" ? " is-active" : ""}`} type="button" onClick={() => selectThread("main")} aria-current={!pipelineOpen && activeThreadId === "main" ? "page" : undefined}>
-            <Sparkles aria-hidden="true" /><span>Ivy</span><span className="fd-nav-count">Live</span>
-          </button>
-          <button className={`fd-nav-item${pipelineOpen && pipelineView === "board" ? " is-active" : ""}`} type="button" onClick={() => { setPipelineView("board"); setPipelineOpen(true); }} aria-current={pipelineOpen && pipelineView === "board" ? "page" : undefined}>
-            <Layers3 aria-hidden="true" /><span>Claim Pipeline</span>
-          </button>
-          {reviewAccess && <button className={`fd-nav-item${pipelineOpen && pipelineView === "queue" ? " is-active" : ""}`} type="button" onClick={() => { setPipelineView("queue"); setPipelineOpen(true); }} aria-current={pipelineOpen && pipelineView === "queue" ? "page" : undefined}>
-            <Inbox aria-hidden="true" /><span>Review Queue</span>
-          </button>}
+      <header className="stage-nav">
+        <div className="stage-brand"><span><Leaf aria-hidden="true" /></span><div><strong>Claims Portal</strong><small>Ivy Evergreen</small></div></div>
+        <nav className="stage-switcher" aria-label="Workspace navigation">
+          <button type="button" className={started && !pipelineOpen ? "is-active" : ""} onClick={() => { selectThread("main"); setStarted(true); }} aria-current={started && !pipelineOpen ? "page" : undefined}>Workspace</button>
+          <button type="button" className={started && pipelineOpen && pipelineView === "board" ? "is-active" : ""} onClick={() => { setPipelineItemId(undefined); setPipelineView("board"); setPipelineOpen(true); setStarted(true); }} aria-current={started && pipelineOpen && pipelineView === "board" ? "page" : undefined}>Claim Pipeline</button>
+          {reviewAccess && <button type="button" className={started && pipelineOpen && pipelineView === "queue" ? "is-active" : ""} onClick={() => { setPipelineItemId(undefined); setPipelineView("queue"); setPipelineOpen(true); setStarted(true); }} aria-current={started && pipelineOpen && pipelineView === "queue" ? "page" : undefined}>Review Queue</button>}
         </nav>
+        <button className="stage-account" type="button" onClick={() => void toggleGoogleSignIn()} title={signedInEmail}>
+          <span className="stage-account-avatar">{(signedInName || signedInEmail).charAt(0).toUpperCase()}</span><span className="stage-account-name">{signedInName || signedInEmail}</span><span>Sign out</span>
+        </button>
+      </header>
+
+      <div className={`workspace-stage${started ? " is-started" : ""}`}>
+        <div className="stage-sky" aria-hidden="true" />
+        <div className="stage-grass" aria-hidden="true" />
+        <section className="stage-intro" aria-labelledby="stage-heading" inert={started} aria-hidden={started}>
+          <div className="stage-intro-content">
+            <span className="stage-badge stage-reveal"><Sparkles aria-hidden="true" /> Powered by Ivy Compliance AI</span>
+            <h1 id="stage-heading">
+              <span className="stage-reveal">Good claims start</span>
+              <span className="stage-reveal">with good evidence.</span>
+              <span className="stage-reveal">Draft and verify, live</span>
+            </h1>
+            <button type="button" className="stage-start stage-reveal" onClick={() => setStarted(true)}>Start working <span aria-hidden="true">↗</span></button>
+          </div>
+          <div className="stage-preview" aria-hidden="true">
+            <div className="stage-preview-bar"><span /><span /><span /><i>YOUR WORKSPACE</i></div>
+            <div className="stage-preview-body"><div><small>IVY / CLAIM WORKSHOP</small><strong>What are we working on today?</strong><p>Start with an idea. We&apos;ll find the evidence together.</p></div><div className="stage-preview-folders"><span /><span /><span /></div></div>
+          </div>
+        </section>
+
+        <div className="stage-workspace" inert={!started} aria-hidden={!started}>
+      <details className="fd-sidebar">
+        <summary>Recent claims <span>{threadsLoading ? "—" : `${recentThreads.length}/${MAX_RECENT_THREADS}`}</span></summary>
         <section className="fd-thread-section" aria-label="Deep audit threads">
           <div className="fd-thread-heading">
             <span>Recent claims</span>
@@ -1103,34 +1120,21 @@ export default function MarketingWorkspace() {
             })}
           </div>
         </section>
-        <aside className="fd-tip"><span>Review note</span><p>AI audit results are a starting point. Have every claim reviewed by your team.</p></aside>
-      </aside>
+      </details>
 
       <main className="fd-main">
         {pipelineOpen ? <ClaimPipeline key={`${pipelineView}-${pipelineItemId ?? ""}`} initialItemId={pipelineItemId} view={reviewAccess ? pipelineView : "board"} headers={authenticatedHeaders} onClose={() => { setPipelineOpen(false); setPipelineItemId(undefined); }} /> : <>
         <div className="fd-topline">
           <div className="fd-breadcrumb"><span>Campaign workspace</span><b>/</b><strong>01</strong></div>
           <div className="fd-user-area">
-            <button className="rd-portal-trigger" type="button" onClick={() => void toggleGoogleSignIn()} title={signedInEmail || "Sign in with Google"}>
-              {signedInEmail ? "Sign out" : "Google sign in"}
-            </button>
             {rdAccess && <button className="rd-portal-trigger" type="button" onClick={() => setRdPortalOpen(true)}>
               <Beaker aria-hidden="true" /><span>Academic Studies Portal</span><i>Academic</i>
             </button>}
             {teams.includes("Admin") && <button className="rd-portal-trigger" type="button" onClick={() => setImportOpen(true)}>
               <Upload aria-hidden="true" /><span>Import Claims</span><i>Admin</i>
             </button>}
-            <div className="fd-team"><i />Marketing team <b>·</b> Ivy Evergreen</div><div className="fd-avatar">AR</div>
           </div>
         </div>
-
-        <header className="fd-hero">
-          <h1 className="fd-hero-title">Good claims start<br />with <em>good evidence.</em></h1>
-          <div className="fd-hero-aside">
-            <p>Shape the claim, then find research that can help ground the wording in evidence.</p>
-            <div className="fd-steps" aria-label="Claim drafting steps"><span><b>1</b>Write the claim</span><span><b>2</b>Find a study</span><span><b>3</b>Review evidence</span></div>
-          </div>
-        </header>
 
         <section className="fd-stats" aria-label="Workspace overview">
           <div className="fd-stat">
@@ -1165,7 +1169,9 @@ export default function MarketingWorkspace() {
               {threadsLoading && <div className="fd-message">Loading claim audits…</div>}
               {!threadsLoading && claimThreads.length === 0 && <div className="fd-message">Your dispatched claim audits will appear here.</div>}
               {!threadsLoading && claimThreads.length > 0 && visibleClaims.length === 0 && <div className="fd-message">No claim audits match this search.</div>}
-              {!threadsLoading && visibleClaims.length > 0 && groupedClaims.map(([category, categoryClaims]) => {
+              {!threadsLoading && groupedClaims.filter(([category, categoryClaims]) =>
+                (claimFilter === "All claims" || claimFilter === category) && ((!search.trim() && pathFilter === "all") || categoryClaims.length > 0)
+              ).map(([category, categoryClaims]) => {
                 const isOpen = openFolder === category;
                 const files = categoryClaims.map((thread) => ({
                   id: thread.id,
@@ -1350,6 +1356,8 @@ export default function MarketingWorkspace() {
         <footer className="fd-footer"><span>Claims Portal · Ivy Evergreen</span><span>Research informed · Copy ready</span></footer>
         </>}
       </main>
+        </div>
+      </div>
       {importOpen && teams.includes("Admin") && <ClaimImport getHeaders={authenticatedHeaders} onClose={() => setImportOpen(false)} />}
       {rdPortalOpen && rdAccess && <div className="rd-portal-overlay">
         <section className="rd-portal-view" role="dialog" aria-modal="true" aria-labelledby="rd-portal-heading">
