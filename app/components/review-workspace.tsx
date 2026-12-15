@@ -173,7 +173,7 @@ export default function ReviewWorkspace({ data, onBack, onSibling, onNext, onDec
       <div className="rw-intro-mark"><ClipboardCheck size={25} /><span>Evidence<br />before action</span></div></div>
       <div className="rw-layout"><main className="rw-main">
         <section className="rw-card rw-claim"><SectionTitle icon={FileText} eyebrow="THE CLAIM" title="Claim under review" />
-          <blockquote>“{data.item.proposed_copy}”</blockquote><div className="rw-context"><span>ORIGINAL MARKETING INPUT</span><p>{data.package.original_marketing_input || "Not provided."}</p></div>
+          <blockquote>“{data.item.proposed_copy}”</blockquote><div className="rw-context"><span>ORIGINAL SUBMISSION THEME</span><p>{data.package.original_marketing_input || "Not provided."}</p></div>
           <dl className="rw-metadata"><div><dt>Channel</dt><dd className="rw-channels">{data.package.channel ? data.package.channel.split(",").map((value) => value.trim()).filter(Boolean).map((value) => <span key={value}>{value}</span>) : "Not reported"}</dd></div>{[["Product", data.package.sku], ["Department", data.package.department], ["Submitted by", data.package.submitter_name]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || "Not reported"}</dd></div>)}</dl>
           {googleDoc && <a className="rw-doc-link" href={googleDoc} target="_blank" rel="noreferrer">Open existing Google Doc <ArrowUpRight size={13} /></a>}</section>
         {pathA ? <>

@@ -1173,3 +1173,9 @@ h1 { font-family: 'Newsreader', Georgia, serif; font-size: clamp(36px, 4vw, 51px
   background: rgba(255, 252, 244, .85); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); color: #6e5628; box-shadow: 0 1px 3px rgba(21, 50, 38, .15); }
 .cp-lane:has(.cp-stage-approved) .cp-pipe-label b { color: #8c713e; }
 .cp-lane:has(.cp-stage-approved) .cp-pipe-tube { background: linear-gradient(to bottom, rgba(255, 255, 255, .85), rgba(255, 250, 235, .55) 50%, rgba(255, 255, 255, .75)); }
+
+/* Every stage label gets the same frosted pill so Approved & Locked doesn't stand out */
+.cp-pipe-label { top: -2px; left: 50%; right: auto; width: max-content; transform: translateX(-50%); padding: 2px 11px 3px; border-radius: 999px;
+  background: rgba(255, 252, 244, .85); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); box-shadow: 0 1px 3px rgba(21, 50, 38, .15); }
+.cp-pipe-label b { color: inherit; opacity: .65; }
+.cp-lane:has(.cp-stage-approved) .cp-pipe-tube { background: linear-gradient(to bottom, rgba(255, 255, 255, .88), rgba(255, 255, 255, .22) 32%, rgba(255, 255, 255, .06) 58%, rgba(210, 200, 180, .28) 85%, rgba(255, 255, 255, .72)); }
