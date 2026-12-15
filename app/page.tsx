@@ -26,6 +26,7 @@ import { toast } from "sonner";
 import GlassEvidenceFolder from "./components/glass-evidence-folder";
 import EvidenceChainPanel from "./components/evidence-chain-panel";
 import ReviewPackageForm from "./components/review-package-form";
+import SilkCanvas from "./components/silk-canvas";
 import ClaimPipeline from "./components/claim-pipeline";
 import { auditAvailabilityWarnings, marketingContext, parseDiscussionVariations, parseDualTrack, parseStudySources, readableAuditReport, reportField, splitStudySources, type DualTrack, type StudySourceDisplay } from "./components/dossier-utils";
 
@@ -1026,29 +1027,7 @@ export default function MarketingWorkspace() {
   if (!supabase || !authChecked || !signedInEmail) {
     return (
       <main className="fd-signin">
-        <svg className="fd-signin-waves" viewBox="0 0 1600 800" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-          <defs>
-            <linearGradient id="sw-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#f7f1e3" /><stop offset=".55" stopColor="#efe6d2" /><stop offset="1" stopColor="#e4dcc6" /></linearGradient>
-            <linearGradient id="sw-green" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#7fae94" /><stop offset=".5" stopColor="#2f6a52" /><stop offset="1" stopColor="#0f2d21" /></linearGradient>
-            <linearGradient id="sw-green2" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#0f2d21" /><stop offset=".6" stopColor="#3d7a60" /><stop offset="1" stopColor="#a9c8b4" /></linearGradient>
-            <linearGradient id="sw-glass" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stopColor="#fff" stopOpacity=".05" /><stop offset=".5" stopColor="#fff" stopOpacity=".5" /><stop offset="1" stopColor="#f0dcae" stopOpacity=".18" /></linearGradient>
-            <linearGradient id="sw-gold" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stopColor="#c9a96a" stopOpacity="0" /><stop offset=".35" stopColor="#e9d3a0" /><stop offset=".7" stopColor="#b8934d" /><stop offset="1" stopColor="#e9d3a0" stopOpacity="0" /></linearGradient>
-            <radialGradient id="sw-glow" cx=".5" cy=".5" r=".5"><stop offset="0" stopColor="#fff8e4" stopOpacity=".9" /><stop offset="1" stopColor="#fff8e4" stopOpacity="0" /></radialGradient>
-            <filter id="sw-soft"><feGaussianBlur stdDeviation="14" /></filter>
-          </defs>
-          <rect width="1600" height="800" fill="url(#sw-bg)" />
-          <ellipse cx="260" cy="90" rx="520" ry="260" fill="url(#sw-glow)" />
-          <path d="M0 420 C250 300 520 330 760 520 C980 690 1250 650 1600 380 L1600 800 L0 800 Z" fill="url(#sw-green)" opacity=".95" />
-          <path d="M0 560 C240 470 470 520 700 650 C900 760 1100 760 1250 800 L0 800 Z" fill="#0f2d21" opacity=".7" />
-          <path d="M1600 40 C1380 80 1180 210 1010 330 C880 420 760 400 700 380 L1600 380 Z" fill="url(#sw-green2)" opacity=".9" />
-          <path d="M1600 120 C1450 200 1320 330 1160 470 C1020 590 880 600 760 560 C960 640 1180 600 1350 460 C1450 380 1520 330 1600 300 Z" fill="#14392b" opacity=".75" />
-          <path d="M0 320 C220 250 470 280 690 420 C900 560 1150 590 1400 470 C1500 420 1560 380 1600 350 L1600 460 C1400 600 1120 690 860 600 C620 520 440 340 0 390 Z" fill="url(#sw-glass)" filter="url(#sw-soft)" opacity=".8" />
-          <path d="M0 340 C240 270 480 300 700 440 C910 570 1150 600 1400 480 C1500 430 1560 390 1600 360" fill="none" stroke="url(#sw-gold)" strokeWidth="3" />
-          <path d="M0 400 C220 320 430 360 650 500 C880 650 1180 680 1600 430" fill="none" stroke="url(#sw-gold)" strokeWidth="2" opacity=".8" />
-          <path d="M0 270 C260 230 520 250 760 400" fill="none" stroke="url(#sw-gold)" strokeWidth="2" opacity=".7" />
-          <path d="M840 700 C1100 700 1400 560 1600 520" fill="none" stroke="url(#sw-gold)" strokeWidth="2.5" opacity=".9" />
-          <ellipse cx="1180" cy="560" rx="260" ry="70" fill="url(#sw-glow)" opacity=".55" />
-        </svg>
+        <SilkCanvas />
         <header className="fd-signin-nav">
           <span className="fd-signin-logo"><span className="fd-signin-logo-mark">c</span>Claims Portal</span>
           <nav aria-label="Help links"><span>Support</span><i>•</i><span>Contact</span></nav>
