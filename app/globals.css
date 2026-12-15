@@ -1535,14 +1535,15 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .fd-chat-message.is-assistant { border-color: var(--oatmeal); color: var(--ink); background: var(--cream); }
 .fd-chat-message.is-assistant svg, .fd-recommended-claim > span { color: var(--plum); }
 .fd-chat-message.is-user { background: var(--charcoal); }
-.scenic-catalog { position: relative; order: 2; min-width: 0; overflow: hidden; padding: 32px 32px 70px; border-radius: 38px; background: url('/hero-rock.jpg') center / cover no-repeat; isolation: isolate; }
-.scenic-catalog::after { position: absolute; z-index: 2; right: 0; bottom: -1px; left: 0; height: clamp(140px, 26vw, 240px); background: url('/hero-rock-fg.png') center bottom / 100% auto no-repeat; content: ""; pointer-events: none; }
-.fd-workspace .scenic-catalog .fd-library { position: relative; z-index: 1; min-height: 100%; padding: 24px 24px 130px; border: 1.5px solid rgba(255,255,255,.7); border-radius: 24px; background: var(--glass); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); box-shadow: 0 20px 50px -30px rgba(30,50,70,.35); transform: translateY(24px); transition: transform 850ms cubic-bezier(.22, 1, .36, 1) 150ms; }
+.scenic-catalog { --scenic-bottom: 70px; --scenic-foreground-height: clamp(140px, 26vw, 240px); position: relative; order: 2; min-width: 0; overflow: hidden; padding: 32px 32px var(--scenic-bottom); border-radius: 38px; background: url('/hero-rock.jpg') center / cover no-repeat; isolation: isolate; }
+.scenic-catalog::after { position: absolute; z-index: 2; right: 0; bottom: -1px; left: 0; height: var(--scenic-foreground-height); background: url('/hero-rock-fg.png') center bottom / 100% auto no-repeat; content: ""; pointer-events: none; }
+.fd-workspace .scenic-catalog .fd-library { position: relative; z-index: 1; min-height: 100%; padding: 24px 24px calc(var(--scenic-foreground-height) - var(--scenic-bottom) + 24px); border: 1.5px solid rgba(255,255,255,.7); border-radius: 24px; background: var(--glass); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); box-shadow: 0 20px 50px -30px rgba(30,50,70,.35); transform: translateY(24px); transition: transform 850ms cubic-bezier(.22, 1, .36, 1) 150ms; }
 .fd-workspace.is-started .scenic-catalog .fd-library { transform: translateY(0); }
 .gf-root[data-category="Fruits & Veggies"] { --gf-accent: var(--sage); --gf-glass: rgba(141,150,126,.38); }
 .gf-root[data-category="Fiber & Spice"] { --gf-accent: var(--plum); --gf-glass: rgba(104,73,81,.32); }
 .gf-root[data-category="Guiltless Snacks"] { --gf-accent: var(--oatmeal); --gf-glass: rgba(207,192,172,.48); }
 .gf-root[data-category="Whole Health System"] { --gf-accent: var(--sky); --gf-glass: rgba(116,130,138,.38); }
+.gf-root[data-category="Whole Health System"] .gf-title { white-space: normal; }
 .gf-root[data-category="Fruits & Veggies"] .gf-art { background-image: linear-gradient(132deg, var(--sage), var(--cream)); }
 .gf-root[data-category="Fiber & Spice"] .gf-art { background-image: linear-gradient(132deg, var(--plum), var(--oatmeal)); }
 .gf-root[data-category="Guiltless Snacks"] .gf-art { background-image: linear-gradient(132deg, var(--oatmeal), var(--cream)); }
@@ -1578,8 +1579,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .stage-preview strong { font-size: 24px; }
   .stage-preview span { display: none; }
   .stage-compact { top: 65%; }
-  .scenic-catalog { padding: 18px 18px 60px; }
-  .fd-workspace .scenic-catalog .fd-library { padding: 18px 14px 120px; }
+  .scenic-catalog { --scenic-bottom: 60px; padding: 18px 18px var(--scenic-bottom); }
+  .fd-workspace .scenic-catalog .fd-library { padding: 18px 14px calc(var(--scenic-foreground-height) - var(--scenic-bottom) + 24px); }
   .fd-draft .fd-section-head { margin: -16px -14px 18px; padding: 16px 14px; }
 }
 @media (max-height: 620px) {

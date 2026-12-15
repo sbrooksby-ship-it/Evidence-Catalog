@@ -82,7 +82,7 @@ type RdCatalogSyncResult = {
 };
 
 const CLAIM_THREAD_COLUMNS = "id, topic_title, proposed_claim, product, dual_track, target_tier, supporting_study, work_email, created_by_email, status, ai_evaluation, created_at";
-const CLAIM_CATEGORIES = ["Fruits & Veggies", "Fiber & Spice", "Guiltless Snacks", "Whole Health System"] as const;
+const CLAIM_CATEGORIES = ["Whole Health System", "Fruits & Veggies", "Fiber & Spice", "Guiltless Snacks"] as const;
 const CLAIM_PRODUCTS = ["Whole Health System", "Fruits & Veggies", "Fiber & Spice", "Guiltless Snacks", "Fruits", "Veggies"] as const;
 const RD_EVIDENCE_TYPES: RdEvidenceType[] = ["Clinical Study", "Ingredient Research", "Product & Lab Testing"];
 const RD_DEFAULT_AUTHOR_SOURCE = "Academic Studies / Internal Research Team";
