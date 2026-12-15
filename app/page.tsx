@@ -1033,7 +1033,6 @@ export default function MarketingWorkspace() {
       <main className="fd-signin">
         <header className="fd-signin-nav">
           <span className="fd-signin-logo"><span className="fd-signin-logo-mark"><Leaf aria-hidden="true" /></span>Claims Portal</span>
-          <nav aria-label="Help links"><span>Support</span><i>•</i><span>Contact</span></nav>
         </header>
         <div className="fd-signin-center">
           <div className="fd-signin-frame">
@@ -1053,7 +1052,6 @@ export default function MarketingWorkspace() {
             </section>
           </div>
         </div>
-        <footer className="fd-signin-footer"><span>Privacy Policy</span><i>•</i><span>Terms of Service</span><i>•</i><span>Help Center</span></footer>
       </main>
     );
   }
