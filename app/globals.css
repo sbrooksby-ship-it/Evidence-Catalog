@@ -998,3 +998,29 @@ h1 { font-family: 'Newsreader', Georgia, serif; font-size: clamp(36px, 4vw, 51px
   box-shadow: 0 1px 2px rgba(21, 50, 38, .08);
 }
 .rd-portal-trigger:hover { border-color: rgba(255, 255, 255, .9); background: rgba(255, 255, 255, .95); }
+
+/* More transparent glass: let the silk backdrop show through */
+.fd-panel, .fd-stats, .fd-draft, .fd-review-package, .fd-dossier-actions .fd-dossier-chat {
+  border-color: rgba(255, 255, 255, .6);
+  background: linear-gradient(160deg, rgba(255, 255, 255, .55), rgba(255, 255, 255, .32));
+  -webkit-backdrop-filter: blur(22px) saturate(1.15);
+  backdrop-filter: blur(22px) saturate(1.15);
+}
+.fd-dossier, .gp-embedded, .gp-panel, .fd-dossier-details, .fd-dossier-report, .fd-dossier-chat-log, .fd-chat-log {
+  border-color: rgba(255, 255, 255, .55);
+  background: linear-gradient(160deg, rgba(255, 255, 255, .42), rgba(255, 255, 255, .22));
+}
+.gp-summary {
+  border-color: rgba(255, 255, 255, .6);
+  background: linear-gradient(160deg, rgba(255, 255, 255, .5), rgba(255, 255, 255, .3));
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: 0 8px 26px -12px rgba(21, 50, 38, .1);
+}
+.fd-chat-compose textarea, .fd-review-package .fd-field input, .fd-review-package .fd-field textarea, .fd-review-package .fd-field select {
+  background: rgba(255, 255, 255, .4);
+}
+.fd-review-group { background: rgba(236, 253, 245, .5); }
+.fd-review-group.is-path-a, .gp-copy-targeted { background: rgba(255, 251, 235, .55); }
+.gp-copy-general { background: rgba(236, 253, 245, .5); }
+.fd-dossier-alert, .gp-label-warning { background: rgba(255, 247, 230, .6); }
