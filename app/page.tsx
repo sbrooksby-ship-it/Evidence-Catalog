@@ -1057,7 +1057,10 @@ export default function MarketingWorkspace() {
   }
 
   return (
-    <div className="fd-workspace">
+    <div className={`fd-workspace${started ? " is-started" : ""}`}>
+      <div className={`workspace-stage${started ? " is-started" : ""}`}>
+        <div className="stage-sky" aria-hidden="true" />
+        <div className="stage-grass" aria-hidden="true" />
       <header className="stage-nav">
         <div className="stage-brand"><span><Leaf aria-hidden="true" /></span><div><strong>Claims Portal</strong><small>Ivy Evergreen</small></div></div>
         <nav className="stage-switcher" aria-label="Workspace navigation">
@@ -1070,9 +1073,6 @@ export default function MarketingWorkspace() {
         </button>
       </header>
 
-      <div className={`workspace-stage${started ? " is-started" : ""}`}>
-        <div className="stage-sky" aria-hidden="true" />
-        <div className="stage-grass" aria-hidden="true" />
         <section className="stage-intro" aria-labelledby="stage-heading" inert={started} aria-hidden={started}>
           <div className="stage-intro-content">
             <span className="stage-badge stage-reveal"><Sparkles aria-hidden="true" /> Powered by Ivy Compliance AI</span>
@@ -1084,10 +1084,15 @@ export default function MarketingWorkspace() {
             <button type="button" className="stage-start stage-reveal" onClick={() => setStarted(true)}>Start working <span aria-hidden="true">↗</span></button>
           </div>
           <div className="stage-preview" aria-hidden="true">
-            <div className="stage-preview-bar"><span /><span /><span /><i>YOUR WORKSPACE</i></div>
-            <div className="stage-preview-body"><div><small>IVY / CLAIM WORKSHOP</small><strong>What are we working on today?</strong><p>Start with an idea. We&apos;ll find the evidence together.</p></div><div className="stage-preview-folders"><span /><span /><span /></div></div>
+            <div><small>Claim audits</small><strong>{threadsLoading ? "—" : claimThreads.length.toString().padStart(2, "0")}</strong><span>submitted</span></div>
+            <div><small>Claim tiers</small><strong>{threadsLoading ? "—" : claimCategoryCount.toString().padStart(2, "0")}</strong><span>categories</span></div>
+            <div><small>Background reviews</small><strong>{pendingClaimCount ? `${pendingClaimCount} running` : "In motion"}</strong><span>while you work</span></div>
           </div>
         </section>
+        <div className="stage-compact" aria-hidden={!started}>
+          <p>Good claims start<br />with good evidence.</p>
+        </div>
+      </div>
 
         <div className="stage-workspace" inert={!started} aria-hidden={!started}>
       <details className="fd-sidebar">
@@ -1136,28 +1141,8 @@ export default function MarketingWorkspace() {
           </div>
         </div>
 
-        <section className="fd-stats" aria-label="Workspace overview">
-          <div className="fd-stat">
-            <div className="fd-metric-label">Claim audits <FileCheck2 aria-hidden="true" /></div>
-            <div className="fd-metric-line"><span className="fd-metric-value">{threadsLoading ? "—" : claimThreads.length.toString().padStart(2, "0")}</span><span>submitted</span></div>
-            <div className="fd-metric-track"><i style={{ width: claimThreads.length ? `${Math.min(claimThreads.length / 10, 1) * 100}%` : "0%" }} /></div>
-            <p className="fd-metric-caption">Audits and dossiers in this workspace</p>
-          </div>
-          <div className="fd-stat">
-            <div className="fd-metric-label">Claim tiers <Layers3 aria-hidden="true" /></div>
-            <div className="fd-metric-line"><span className="fd-metric-value">{threadsLoading ? "—" : claimCategoryCount.toString().padStart(2, "0")}</span><span>categories</span></div>
-            <div className="fd-metric-track"><i style={{ width: claimCategoryCount ? `${Math.min(claimCategoryCount / 4, 1) * 100}%` : "0%" }} /></div>
-            <p className="fd-metric-caption">Clinical · Substantiated · Indicative · Field</p>
-          </div>
-          <div className="fd-stat fd-stat-featured">
-            <div className="fd-metric-label">Background reviews <Activity aria-hidden="true" /></div>
-            <div className="fd-featured-line">{pendingClaimCount ? `${pendingClaimCount} running` : "In motion"}</div>
-            <div className="fd-activity-bars" aria-hidden="true"><i /><i /><i /><i /><i /><i /><i /></div>
-            <p className="fd-metric-caption">Keep brainstorming while audits run</p>
-          </div>
-        </section>
-
         <div className="fd-content-grid">
+          <div className="scenic-catalog">
           <section className="fd-panel fd-library" aria-labelledby="library-heading">
             <div className="fd-section-head"><div><h2 id="library-heading">Claim catalog</h2><p>Audits grouped by product line, with live status updates.</p></div><span className="fd-results">{visibleClaims.length} {visibleClaims.length === 1 ? "claim" : "claims"}</span></div>
             <label className="fd-search"><Search aria-hidden="true" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search claims, studies, and reports..." aria-label="Search claims, supporting studies, and reports" /></label>
@@ -1193,6 +1178,7 @@ export default function MarketingWorkspace() {
               })}
             </div>
           </section>
+          </div>
 
           <section className="fd-panel fd-draft" aria-labelledby="draft-heading">
             <div className="fd-section-head"><div><h2 id="draft-heading">Workshop a claim</h2><p>Talk through your idea, then prepare a claim for review.</p></div></div>
@@ -1262,6 +1248,26 @@ export default function MarketingWorkspace() {
                 {claimStudySearching ? <LoaderCircle aria-hidden="true" /> : <Search aria-hidden="true" />}
               </button>
             </div>}
+            <section className="fd-stats" aria-label="Workspace overview">
+              <div className="fd-stat">
+                <div className="fd-metric-label">Claim audits <FileCheck2 aria-hidden="true" /></div>
+                <div className="fd-metric-line"><span className="fd-metric-value">{threadsLoading ? "—" : claimThreads.length.toString().padStart(2, "0")}</span><span>submitted</span></div>
+                <div className="fd-metric-track"><i style={{ width: claimThreads.length ? `${Math.min(claimThreads.length / 10, 1) * 100}%` : "0%" }} /></div>
+                <p className="fd-metric-caption">Audits and dossiers in this workspace</p>
+              </div>
+              <div className="fd-stat">
+                <div className="fd-metric-label">Claim tiers <Layers3 aria-hidden="true" /></div>
+                <div className="fd-metric-line"><span className="fd-metric-value">{threadsLoading ? "—" : claimCategoryCount.toString().padStart(2, "0")}</span><span>categories</span></div>
+                <div className="fd-metric-track"><i style={{ width: claimCategoryCount ? `${Math.min(claimCategoryCount / 4, 1) * 100}%` : "0%" }} /></div>
+                <p className="fd-metric-caption">Clinical · Substantiated · Indicative · Field</p>
+              </div>
+              <div className="fd-stat fd-stat-featured">
+                <div className="fd-metric-label">Background reviews <Activity aria-hidden="true" /></div>
+                <div className="fd-featured-line">{pendingClaimCount ? `${pendingClaimCount} running` : "In motion"}</div>
+                <div className="fd-activity-bars" aria-hidden="true"><i /><i /><i /><i /><i /><i /><i /></div>
+                <p className="fd-metric-caption">Keep brainstorming while audits run</p>
+              </div>
+            </section>
           </section>
         </div>
         {selectedClaim && <section className="fd-panel fd-dossier" aria-labelledby="dossier-heading">
@@ -1357,7 +1363,6 @@ export default function MarketingWorkspace() {
         </>}
       </main>
         </div>
-      </div>
       {importOpen && teams.includes("Admin") && <ClaimImport getHeaders={authenticatedHeaders} onClose={() => setImportOpen(false)} />}
       {rdPortalOpen && rdAccess && <div className="rd-portal-overlay">
         <section className="rd-portal-view" role="dialog" aria-modal="true" aria-labelledby="rd-portal-heading">
