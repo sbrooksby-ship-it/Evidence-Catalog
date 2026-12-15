@@ -1026,12 +1026,31 @@ export default function MarketingWorkspace() {
   if (!supabase || !authChecked || !signedInEmail) {
     return (
       <main className="fd-signin">
-        <section className="fd-signin-card" aria-labelledby="signin-heading">
-          <div className="fd-brand-mark">c</div>
-          <h1 id="signin-heading">Claims Portal</h1>
-          <p>{!supabase ? "Supabase is not configured." : !authChecked ? "Checking your session…" : "Sign in with your Google Workspace account to continue."}</p>
-          {supabase && authChecked && <button type="button" onClick={() => void toggleGoogleSignIn()}>Sign in with Google</button>}
-        </section>
+        <div className="fd-signin-orb fd-signin-orb-a" aria-hidden="true" />
+        <div className="fd-signin-orb fd-signin-orb-b" aria-hidden="true" />
+        <div className="fd-signin-orb fd-signin-orb-c" aria-hidden="true" />
+        <div className="fd-signin-grid">
+          <section className="fd-signin-hero" aria-hidden="true">
+            <span className="fd-signin-eyebrow">Evidence-backed claims</span>
+            <p className="fd-signin-headline">Every claim, <em>proven</em> before it ships.</p>
+            <p className="fd-signin-sub">Workshop ideas with Ivy, trace each benefit to the science, and move it through review with confidence.</p>
+            <div className="fd-signin-stack">
+              <div className="fd-signin-chip is-one"><i />Cognitive and Energy Support<small>completed · T2</small></div>
+              <div className="fd-signin-chip is-two"><i />Cardiovascular and Immune Health<small>in compliance review</small></div>
+              <div className="fd-signin-chip is-three"><i />Foundational Nutrition Support<small>approved &amp; locked</small></div>
+            </div>
+          </section>
+          <section className="fd-signin-card" aria-labelledby="signin-heading">
+            <div className="fd-brand-mark">c</div>
+            <h1 id="signin-heading">Claims Portal</h1>
+            <p>{!supabase ? "Supabase is not configured." : !authChecked ? "Checking your session…" : "Sign in with your Google Workspace account to continue."}</p>
+            {supabase && authChecked && <button type="button" onClick={() => void toggleGoogleSignIn()}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#fff" d="M21.35 11.1H12v2.98h5.35c-.23 1.4-1.64 4.1-5.35 4.1a5.9 5.9 0 0 1 0-11.8c1.87 0 3.12.8 3.84 1.48l2.6-2.5A9.2 9.2 0 0 0 12 3a9 9 0 1 0 0 18c5.2 0 8.64-3.65 8.64-8.8 0-.6-.07-1.04-.15-1.1z" /></svg>
+              Sign in with Google
+            </button>}
+            <small>Access is limited to your Google Workspace team.</small>
+          </section>
+        </div>
       </main>
     );
   }
