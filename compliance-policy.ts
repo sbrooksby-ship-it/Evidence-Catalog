@@ -1,3 +1,5 @@
+import { isConventionalFood } from "./product-registry";
+
 export const REVIEW_CHANNELS = ["Web", "Social", "Email", "Packaging", "Print", "Paid Ads", "Radio", "Video / Broadcast"] as const;
 
 // Channels are stored as one comma-separated string so review_packages.channel and the sheets keep a single text cell.
@@ -81,7 +83,14 @@ export function isFruitProduct(product: string | null): boolean {
   return product === "Fruits" || product === "Veggies" || product === "Fruits & Veggies";
 }
 
+const CONVENTIONAL_DISEASE_TERMS = /\b(?:treat(?:s|ing|ment)?|cur(?:e|es|ing)|prevent(?:s|ing|ion)?|heal(?:s|ing)?|diagnos\w*|cancer|diabetes|heart\s+disease)\b/i;
+
 export function prohibitedCopyTerms(copy: string, product: string | null): string[] {
+  if (isConventionalFood(product)) {
+    // Conventional foods are exempt from the supplement Path C wording redlines; only disease language is prohibited here.
+    const match = copy.match(CONVENTIONAL_DISEASE_TERMS);
+    return match ? [match[0]] : [];
+  }
   const text = copy.replace(/[‐‑‒–—]/g, "-");
   const normalized = text.toLowerCase().replace(/[-\s]+/g, " ");
   const exact = (isFruitProduct(product) ? pathCComplianceRules.bannedTerms : []).filter((term) => {

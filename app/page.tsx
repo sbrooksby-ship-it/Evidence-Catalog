@@ -27,6 +27,7 @@ import { toast } from "sonner";
 import GlassEvidenceFolder from "./components/glass-evidence-folder";
 import EvidenceChainPanel from "./components/evidence-chain-panel";
 import ReviewPackageForm from "./components/review-package-form";
+import { PRODUCT_REGISTRY } from "../product-registry";
 import { parseAuditReady } from "./components/audit-ready";
 import ClaimPipeline from "./components/claim-pipeline";
 import { auditAvailabilityWarnings, marketingContext, parseDiscussionVariations, parseDualTrack, parseStudySources, readableAuditReport, reportField, splitStudySources, type DualTrack, type StudySourceDisplay } from "./components/dossier-utils";
@@ -82,7 +83,7 @@ type RdCatalogSyncResult = {
 
 const CLAIM_THREAD_COLUMNS = "id, topic_title, proposed_claim, product, dual_track, target_tier, supporting_study, work_email, created_by_email, status, ai_evaluation, created_at";
 const CLAIM_CATEGORIES = ["Fruits & Veggies", "Fiber & Spice", "Guiltless Snacks", "Whole Health System"] as const;
-const CLAIM_PRODUCTS = ["Fruits & Veggies", "Fruits", "Veggies", "Fiber & Spice", "Whole Health System"] as const;
+const CLAIM_PRODUCTS = ["Fruits & Veggies", "Fruits", "Veggies", "Fiber & Spice", "Guiltless Snacks", "Whole Health System"] as const;
 const RD_EVIDENCE_TYPES: RdEvidenceType[] = ["Clinical Study", "Ingredient Research", "Product & Lab Testing"];
 const RD_DEFAULT_AUTHOR_SOURCE = "Academic Studies / Internal Research Team";
 const RECENT_THREAD_STORAGE_KEY = "claims-portal:recent-chats";
@@ -94,6 +95,8 @@ const INITIAL_CHAT_MESSAGE: ChatMessage = {
 
 // Each claim belongs to exactly one product folder; legacy claims without a product fall back to the original default line.
 function productFolder(product: string | null): typeof CLAIM_CATEGORIES[number] {
+  const registered = product && Object.hasOwn(PRODUCT_REGISTRY, product) ? PRODUCT_REGISTRY[product].catalogFolder : null;
+  if (registered && CLAIM_CATEGORIES.some((category) => category === registered)) return registered as typeof CLAIM_CATEGORIES[number];
   const value = (product ?? "").trim().toLowerCase();
   if (value.includes("whole health")) return "Whole Health System";
   if (value.includes("fiber") || value.includes("spice")) return "Fiber & Spice";

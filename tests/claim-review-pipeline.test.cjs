@@ -578,3 +578,49 @@ test("parseAuditReady extracts the claim from every message and drops the duplic
   assert.equal(parsed[1].body, "Better:");
   assert.equal(parseAuditReady("No marker here."), null);
 });
+
+test("Guiltless Snacks is a conventional food isolated from supplement rules", () => {
+  const registry = require("../product-registry.ts");
+  const food = require("../conventional-food.ts");
+  const policy = require("../compliance-policy.ts");
+  assert.equal(registry.productCategory("Guiltless Snacks"), "conventional_food");
+  for (const name of ["Fruits & Veggies", "Fiber & Spice", "Whole Health System"]) assert.equal(registry.productCategory(name), "dietary_supplement");
+  assert.equal(policy.pathCRulesFor("Guiltless Snacks"), null);
+  assert.deepEqual(policy.prohibitedCopyTerms("Real nutrients, wholesome and natural", "Guiltless Snacks"), []);
+  assert.ok(policy.prohibitedCopyTerms("Real nutrients", "Fruits & Veggies").length);
+  assert.equal(food.detectVariety("claim for strawberries"), "Strawberries");
+  assert.equal(food.detectVariety("mixed berry snack"), "Mixed Berry");
+  assert.equal(food.detectVariety("fruit snack"), null);
+  const bananas = { variety: "Bananas", serving_size: "1 cup", calories: 100, total_fat_g: 0, total_sugars_g: 15, added_sugars_g: 0, dietary_fiber_g: 3, protein_g: 1, dv: { "dietary fiber": 11, "vitamin c": 5 } };
+  assert.deepEqual(food.screenConventionalClaim("A good source of fiber", bananas), []);
+  assert.equal(food.screenConventionalClaim("High in fiber", bananas).length, 1);
+  assert.equal(food.screenConventionalClaim("Good source of vitamin C", bananas).length, 1);
+  assert.equal(food.screenConventionalClaim("No added sugar", bananas).length, 0);
+  assert.equal(food.screenConventionalClaim("Sugar free snack", bananas).length, 1);
+  assert.equal(food.screenConventionalClaim("High in fiber", null).length, 1);
+  assert.equal(food.screenConventionalClaim("Helps prevent heart disease", bananas).length >= 1, true);
+  assert.deepEqual(food.screenConventionalClaim("100% real freeze-dried fruit", null), []);
+  assert.equal(food.claimNeedsVariety("a good source of vitamin C"), true);
+  assert.equal(food.claimNeedsVariety("100% real freeze-dried fruit"), false);
+  assert.ok(food.conventionalHeadlineIssues("Great supplement for you", null).length);
+});
+
+test("top-panel Supplement Facts nutrients are stored with blends and drive claim eligibility", () => {
+  const { savedLabelPanels, dedupePanels } = require("../prototype-service.ts");
+  const { nutrientClaimEligibility, nutrientSearchNames } = require("../supplement-nutrients.ts");
+  const panels = savedLabelPanels([{ name: "Whole Fiber Blend", source_image_url: "https://x/y.png", blend_total: "10g", proprietary_blend: true,
+    ingredients: [{ name: "Apple Fiber", form: null, dose: null }],
+    nutrients: [{ nutrient_name: "Dietary Fiber", amount: 8, unit: "g", percent_dv: 29 }, { nutrient_name: "Calcium", amount: 20, unit: "mg", percent_dv: 2 }, { nutrient_name: "Bad", amount: "x" }] }]);
+  assert.equal(panels[0].blend_total, "10g");
+  assert.equal(panels[0].ingredients.length, 1);
+  assert.equal(panels[0].nutrients.length, 2);
+  assert.deepEqual(nutrientSearchNames(panels), ["Dietary Fiber", "Calcium"]);
+  const [fiber, calcium] = nutrientClaimEligibility(panels);
+  assert.ok(fiber.eligible_claims.includes("High in Dietary Fiber"));
+  assert.deepEqual(calcium.eligible_claims, []);
+  assert.equal(nutrientClaimEligibility([{ nutrients: [{ nutrient_name: "Fiber", amount: 3, unit: "g", percent_dv: 11 }] }])[0].eligible_claims[0], "Good source of Fiber");
+  assert.equal(dedupePanels(panels.concat(panels))[0].nutrients.length, 2);
+  const blendOnly = savedLabelPanels([{ name: "Blend", source_image_url: "https://x/y.png", ingredients: [{ name: "Kale" }] }]);
+  assert.equal(blendOnly[0].nutrients, undefined);
+  assert.deepEqual(nutrientSearchNames(blendOnly), []);
+});

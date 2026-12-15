@@ -1,3 +1,4 @@
+import { isConventionalFood } from "./product-registry";
 import { hasProductIdentity, pathCRulesFor, prohibitedCopyTerms } from "./compliance-policy";
 import { parseStudySources } from "./app/components/dossier-utils";
 import { REVIEW_HEADERS } from "./review-package";
@@ -219,7 +220,7 @@ async function catalogMatches(env: Environment, actor: Actor, sku: string, text:
     const revised = approvals.find((entry) => entry.claim_item_id === row.id && typeof entry.revised_copy === "string" && entry.revised_copy.trim());
     return { id: row.id, item_code: row.item_code, path_type: row.path_type, status: row.status, package_code: pkg.package_code,
       copy: approved ? (revised?.revised_copy ?? row.proposed_copy) : viewable ? row.proposed_copy : null,
-      disclaimer: approved ? row.path_type === "Path A" ? DSHEA_DISCLAIMER : "Standard label identity required" : null, can_view: viewable };
+      disclaimer: approved ? row.path_type === "Path A" ? pathADisclaimer(pkg.sku) : "Standard label identity required" : null, can_view: viewable };
   });
 }
 
@@ -697,6 +698,8 @@ export const CLAIMS_MATRIX_HEADERS = ["Claim ID", "Product", "Claim Type", "Exac
   "Scientific Reviewer", "Compliance Reviewer", "Verification Status"] as const;
 const IA_MATRIX_HEADER = "IA Brand Reviewer";
 const DSHEA_DISCLAIMER = "*These statements have not been evaluated by the Food and Drug Administration. This product is not intended to diagnose, treat, cure, or prevent any disease.";
+const CONVENTIONAL_FOOD_NOTE = "Conventional food: FDA 21 CFR 101 labeling applies; no DSHEA supplement disclaimer";
+const pathADisclaimer = (sku: unknown) => isConventionalFood(typeof sku === "string" ? sku : null) ? CONVENTIONAL_FOOD_NOTE : DSHEA_DISCLAIMER;
 
 // Returns true when column M ("IA Brand Reviewer") belongs to us; any other content there is left alone.
 async function ensureMatrixSheet(id: string, token: string): Promise<boolean> {
@@ -775,7 +778,7 @@ async function syncClaimsMatrix(env: Environment, item: Item, pkg: Package, revi
   const context = [notes && `Reviewer notes: ${notes}`, ...screening.map((entry) => `Screening: ${String(entry.explanation).trim()}`)].filter(Boolean).join("\n");
   const identity = pathLetter === "C" ? pathCRulesFor(pkg.sku)?.identities : null;
   const normalized = wording.toLowerCase().replace(/[‐‑‒–—]/g, "-").replace(/\s+/g, " ");
-  const policy = identity ? `Statement of Identity: "${identity.find((value) => normalized.includes(value)) ?? identity.join('" or "')}"` : "DSHEA / FTC Substantiation Policy";
+  const policy = identity ? `Statement of Identity: "${identity.find((value) => normalized.includes(value)) ?? identity.join('" or "')}"` : isConventionalFood(pkg.sku) ? "FDA Conventional Food (21 CFR 101) / FTC Substantiation Policy" : "DSHEA / FTC Substantiation Policy";
   const approver = (role: "R&D" | "Compliance" | "IA") => {
     const match = reviews.find((review) => review.reviewer_role === role && typeof review.reviewer_email === "string");
     return typeof match?.reviewer_email === "string" ? match.reviewer_email : item.assigned_team === role && typeof approval.reviewer_email === "string" ? approval.reviewer_email : "N/A";
@@ -783,7 +786,7 @@ async function syncClaimsMatrix(env: Environment, item: Item, pkg: Package, revi
   const approvedAt = typeof approval.created_at === "string" && !Number.isNaN(Date.parse(approval.created_at)) ? approval.created_at.slice(0, 10) : new Date().toISOString().slice(0, 10);
   const row = [claimId, pkg.sku, pathLetter === "A" ? "Path A — Structure/Function" : "Path C — Routine / Identity", wording,
     studies.length ? studies.join("; ") : pathLetter === "C" ? "None (Path C routine claim)" : "See R&D Dossier", context,
-    pathLetter === "A" ? DSHEA_DISCLAIMER : "Standard label identity required", pkg.channel, policy,
+    pathLetter === "A" ? pathADisclaimer(pkg.sku) : "Standard label identity required", pkg.channel, policy,
     approver("R&D"), approver("Compliance"), `Approved & Locked (${approvedAt})`, ...(iaColumn ? [approver("IA")] : [])];
   const fresh = sheetRows(await googleJson(googleRange(id, "'Claims Matrix'!A2:A"), token)).map((entry) => entry[0]);
   if (fresh.includes(claimId)) return;

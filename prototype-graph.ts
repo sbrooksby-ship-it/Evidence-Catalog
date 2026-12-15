@@ -1,3 +1,4 @@
+import { qualifyingNutrients, type LabelNutrient } from "./supplement-nutrients";
 export type ReviewStatus = "unverified" | "approved" | "rejected";
 export type NodeType = "MarketingClaim" | "Outcome" | "Study" | "Ingredient" | "Population" | "Product";
 export type RelationType = "ASSERTS_OUTCOME" | "MEASURED_OUTCOME" | "TESTED_INGREDIENT" | "EVALUATED_POPULATION" | "HAS_LABEL_INGREDIENT";
@@ -32,6 +33,8 @@ export interface LabelPanel {
   proprietary_blend: boolean | null;
   form: string | null;
   ingredients: Array<{ name: string; form: string | null; dose: string | null }>;
+  // Top-panel quantified nutrients; stored beside, never instead of, the blend ingredients.
+  nutrients?: LabelNutrient[];
 }
 
 export interface StudyFacts {
@@ -139,7 +142,11 @@ export function buildPrototypeGraph(input: GraphInput): { nodes: GraphNode[]; ed
     addEdge(claim, entity("Outcome", outcome), "ASSERTS_OUTCOME", {}, null);
   }
   for (const panel of input.panels) {
-    for (const ingredient of panel.ingredients) {
+    const quantified = qualifyingNutrients(panel.nutrients).map((nutrient) => ({
+      name: nutrient.nutrient_name, form: null,
+      dose: [nutrient.amount !== null ? `${nutrient.amount}${nutrient.unit ?? ""}` : null, nutrient.percent_dv !== null ? `${nutrient.percent_dv}% DV` : null].filter(Boolean).join(", ") || null,
+    }));
+    for (const ingredient of [...panel.ingredients, ...quantified.filter((item) => !panel.ingredients.some((existing) => existing.name.trim().toLowerCase() === item.name.trim().toLowerCase()))]) {
       const labelKey = key(ingredient.name);
       const observation = {
         panel: panel.name,
