@@ -1279,7 +1279,7 @@ h1 { font-family: var(--font-newsreader), Georgia, serif; font-size: clamp(36px,
 .fd-workspace .fd-panel { background: rgba(246, 248, 248, .85); backdrop-filter: blur(12px); }
 .fd-workspace .fd-section-head h2 { letter-spacing: -.05em; }
 .fd-workspace .fd-chat-log { min-height: 150px; }
-.fd-workspace .fd-folder-grid { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.fd-workspace .fd-folder-grid { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); max-width: 550px; margin-inline: auto; }
 .fd-workspace .fd-footer { color: #465f4a; }
 @media (max-width: 900px) {
   .stage-nav { grid-template-columns: 1fr auto; min-height: 100px; gap: 5px; padding: 8px 4px; }
@@ -1543,7 +1543,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .gf-root[data-category="Fiber & Spice"] { --gf-accent: var(--plum); --gf-glass: rgba(104,73,81,.32); }
 .gf-root[data-category="Guiltless Snacks"] { --gf-accent: var(--oatmeal); --gf-glass: rgba(207,192,172,.48); }
 .gf-root[data-category="Whole Health System"] { --gf-accent: var(--sky); --gf-glass: rgba(116,130,138,.38); }
-.gf-root[data-category="Whole Health System"] .gf-title { white-space: normal; }
+.gf-root[data-category="Whole Health System"] .gf-label { width: 226px; max-width: 226px; }
+.gf-root[data-category="Whole Health System"] .gf-title { font-size: 21px; }
 .gf-root[data-category="Fruits & Veggies"] .gf-art { background-image: linear-gradient(132deg, var(--sage), var(--cream)); }
 .gf-root[data-category="Fiber & Spice"] .gf-art { background-image: linear-gradient(132deg, var(--plum), var(--oatmeal)); }
 .gf-root[data-category="Guiltless Snacks"] .gf-art { background-image: linear-gradient(132deg, var(--oatmeal), var(--cream)); }
