@@ -97,7 +97,7 @@ export default function ReviewPackageForm({ submissionId, claim, track, product 
 
   return <form className="fd-review-package" onSubmit={submit}>
     <h4>Send to Review Package</h4>
-    <p>Choose the potential claim you want reviewed. Ivy checks each selection against this dossier; unrelated claims need a new search. This is not approval.</p>
+    <p>Choose the potential claim you want reviewed. Ivy checks each selection against this dossier and leaves any gaps as notes for reviewers. This is not approval.</p>
     {withheldOptions > 0 && <p role="status">{withheldOptions} saved or suggested Path C {withheldOptions === 1 ? "option needs" : "options need"} revision under the current compliance wording rules.</p>}
     {track?.path_c_status === "label_unavailable" && <p role="status">Label facts could not be verified. Confirm the current label before using any copy.</p>}
     <fieldset disabled={busy || submitted}>
@@ -141,7 +141,7 @@ export default function ReviewPackageForm({ submissionId, claim, track, product 
       <button className="fd-find-studies" type="submit">{busy ? "Checking and sending…" : "Send to Review Package"}</button>
     </fieldset>
     {message && <p role="status">{message}</p>}
-    {screening.length > 0 && <ul>{screening.map((item, index) => <li key={index}><strong>Path {item.path}: {item.copy}</strong> — {item.verdict === "new_search" ? "New search or different path needed. " : "Within dossier scope; review required. "}{item.explanation}</li>)}</ul>}
+    {screening.length > 0 && <ul>{screening.map((item, index) => <li key={index}><strong>Path {item.path}: {item.copy}</strong> — {item.verdict === "new_search" ? "Flagged for reviewers: new search or different path may be needed. " : "Within dossier scope; review required. "}{item.explanation}</li>)}</ul>}
     {submitted && <button type="button" onClick={() => { requestId.current = null; setSubmitted(false); setSelected([]); setAdditionalC(""); setAdditionalA(""); setScreening([]); setMessage(""); }}>Start another package</button>}
   </form>;
 }

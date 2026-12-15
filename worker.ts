@@ -3168,9 +3168,7 @@ Saved dossier and retrieved excerpts: ${JSON.stringify(context)}`;
     try { screeningJson = screeningText ? JSON.parse(screeningText) : null; } catch { screeningJson = null; }
     const screening = parseReviewScreen(screeningJson, variations);
     if (!screening) throw new Error("Ivy returned an incomplete screening. Nothing was sent; please try again.");
-    if (screening.some((item) => item.verdict === "new_search")) {
-      return jsonResponse({ error: "Some variations need a new study search or a different path. Nothing was sent.", screening }, 422);
-    }
+    // Substantiation or wording gaps never block submission; they travel with the dossier as reviewer notes.
     const storedTrack = isRecord(context.claim.dual_track) ? context.claim.dual_track : null;
     const originalInput = body.rawInput.trim() || (storedTrack && typeof storedTrack.marketing_context === "string" ? storedTrack.marketing_context : "");
     const row = buildReviewRow({

@@ -230,11 +230,13 @@ test("Google users without team membership can submit a screened review package"
     assert.match((await blocked.json()).screening[0].explanation, /vibrant/i);
     assert.equal(writes.length, 0);
     verdict = "new_search";
-    assert.equal((await send()).status, 422);
-    assert.equal(writes.length, 0);
-    verdict = "related";
     assert.equal((await send()).status, 200);
     assert.equal(writes.length, 1);
+    assert.ok(writes[0].p_data.dossier_snapshot.screening.some((item) => item.verdict === "new_search"));
+    verdict = "related";
+    assert.equal((await send()).status, 200);
+    assert.equal(writes.length, 2);
+    writes.shift();
     assert.deepEqual(writes[0].p_variations.map((item) => item.path), ["C", "A"]);
     assert.equal(writes[0].p_data.dossier_snapshot.legacy_sheet_row.length, 27);
     assert.equal(writes[0].p_data.dossier_snapshot.legacy_sheet_row[2], "=Example");
