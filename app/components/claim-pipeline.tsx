@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, Inbox, Lock, RefreshCw, Search, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, Clock, Hourglass, Inbox, Lock, RefreshCw, Search, X } from "lucide-react";
 import ReviewWorkspace, { type ReviewDetail } from "./review-workspace";
 
 type Item = { id: string; package_id: string; item_code: string; path_type: "Path A" | "Path C"; assigned_team: "R&D" | "Compliance" | "IA" | "Submitter"; proposed_copy: string; status: string; stage_entered_at: string };
@@ -152,9 +152,9 @@ export default function ClaimPipeline({ headers, onClose, view, initialItemId }:
     {error && !detail && <p role="alert" className="cp-error">{error}</p>}
     {!data && !error && <p className="cp-loading">Loading pipeline…</p>}
     {view === "queue" && data && <div className="rq">
-      <div className="rq-stats"><div className="rq-stat is-main"><span>Awaiting your review</span><strong>{needsAll.length}</strong><small>{needsAll.length ? "Oldest first keeps sign-off moving." : "You're all caught up."}</small></div>
-        <div className="rq-stat"><span>Waiting over 3 days</span><strong className={needsAll.some((item) => waiting(item) > 3 * 86_400_000) ? "is-amber" : ""}>{needsAll.filter((item) => waiting(item) > 3 * 86_400_000).length}</strong><small>Overdue</small></div>
-        <div className="rq-stat"><span>Longest wait</span><strong>{needsAll.length ? age(new Date(now - oldest).toISOString(), now).text : "—"}</strong><small>In current stage</small></div></div>
+      <div className="rq-stats"><div className="rq-stat is-main"><i className="rq-dot" aria-hidden="true" /><span>Awaiting your review</span><strong>{needsAll.length}</strong><small>{needsAll.length ? "Oldest first keeps sign-off moving." : "You're all caught up."}</small></div>
+        <div className="rq-stat"><span className="rq-mark" aria-hidden="true"><Clock /><AlertTriangle /></span><span>Waiting over 3 days</span><strong className={needsAll.some((item) => waiting(item) > 3 * 86_400_000) ? "is-amber" : ""}>{needsAll.filter((item) => waiting(item) > 3 * 86_400_000).length}</strong><small>Overdue</small></div>
+        <div className="rq-stat"><span className="rq-mark" aria-hidden="true"><Hourglass /></span><span>Longest wait</span><strong>{needsAll.length ? age(new Date(now - oldest).toISOString(), now).text : "—"}</strong><small>In current stage</small></div></div>
       <div className="rq-toolbar"><div className="rq-tabs" role="tablist">{([["needs", "Needs my review", needsAll.length], ["flight", "In flight", (data.items.filter(tabs.flight)).length], ["decided", "Decided", (data.items.filter(tabs.decided)).length]] as const).map(([value, label, count]) =>
         <button key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => setTab(value)}>{label}<b>{count}</b></button>)}</div>
         <label className="rq-search"><Search size={14} /><input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search code, claim, SKU, submitter…" aria-label="Search the queue" /></label>
@@ -162,7 +162,7 @@ export default function ClaimPipeline({ headers, onClose, view, initialItemId }:
         <select className="rq-sort" value={sort} aria-label="Sort queue" onChange={(event) => setSort(event.target.value === "newest" ? "newest" : "oldest")}><option value="oldest">Oldest first</option><option value="newest">Newest first</option></select></div>
       <div className="rq-list">{queue.map((item) => { const pkg = data.packages.find((entry) => entry.id === item.package_id); const elapsed = age(item.stage_entered_at, now); const actionable = tabs.needs(item);
         return <article className={`rq-row ${elapsed.color}`} key={item.id}><span className="rq-bar" />
-          <div className="rq-main"><div className="rq-meta"><strong>{item.item_code}</strong><span className={`cp-path ${item.path_type === "Path A" ? "is-a" : "is-c"}`}>{item.path_type}</span><span className="rq-team">{item.assigned_team}</span><span className="rq-sku">{pkg?.sku ?? "SKU unavailable"}</span></div>
+          <div className="rq-main"><div className="rq-meta"><strong>{item.item_code}</strong><span className="rq-initial" aria-hidden="true">{(pkg?.sku ?? "?").charAt(0)}</span><span className={`cp-path ${item.path_type === "Path A" ? "is-a" : "is-c"}`}>{item.path_type}</span><span className="rq-team">{item.assigned_team}</span><span className="rq-sku">{pkg?.sku ?? "SKU unavailable"}</span></div>
             <p>{item.proposed_copy}</p><div className="rq-sub"><span>Submitted by <strong>{pkg?.submitter_name ?? "Unknown"}</strong></span><button type="button" className="cp-package-link" onClick={() => setPackageFilter(item.package_id)}>{pkg?.package_code ?? "Package"} <ArrowRight size={12} /></button></div></div>
           <div className="rq-side"><span className={`rw-status is-${item.status}`}>{item.status.replaceAll("_", " ")}</span><span className={`cp-age ${elapsed.color}`}>{elapsed.text} in stage</span>
             <button type="button" className={actionable ? "rq-open is-primary" : "rq-open"} onClick={() => void open(item.id)}>{actionable ? "Review" : "View"} <ArrowRight size={13} /></button></div></article>; })}
