@@ -12,6 +12,7 @@ import {
   FileCheck2,
   FileText,
   Inbox,
+  Leaf,
   Layers3,
   LoaderCircle,
   MessageSquare,
@@ -26,6 +27,7 @@ import { toast } from "sonner";
 import GlassEvidenceFolder from "./components/glass-evidence-folder";
 import EvidenceChainPanel from "./components/evidence-chain-panel";
 import ReviewPackageForm from "./components/review-package-form";
+import { parseAuditReady } from "./components/audit-ready";
 import ClaimPipeline from "./components/claim-pipeline";
 import { auditAvailabilityWarnings, marketingContext, parseDiscussionVariations, parseDualTrack, parseStudySources, readableAuditReport, reportField, splitStudySources, type DualTrack, type StudySourceDisplay } from "./components/dossier-utils";
 
@@ -836,15 +838,13 @@ export default function MarketingWorkspace() {
       }
 
       const reply = payload.reply.trim();
-      const auditReady = reply.match(/\[(?:AUDIT_READY|AUDIT_READINESS):\s*([^\]]+)\]\s*$/);
-      const strippedContent = auditReady ? reply.slice(0, auditReady.index).trim() : reply;
+      const auditReady = parseAuditReady(reply);
+      const strippedContent = auditReady ? auditReady.body : reply;
       const replyWorkshoppedClaim = typeof payload.workshoppedClaim === "string"
         && payload.workshoppedClaim.trim().length <= 180
         ? payload.workshoppedClaim.trim()
-        : auditReady?.[1].trim();
-      const assistantContent = replyWorkshoppedClaim && !strippedContent.includes(replyWorkshoppedClaim)
-        ? `${strippedContent}\n\n“${replyWorkshoppedClaim}”`.trim()
-        : strippedContent;
+        : auditReady?.claim;
+      const assistantContent = strippedContent;
       const studySources = parseChatStudySources(payload.studySources);
       const assistantMessage: ChatMessage = {
         role: "assistant",
@@ -1027,13 +1027,13 @@ export default function MarketingWorkspace() {
     return (
       <main className="fd-signin">
         <header className="fd-signin-nav">
-          <span className="fd-signin-logo"><span className="fd-signin-logo-mark">c</span>Claims Portal</span>
+          <span className="fd-signin-logo"><span className="fd-signin-logo-mark"><Leaf aria-hidden="true" /></span>Claims Portal</span>
           <nav aria-label="Help links"><span>Support</span><i>•</i><span>Contact</span></nav>
         </header>
         <div className="fd-signin-center">
           <div className="fd-signin-frame">
             <section className="fd-signin-card" aria-labelledby="signin-heading">
-              <div className="fd-brand-mark">c</div>
+              <div className="fd-brand-mark"><Leaf aria-hidden="true" /></div>
               <h1 id="signin-heading">Claims Portal</h1>
               <p>{!supabase ? "Supabase is not configured." : !authChecked ? "Checking your session…" : "Sign in with your Google Workspace account to continue."}</p>
               {supabase && authChecked && <button type="button" onClick={() => void toggleGoogleSignIn()}>
@@ -1192,13 +1192,18 @@ export default function MarketingWorkspace() {
             </label>
             <div className="fd-chat">
               <div className="fd-chat-log" role="log" aria-live="polite" aria-label="Claim workshop conversation">
-                {chatMessages.map((message, index) => <div className={`fd-chat-message ${message.role === "user" ? "is-user" : "is-assistant"}`} key={`${index}-${message.role}`}>
+                {chatMessages.map((message, index) => {
+                  const parsed = message.role === "assistant" ? parseAuditReady(message.content) : null;
+                  const cardClaim = message.role === "assistant" ? message.workshoppedClaim ?? parsed?.claim : undefined;
+                  const body = parsed ? parsed.body : message.content;
+                  const isCurrent = Boolean(cardClaim) && claim.trim() === cardClaim?.trim();
+                  return <div className={`fd-chat-message ${message.role === "user" ? "is-user" : "is-assistant"}`} key={`${index}-${message.role}`}>
                   {message.role === "assistant" && <Sparkles aria-hidden="true" />}
-                  <p>{message.content}</p>
-                  {message.role === "assistant" && message.workshoppedClaim && <div className="fd-recommended-claim">
+                  <p>{body}</p>
+                  {cardClaim && <div className={`fd-recommended-claim${isCurrent ? " is-active" : ""}`}>
                     <span>Ivy&apos;s recommended claim</span>
-                    <blockquote>{message.workshoppedClaim}</blockquote>
-                    <button type="button" onClick={() => setClaim(message.workshoppedClaim ?? "")}>Use this claim</button>
+                    <blockquote>{cardClaim}</blockquote>
+                    <button type="button" aria-pressed={isCurrent} onClick={() => setClaim(cardClaim)}>{isCurrent ? "Using this claim ✓" : "Use this claim"}</button>
                   </div>}
                   {message.studySources?.map((source) => <a
                     className="fd-chat-source"
@@ -1209,7 +1214,8 @@ export default function MarketingWorkspace() {
                   >
                     {source.evidenceId ? `${source.evidenceId} · ` : ""}{source.title}
                   </a>)}
-                </div>)}
+                </div>;
+                })}
                 {chatLoading && <div className="fd-chat-message is-assistant" role="status"><Sparkles aria-hidden="true" /><p>Thinking through the claim…</p></div>}
               </div>
               <form className="fd-chat-compose" onSubmit={(event) => { setCatalogQuery(catalogText); void sendChatMessage(event); }}>

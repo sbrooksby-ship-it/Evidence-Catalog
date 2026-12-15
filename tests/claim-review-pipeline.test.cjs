@@ -568,3 +568,13 @@ test("only R&D or Admin can attach substantiation, and only during R&D review", 
     assert.equal(attached, null);
   } finally { global.fetch = original; }
 });
+
+test("parseAuditReady extracts the claim from every message and drops the duplicate quoted line", () => {
+  const { parseAuditReady } = require("../app/components/audit-ready.ts");
+  const messages = ["Try this.\n“Supports immune health”\n[AUD_READY: Supports immune health]", "Better:\n[AUDIT_READY: Supports daily energy]", "Third.\n[aud_ready: Supports focus]\n"];
+  const parsed = messages.map((text) => parseAuditReady(text));
+  assert.deepEqual(parsed.map((entry) => entry.claim), ["Supports immune health", "Supports daily energy", "Supports focus"]);
+  assert.equal(parsed[0].body, "Try this.");
+  assert.equal(parsed[1].body, "Better:");
+  assert.equal(parseAuditReady("No marker here."), null);
+});

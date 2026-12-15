@@ -1024,3 +1024,9 @@ h1 { font-family: 'Newsreader', Georgia, serif; font-size: clamp(36px, 4vw, 51px
 .fd-review-group.is-path-a, .gp-copy-targeted { background: rgba(255, 251, 235, .55); }
 .gp-copy-general { background: rgba(236, 253, 245, .5); }
 .fd-dossier-alert, .gp-label-warning { background: rgba(255, 247, 230, .6); }
+
+.fd-signin-logo-mark svg { width: 16px; height: 16px; }
+.fd-signin-card .fd-brand-mark svg { width: 26px; height: 26px; }
+
+.fd-recommended-claim.is-active { border-color: #7fae94; border-left-color: #204437; box-shadow: 0 0 0 2px #7fae9444, 0 2px 10px #1f3a2e12; }
+.fd-recommended-claim.is-active button { background: #3d7a60; }
