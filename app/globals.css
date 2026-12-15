@@ -949,3 +949,52 @@ h1 { font-family: 'Newsreader', Georgia, serif; font-size: clamp(36px, 4vw, 51px
 .fd-channel-pills label:focus-within { outline: 2px solid #8fb09a; outline-offset: 2px; }
 .rw-channels { display: flex; flex-wrap: wrap; gap: 5px; }
 .rw-channels span { padding: 2px 9px; border-radius: 99px; background: #e3ede4; color: #1f3a2e; font-size: 11px; font-weight: 700; }
+
+/* Luxury glass theme: silk backdrop, frosted surfaces, crisp pills */
+.fd-workspace {
+  background:
+    linear-gradient(rgba(247, 244, 238, .55), rgba(247, 244, 238, .55)),
+    url('/bg-waves.jpg') center / cover fixed no-repeat,
+    var(--fd-paper);
+}
+.fd-sidebar { background: #153226; }
+.fd-panel, .fd-stats, .fd-draft, .gp-summary, .fd-review-package {
+  border: 1px solid rgba(255, 255, 255, .7);
+  background: rgba(255, 255, 255, .75);
+  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
+  box-shadow: 0 12px 36px -10px rgba(21, 50, 38, .08);
+}
+.fd-dossier, .gp-embedded, .gp-panel, .fd-dossier-details, .fd-dossier-report, .fd-dossier-chat-log, .fd-chat-log {
+  border: 1px solid rgba(255, 255, 255, .7);
+  background: rgba(255, 255, 255, .55);
+}
+.fd-dossier-actions .fd-dossier-chat {
+  border: 1px solid rgba(255, 255, 255, .7);
+  background: rgba(255, 255, 255, .75);
+  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
+  box-shadow: 0 12px 36px -10px rgba(21, 50, 38, .08);
+}
+.fd-chat-compose textarea, .fd-review-package .fd-field input, .fd-review-package .fd-field textarea, .fd-review-package .fd-field select {
+  border-color: rgba(255, 255, 255, .8);
+  background: rgba(255, 255, 255, .75);
+}
+.fd-review-group, .gp-copy-general, .fd-catalog-card.is-approved { border-color: rgba(167, 211, 187, .7); background: rgba(236, 253, 245, .7); }
+.fd-review-group.is-path-a, .gp-copy-targeted, .fd-catalog-card { border-color: rgba(234, 208, 155, .8); background: rgba(255, 251, 235, .75); }
+.fd-dossier-alert, .gp-label-warning { border-color: rgba(232, 201, 141, .8); background: rgba(255, 247, 230, .75); }
+.fd-chat-message.is-assistant, .fd-dossier-message { background: rgba(226, 236, 226, .8); }
+
+.fd-stat-featured {
+  border-left: 1px solid rgba(255, 255, 255, .15);
+  background: linear-gradient(145deg, #25523f 0%, #153226 70%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .15), inset 0 0 0 1px rgba(255, 255, 255, .05), 0 18px 40px -16px rgba(10, 30, 22, .5);
+}
+.fd-team, .fd-steps span, .rd-portal-trigger {
+  border: 1px solid rgba(255, 255, 255, .7);
+  background: rgba(255, 255, 255, .8);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 1px 2px rgba(21, 50, 38, .08);
+}
+.rd-portal-trigger:hover { border-color: rgba(255, 255, 255, .9); background: rgba(255, 255, 255, .95); }
