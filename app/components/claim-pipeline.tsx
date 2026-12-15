@@ -153,7 +153,7 @@ export default function ClaimPipeline({ headers, onClose, view, initialItemId }:
     {!data && !error && <p className="cp-loading">Loading pipeline…</p>}
     {view === "queue" && data && <div className="rq">
       <div className="rq-stats"><div className="rq-stat is-main"><span>Awaiting your review</span><strong>{needsAll.length}</strong><small>{needsAll.length ? "Oldest first keeps sign-off moving." : "You're all caught up."}</small></div>
-        <div className="rq-stat"><span>Waiting over 3 days</span><strong className={needsAll.some((item) => waiting(item) > 3 * 86_400_000) ? "is-amber" : ""}>{needsAll.filter((item) => waiting(item) > 3 * 86_400_000).length}</strong><small>Amber after 3 days</small></div>
+        <div className="rq-stat"><span>Waiting over 3 days</span><strong className={needsAll.some((item) => waiting(item) > 3 * 86_400_000) ? "is-amber" : ""}>{needsAll.filter((item) => waiting(item) > 3 * 86_400_000).length}</strong><small>Overdue</small></div>
         <div className="rq-stat"><span>Longest wait</span><strong>{needsAll.length ? age(new Date(now - oldest).toISOString(), now).text : "—"}</strong><small>In current stage</small></div></div>
       <div className="rq-toolbar"><div className="rq-tabs" role="tablist">{([["needs", "Needs my review", needsAll.length], ["flight", "In flight", (data.items.filter(tabs.flight)).length], ["decided", "Decided", (data.items.filter(tabs.decided)).length]] as const).map(([value, label, count]) =>
         <button key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => setTab(value)}>{label}<b>{count}</b></button>)}</div>
