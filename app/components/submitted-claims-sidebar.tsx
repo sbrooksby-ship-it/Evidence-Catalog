@@ -50,8 +50,10 @@ export default function SubmittedClaimsSidebar({ claims, loading, error, isOpen,
           onClick={() => onLocate(claim.id)} aria-label={`Locate ${claim.item_code} on the board`}>
           <strong>{claim.item_code}</strong>
           <span className="fd-recent-claim" title={claim.proposed_copy}>{claim.proposed_copy}</span>
-          <span className="cp-my-product">{claim.sku}</span>
-          <span className={`cp-my-stage${claim.status === "revisions_requested" ? " is-revision" : ""}`}>{progress.label}</span>
+          <span className="cp-my-meta">
+            <span className="cp-my-product">{claim.sku}</span>
+            <span className={`cp-my-stage${claim.status === "revisions_requested" ? " is-revision" : ""}`}>{progress.label}</span>
+          </span>
           {progress.percent !== null ? <>
             <span className="cp-my-progress-label"><span>{claim.path_type}</span><strong>{progress.percent}%</strong></span>
             <span className="cp-my-progress" role="progressbar" aria-label={`${claim.item_code} completion`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent}>

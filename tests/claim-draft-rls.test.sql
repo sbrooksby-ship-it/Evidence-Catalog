@@ -37,6 +37,7 @@ insert into public.claim_chat_messages values
   ('dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'private');
 
 \ir ../supabase/migrations/20261216190000_private_claim_drafts.sql
+\ir ../supabase/migrations/20261218100000_claim_draft_email_privacy.sql
 
 set role authenticated;
 set request.jwt.claim.sub = '11111111-1111-4111-8111-111111111111';
@@ -49,6 +50,13 @@ do $$ begin
     raise exception 'Cross-user chat insert succeeded';
   exception when insufficient_privilege then null;
   end;
+end $$;
+reset role;
+update public.claim_submissions set user_id = '22222222-2222-4222-8222-222222222222'
+where id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+set role authenticated;
+do $$ begin
+  if (select count(*) from public.claim_submissions) <> 1 then raise exception 'Draft ownership must follow email, not user_id'; end if;
 end $$;
 set request.jwt.claims = '{"email":"admin@example.test"}';
 do $$ begin

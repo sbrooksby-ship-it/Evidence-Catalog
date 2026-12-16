@@ -3,13 +3,14 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, ArrowRight, Clock, Hourglass, Inbox, Lock, RefreshCw, Search, X } from "lucide-react";
 import ReviewWorkspace, { type ReviewDetail } from "./review-workspace";
-import SubmittedClaimsSidebar from "./submitted-claims-sidebar";
+import SubmittedClaimsSidebar, { claimProgress } from "./submitted-claims-sidebar";
 
 type Item = { id: string; package_id: string; item_code: string; path_type: "Path A" | "Path C"; assigned_team: "R&D" | "Compliance" | "IA" | "Submitter"; proposed_copy: string; status: string; stage_entered_at: string };
 type Team = "R&D" | "Compliance" | "IA";
 type Package = { id: string; package_code: string; sku: string; submitter_name: string };
 type Data = { items: Item[]; packages: Package[]; teams: string[]; pendingSync: Array<{ claim_item_id: string | null; package_id: string; failed: boolean }>; nextOffset: number | null };
 type Props = { headers: () => Promise<Record<string, string>>; onClose: () => void; view: "board" | "queue"; initialItemId?: string };
+type SharedClaim = { watching: true; item: Item; product: string };
 const columns = [["draft", "Draft"], ["rd_review", "In R&D Review"], ["compliance_review", "In Compliance Review"], ["ia_review", "In IA Review"], ["revisions_requested", "Revisions Requested"], ["approved", "Approved & Locked"]] as const;
 
 function skuStyle(sku?: string): React.CSSProperties {
@@ -34,10 +35,20 @@ async function responseJson(response: Response): Promise<unknown> {
   if (!response.ok) throw new Error(data && typeof data === "object" && "error" in data && typeof data.error === "string" ? data.error : "The pipeline request failed.");
   return data;
 }
+function isSharedClaim(value: unknown): value is SharedClaim {
+  if (!value || typeof value !== "object" || !("watching" in value) || value.watching !== true
+    || !("product" in value) || typeof value.product !== "string" || !("item" in value)
+    || !value.item || typeof value.item !== "object") return false;
+  const item = value.item;
+  return "id" in item && typeof item.id === "string" && "item_code" in item && typeof item.item_code === "string"
+    && "proposed_copy" in item && typeof item.proposed_copy === "string" && "status" in item && typeof item.status === "string"
+    && "path_type" in item && (item.path_type === "Path A" || item.path_type === "Path C");
+}
 
 export default function ClaimPipeline({ headers, onClose, view, initialItemId }: Props) {
   const [data, setData] = useState<Data | null>(null);
   const [detail, setDetail] = useState<ReviewDetail | null>(null);
+  const [shared, setShared] = useState<SharedClaim | null>(null);
   const [packageFilter, setPackageFilter] = useState<string | null>(null);
   const [rejected, setRejected] = useState(false);
   const [scope, setScope] = useState<"mine" | "all">("all");
@@ -103,8 +114,12 @@ export default function ClaimPipeline({ headers, onClose, view, initialItemId }:
   async function open(id: string) {
     const request = ++detailRequest.current;
     try {
-      const incoming = await responseJson(await fetch(`/api/claim-pipeline?id=${encodeURIComponent(id)}`, { headers: await headers() })) as ReviewDetail;
-      if (request === detailRequest.current) { setDetail(incoming); setError(""); return true; }
+      const incoming = await responseJson(await fetch(`/api/claim-pipeline?id=${encodeURIComponent(id)}`, { headers: await headers() }));
+      if (request === detailRequest.current) {
+        if (isSharedClaim(incoming)) { setShared(incoming); setDetail(null); }
+        else { setDetail(incoming as ReviewDetail); setShared(null); }
+        setError(""); return true;
+      }
       return false;
     } catch (reason) { if (request === detailRequest.current) setError(reason instanceof Error ? reason.message : "Could not load this item."); return false; }
   }
@@ -206,6 +221,13 @@ export default function ClaimPipeline({ headers, onClose, view, initialItemId }:
       {Boolean(data?.pendingSync.length) && <span className="cp-sync-pill" role="status"><i /> {data?.pendingSync.some((job) => job.failed) ? "Sync retrying" : "Sync pending"}</span>}</div>
     {error && !detail && <p role="alert" className="cp-error">{error}</p>}
     {!data && !error && <p className="cp-loading">Loading pipeline…</p>}
+    {shared && <section className="cp-shared-claim" aria-label="Shared claim progress">
+      <button type="button" className="cp-button" onClick={() => setShared(null)}>Close</button>
+      <p>Shared claim · {shared.product}</p><h3>{shared.item.proposed_copy}</h3>
+      <p>{claimProgress(shared.item.status, shared.item.path_type).label}</p>
+      {claimProgress(shared.item.status, shared.item.path_type).percent !== null && <progress
+        aria-label="Claim review progress" max={100} value={claimProgress(shared.item.status, shared.item.path_type).percent ?? 0} />}
+    </section>}
     {view === "queue" && data && <div className="rq">
       <div className="rq-stats"><div className="rq-stat is-main"><i className="rq-dot" aria-hidden="true" /><span>Awaiting your review</span><strong>{needsAll.length}</strong><small>{needsAll.length ? "Oldest first keeps sign-off moving." : "You're all caught up."}</small></div>
         <div className="rq-stat"><span className="rq-mark rq-mark-alert" aria-hidden="true"><Clock /><AlertTriangle /></span><span>Waiting over 3 days</span><strong className={needsAll.some((item) => waiting(item) > 3 * 86_400_000) ? "is-amber" : ""}>{needsAll.filter((item) => waiting(item) > 3 * 86_400_000).length}</strong><small>Overdue</small></div>

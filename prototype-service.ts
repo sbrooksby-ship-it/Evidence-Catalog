@@ -128,15 +128,19 @@ async function reviewer(request: Request, env: Environment): Promise<string> {
   return user.email.trim().toLowerCase();
 }
 
-export async function verifyReviewerAccess(request: Request, env: Environment): Promise<Response | null> {
+export async function verifiedReviewerIdentity(request: Request, env: Environment): Promise<string | Response> {
   try {
-    await reviewer(request, env);
-    return null;
+    return await reviewer(request, env);
   } catch (error) {
     if (error instanceof PrototypeError) return response({ error: error.message }, error.status);
     console.error("Reviewer authentication failed.", error);
     return response({ error: "The identity service could not verify your session." }, 503);
   }
+}
+
+export async function verifyReviewerAccess(request: Request, env: Environment): Promise<Response | null> {
+  const identity = await verifiedReviewerIdentity(request, env);
+  return typeof identity === "string" ? null : identity;
 }
 
 export async function verifyClaimAccess(request: Request, env: Environment, submissionId: string): Promise<Response | null> {

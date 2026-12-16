@@ -17,7 +17,7 @@ const { buildPrototypeGraph, graphWarnings, isAllowedReviewer, labelImageUrls } 
 const { groupLabelConnections, matchedTrialDoses, summarizeEvidenceChain } = require("../app/components/evidence-chain-summary.ts");
 const { extractClaimStudyFacts, generateClaimEvidenceGraph, handlePrototypeRequest, loadCompletedClaimGraph, mergeSavedStudyFacts, prepareClaimResearch, summarizeLabelFacts, savedLabelPanels, verifyClaimAccess } = require("../prototype-service.ts");
 const { addSubmissionClaims, auditAvailabilityWarnings, marketingContext, parseDiscussionVariations, parseDualTrack, parsePastedSubmissionClaims, parseStudySources, readableAuditReport, reportField, splitStudySources, toggleSubmissionClaim } = require("../app/components/dossier-utils.ts");
-const { default: ReviewPackageForm, SubmissionFeedback } = require("../app/components/review-package-form.tsx");
+const { default: ReviewPackageForm, SubmissionFeedback, DuplicateClaimWarning } = require("../app/components/review-package-form.tsx");
 const { DualTrackOptions, default: EvidenceChainPanel } = require("../app/components/evidence-chain-panel.tsx");
 const SubmissionClaimButton = require("../app/components/submission-claim-button.tsx").default;
 const React = require("react");
@@ -50,6 +50,91 @@ test("successful submissions show only the requested confirmation while failures
   assert.match(failure, /Submission failed\./);
   assert.match(failure, /Supports digestion.*Check studies\./);
   assert.doesNotMatch(failure, /Start another package|Created as a draft/);
+});
+
+test("similar-claim warning requires an explicit checkbox and reveals no author or link", () => {
+  const changed = [];
+  const props = { product: "Fruits", claims: [{ copy: "Supports digestion", status: "rd_review" }],
+    checked: [false], onCheck: (index, checked) => changed.push([index, checked]) };
+  const html = renderToStaticMarkup(React.createElement(DuplicateClaimWarning, props));
+  assert.match(html, /A similar claim for Fruits is currently/);
+  assert.match(html, /In Review/);
+  assert.match(html, /Supports digestion/);
+  assert.match(html, /type="checkbox" required/);
+  assert.doesNotMatch(html, /href=|submitter|@/);
+  const warning = DuplicateClaimWarning(props);
+  const row = React.Children.toArray(warning.props.children)[0];
+  const label = React.Children.toArray(row.props.children).find((child) => child.type === "label");
+  React.Children.toArray(label.props.children).find((child) => child.type === "input").props.onChange({ target: { checked: true } });
+  assert.deepEqual(changed, [[0, true]]);
+});
+
+test("duplicate submission requires a matching acknowledgment and links exact matches without creating a ticket", async () => {
+  const originalFetch = global.fetch;
+  const id = "3b724552-4ac4-4454-a35b-54cf3ea379ac";
+  const claimId = "11111111-1111-4111-8111-111111111111";
+  let mode = "similar";
+  let embeddingFails = false;
+  let writes = 0;
+  global.fetch = async (url, init = {}) => {
+    const target = String(url);
+    if (target.includes("/auth/v1/user")) return Response.json({ email: "other@example.test", email_confirmed_at: "yes", app_metadata: { providers: ["google"] } });
+    if (target.includes("/review_team_memberships?")) return Response.json([]);
+    if (claimAccessRow(target)) return claimAccessRow(target);
+    if (target.includes("/claim_submissions?")) return Response.json([{ status: "completed", proposed_claim: "Supports digestion", product: "Fruits", dual_track: null }]);
+    if (target.includes("/prototype_claim_graphs?")) return Response.json([]);
+    if (target.includes("/rpc/replay_review_submission")) return Response.json(null);
+    if (target.includes("/rpc/missing_claim_duplicate_embeddings")) return Response.json([]);
+    if (target.includes("batchEmbedContents")) return embeddingFails ? new Response("Unavailable", { status: 503 })
+      : Response.json({ embeddings: JSON.parse(init.body).requests.map(() => ({ values: Array(768).fill(1) })) });
+    if (target.includes("/rpc/find_duplicate_review_claims")) return Response.json([{ index: 0, kind: mode,
+      id: claimId, copy: "Supports digestion", status: "rd_review" }]);
+    if (target.includes("generateContent")) return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({
+      results: [{ index: 0, verdict: "related", explanation: "Check studies." }],
+    }) }] } }] });
+    if (target.includes("/rpc/submit_review_package_deduplicated")) {
+      writes += 1;
+      const request = JSON.parse(init.body);
+      assert.equal(request.p_expected[0].kind, mode);
+      return Response.json({ linked: mode === "exact" ? [claimId] : [], package_id: mode === "exact" ? null : "22222222-2222-4222-8222-222222222222" });
+    }
+    if (target.includes("/rpc/claim_review_sync_jobs")) return Response.json([]);
+    throw new Error(`Unexpected request: ${target}`);
+  };
+  const env = { SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test", GEMINI_API_KEY: "test" };
+  const send = (extra = {}) => worker.fetch(new Request("https://portal.test/api/review-package", {
+    method: "POST", headers: { authorization: `Bearer ${oauthToken}` },
+    body: JSON.stringify({ requestId: "33333333-3333-4333-8333-333333333333", submissionId: id,
+      name: "Alex", department: "Marketing", channel: "Web", rawInput: "",
+      variations: [{ path: "A", copy: "Supports healthy digestion" }], ...extra }),
+  }), env, { waitUntil() {} });
+  try {
+    let response = await send();
+    assert.equal(response.status, 409);
+    const warning = await response.json();
+    assert.deepEqual(warning.similar, [{ copy: "Supports digestion", status: "rd_review" }]);
+    assert.doesNotMatch(JSON.stringify(warning), new RegExp(claimId));
+    assert.equal(writes, 0);
+    response = await send({ similarAcknowledged: true, similarConfirmation: "forged" });
+    assert.equal(response.status, 409);
+    assert.equal(writes, 0);
+    response = await send({ similarAcknowledged: true, similarConfirmation: warning.confirmation,
+      variations: [{ path: "A", copy: "Supports a different benefit" }] });
+    assert.equal(response.status, 409);
+    assert.equal(writes, 0);
+    response = await send({ similarAcknowledged: true, similarConfirmation: warning.confirmation });
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.equal(writes, 1);
+    mode = "exact";
+    response = await send();
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.deepEqual((await response.json()).linked, [claimId]);
+    assert.equal(writes, 2);
+    embeddingFails = true;
+    response = await send();
+    assert.equal(response.status, 503);
+    assert.equal(writes, 2);
+  } finally { global.fetch = originalFetch; }
 });
 
 test("claim classification routes whole food, lifestyle, function and verified nutrients by product", () => {
@@ -137,6 +222,7 @@ test("discussion copy variations appear as selectable review options without dis
   assert.equal((html.match(/type="checkbox"/g) || []).length, 8);
   assert.match(html, /Radio/);
   assert.match(html, /Channels \(select one or more\)/);
+  assert.match(html, /If you add a theme, it will be summarized for reviewers/);
 });
 
 test("marketing intake context preserves the first and most recent user messages within a bound", () => {
@@ -172,6 +258,10 @@ test("review cart lists selected claims with their aligned paths", () => {
     headers: async () => ({}),
   }));
   assert.match(html, /2 selected/);
+  const withContext = renderToStaticMarkup(React.createElement(ReviewPackageForm, {
+    ...cartProps, submissionId: "id", track: { ...track, marketing_context: "Busy afternoons" }, headers: async () => ({}),
+  }));
+  assert.match(withContext, /Your Workshop description will be summarized for reviewers/);
   assert.match(html, /Path C · General Wellness \/ Puffery/);
   assert.match(html, /Path A · Structure\/Function Claim/);
   assert.match(html, /class="fd-claim-path" data-path="C">Path C/);
@@ -394,21 +484,29 @@ test("Google users without team membership can submit a screened review package"
   const id = "3b724552-4ac4-4454-a35b-54cf3ea379ac";
   const packageId = "22222222-2222-4222-8222-222222222222";
   let verdict = "related";
+  let ivyContext = "I want a gentle digestive benefit for busy afternoons.";
+  let intentSummary = "The submitter wants a gentle digestive benefit for busy afternoons.";
+  let screeningPrompt = "";
   const writes = [];
   global.fetch = async (url, init = {}) => {
     const target = String(url);
     if (target.includes("/auth/v1/user")) return Response.json({ email: "r@balanceofnature.com", email_confirmed_at: "yes", app_metadata: { provider: "google", providers: ["google"] } });
     if (target.includes("/review_team_memberships?")) return Response.json([]);
     if (claimAccessRow(target)) return claimAccessRow(target);
-    if (target.includes("/claim_submissions?")) return Response.json([{ status: "completed", proposed_claim: "Supports digestion", product: "Fruits", ai_evaluation: "Substantiation Risk: Moderate", supporting_study: null, dual_track: null }]);
+    if (target.includes("/claim_submissions?")) return Response.json([{ status: "completed", proposed_claim: "Supports digestion", product: "Fruits", ai_evaluation: "Substantiation Risk: Moderate", supporting_study: null, dual_track: ivyContext ? { marketing_context: ivyContext } : null }]);
     if (target.includes("/prototype_claim_graphs?")) return Response.json([]);
+    if (target.includes("/rpc/replay_review_submission")) return Response.json(null);
+    if (target.includes("/rpc/missing_claim_duplicate_embeddings")) return Response.json([]);
+    if (target.includes("batchEmbedContents")) return Response.json({ embeddings: JSON.parse(init.body).requests.map(() => ({ values: Array(768).fill(1) })) });
+    if (target.includes("/rpc/find_duplicate_review_claims")) return Response.json(JSON.parse(init.body).p_variations.map((_, index) => ({ index, kind: "new" })));
     if (target.includes(":generateContent")) {
+      screeningPrompt = JSON.parse(init.body).contents[0].parts[0].text;
       const results = [{ index: 0, verdict, explanation: "Check label and evidence." }, { index: 1, verdict: "related", explanation: "Dose needs review." }];
-      return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ results }) }] } }] });
+      return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ results, claim_intent_summary: intentSummary }) }] } }] });
     }
-    if (target.includes("/rpc/create_review_package")) {
+    if (target.includes("/rpc/submit_review_package_deduplicated")) {
       writes.push(JSON.parse(init.body));
-      return Response.json(packageId);
+      return Response.json({ linked: [], package_id: packageId });
     }
     if (target.includes("/rpc/claim_review_sync_jobs")) return Response.json([]);
     if (target.includes("/review_packages?")) return Response.json([{ id: packageId, package_code: "PKG-1",
@@ -418,9 +516,9 @@ test("Google users without team membership can submit a screened review package"
     throw new Error(`Unexpected request: ${target}`);
   };
   const env = { SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test", GEMINI_API_KEY: "test" };
-  const send = (copy = "Fruit-powder supplements fit your daily routine") => worker.fetch(new Request("https://portal.test/api/review-package", {
+  const send = (copy = "Fruit-powder supplements fit your daily routine", rawInput = "Digestive wellness") => worker.fetch(new Request("https://portal.test/api/review-package", {
     method: "POST", headers: { authorization: `Bearer ${oauthToken}` },
-    body: JSON.stringify({ requestId: "33333333-3333-4333-8333-333333333333", submissionId: id, name: "=Example", department: "Marketing", channel: "Web", rawInput: "Digestive wellness", variations: [{ path: "A", copy }, { path: "C", copy: "Supports digestion" }] }),
+    body: JSON.stringify({ requestId: "33333333-3333-4333-8333-333333333333", submissionId: id, name: "=Example", department: "Marketing", channel: "Web", rawInput, variations: [{ path: "A", copy }, { path: "C", copy: "Supports digestion" }] }),
   }), env, { waitUntil() {} });
   try {
     const blocked = await send("Vibrant fruit capsules");
@@ -431,6 +529,11 @@ test("Google users without team membership can submit a screened review package"
     assert.equal((await send()).status, 200);
     assert.equal(writes.length, 1);
     assert.ok(writes[0].p_data.dossier_snapshot.screening.some((item) => item.verdict === "new_search"));
+    assert.equal(writes[0].p_data.dossier_snapshot.claim_intent_summary, intentSummary);
+    assert.equal(writes[0].p_data.dossier_snapshot.claim_intent_source, "ivy_conversation");
+    assert.match(screeningPrompt, /Submitter's description: "I want a gentle digestive benefit for busy afternoons\."/);
+    assert.match(screeningPrompt, /do not add or infer benefits/);
+    assert.equal(writes[0].p_data.original_marketing_input, "Digestive wellness");
     verdict = "related";
     assert.equal((await send()).status, 200);
     assert.equal(writes.length, 2);
@@ -439,6 +542,18 @@ test("Google users without team membership can submit a screened review package"
     assert.deepEqual(writes[0].p_variations.map((item) => item.claim_type), ["General Wellness / Puffery", "Structure/Function Claim"]);
     assert.equal(writes[0].p_data.dossier_snapshot.legacy_sheet_row.length, 27);
     assert.equal(writes[0].p_data.dossier_snapshot.legacy_sheet_row[2], "=Example");
+    intentSummary = "x".repeat(241);
+    const invalid = await send();
+    assert.equal(invalid.status, 502);
+    assert.match((await invalid.json()).error, /short claim intent summary.*Nothing was sent/);
+    assert.equal(writes.length, 1);
+    ivyContext = "";
+    intentSummary = "The submitter wants digestive wellness.";
+    assert.equal((await send()).status, 200);
+    assert.equal(writes.at(-1).p_data.dossier_snapshot.claim_intent_source, "submitter_note");
+    assert.equal(writes.at(-1).p_data.dossier_snapshot.claim_intent_summary, intentSummary);
+    assert.equal((await send(undefined, "")).status, 200);
+    assert.equal(writes.at(-1).p_data.dossier_snapshot.claim_intent_summary, undefined);
   } finally { global.fetch = originalFetch; }
 });
 
@@ -1720,7 +1835,8 @@ test("nutrient food audit resolves variety without study searches", async () => 
     if (target.includes("/claim_submissions") && init.method === "PATCH") {
       const body = JSON.parse(init.body);
       return Response.json(body.status === "processing" ? [{ id: claimId, proposed_claim: "A good source of fiber",
-        topic_title: "Fiber snack", product: "Guiltless Snacks", dual_track: { marketing_context: "I want a bannana snack claim." } }] : [{ id: claimId }]);
+        topic_title: "Fiber snack", product: "Guiltless Snacks", created_by_email: "owner@example.test",
+        dual_track: { marketing_context: "I want a bannana snack claim." } }] : [{ id: claimId }]);
     }
     if (target.includes("/guiltless_nutrition_facts?")) return Response.json([{ facts: { dv: { "dietary fiber": 11 }, added_sugars_g: 0 },
       source_url: "https://example.test/banana-label", scraped_at: "2026-01-01T00:00:00Z" }]);
@@ -1760,6 +1876,7 @@ test("nutrient food audit resolves variety without study searches", async () => 
     assert.ok(acked);
     assert.ok(calls.some(({ target }) => target.includes("guiltless_nutrition_facts?variety=eq.Bananas")));
     assert.ok(calls.some(({ target }) => target.includes("/claim_items?") && new URL(target).searchParams.get("variety") === "in.(Bananas,All)"));
+    assert.ok(calls.some(({ target }) => target.includes("/claim_items?") && new URL(target).searchParams.get("review_packages.submitter_email") === "eq.owner@example.test"));
     const searches = calls.filter(({ target }) => target.endsWith("/v2/search")).map(({ init }) => JSON.parse(init.body).query);
     assert.equal(searches.length, 0);
     assert.equal(calls.some(({ target }) => /match_study_chunks|match_scraped_content/.test(target)), false);

@@ -8,7 +8,7 @@ type ReviewEvent = { created_at: string; reviewer_role?: string; reviewer_email?
 type RevisionEvent = { created_at: string; actor_email?: string; previous_copy?: string; revised_copy?: string | null; notes?: string };
 export type PrintableDossier = {
   item: { item_code: string; path_type: string; proposed_copy: string; status: string };
-  package: { package_code: string; sku: string; channel: string; submitter_name: string; created_at: string; dossier_snapshot: unknown };
+  package: { package_code: string; sku: string; channel: string; submitter_name: string; created_at: string; dossier_snapshot: unknown; original_marketing_input?: string };
   reviews: ReviewEvent[];
   revisions: RevisionEvent[];
   stages?: { changed_at: string; from_status: string; to_status: string }[];
@@ -16,6 +16,17 @@ export type PrintableDossier = {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function claimIntentSummary(snapshot: unknown): string | null {
+  return isRecord(snapshot) && typeof snapshot.claim_intent_summary === "string" && snapshot.claim_intent_summary.trim()
+    ? snapshot.claim_intent_summary.trim() : null;
+}
+
+export function claimIntentDescription(snapshot: unknown): string | null {
+  if (!isRecord(snapshot) || snapshot.claim_intent_source !== "ivy_conversation" || !isRecord(snapshot.claim)
+    || !isRecord(snapshot.claim.dual_track) || typeof snapshot.claim.dual_track.marketing_context !== "string") return null;
+  return snapshot.claim.dual_track.marketing_context.trim() || null;
 }
 
 function label(key: string): string {
@@ -34,6 +45,7 @@ function EvidenceValue({ value }: { value: unknown }) {
 
 export function DossierContent({ data }: { data: PrintableDossier }) {
   const snapshot = isRecord(data.package.dossier_snapshot) ? data.package.dossier_snapshot : {};
+  const intentDescription = claimIntentDescription(snapshot);
   const claim = isRecord(snapshot.claim) ? snapshot.claim : {};
   const track = isRecord(claim.dual_track) ? claim.dual_track : {};
   const timeline = [
@@ -57,6 +69,12 @@ export function DossierContent({ data }: { data: PrintableDossier }) {
       <div><dt>Status</dt><dd>{data.item.status.replaceAll("_", " ")}</dd></div>
     </dl>
     <h2>Current proposed / revised copy</h2><p>{data.item.proposed_copy}</p>
+    <h2>Submitter&apos;s claim intent (AI summary)</h2>
+    <p>{claimIntentSummary(snapshot) || "Not available."}</p>
+    <p>AI summary of the submitter&apos;s description; not evidence of substantiation.</p>
+    {intentDescription && intentDescription !== data.package.original_marketing_input?.trim()
+      && <><h3>Original description to Ivy</h3><p>{intentDescription}</p></>}
+    {data.package.original_marketing_input && <><h3>Original submission theme</h3><p>{data.package.original_marketing_input}</p></>}
     <h2>Evidence chain and studies</h2>
     <h3>Audit report</h3><EvidenceValue value={claim.ai_evaluation} />
     <h3>Supporting studies</h3><EvidenceValue value={claim.supporting_study} />

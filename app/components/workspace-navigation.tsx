@@ -45,6 +45,12 @@ export function ClaimsGuide() {
       </div>
     </section>
 
+    <section className="fd-guide-section" aria-labelledby="guide-duplicates-heading">
+      <h3 id="guide-duplicates-heading">Duplicate claims and privacy</h3>
+      <p>Drafts and review packages are private to their submitter and admins; assigned reviewers can access their review stage.</p>
+      <p>Submitting identical wording for the same product links you to the existing claim and its progress, not the original package or notes. Similar wording requires your acknowledgment before a separate private claim is created.</p>
+    </section>
+
     <section className="fd-guide-section" aria-labelledby="guide-types-heading">
       <h3 id="guide-types-heading">Types of claims &amp; FDA rules</h3>
       <div className="fd-guide-grid">

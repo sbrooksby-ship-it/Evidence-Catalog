@@ -1,6 +1,7 @@
 "use client";
 
 import { AlertCircle, Clock, FileCheck2, X } from "lucide-react";
+import type { Ref } from "react";
 import type { DualTrack } from "./dossier-utils";
 
 type RecentClaim = {
@@ -17,6 +18,8 @@ type Props = {
   loading: boolean;
   maxClaims: number;
   selectedId: string;
+  newlyFiledId?: string;
+  listRef?: Ref<HTMLDivElement>;
   unreadIds: Set<string>;
   isOpen: boolean;
   onToggle: () => void;
@@ -24,7 +27,7 @@ type Props = {
   onRemove: (id: string) => void;
 };
 
-export default function RecentClaimsSidebar({ claims, loading, maxClaims, selectedId, unreadIds, isOpen, onToggle, onSelect, onRemove }: Props) {
+export default function RecentClaimsSidebar({ claims, loading, maxClaims, selectedId, newlyFiledId, listRef, unreadIds, isOpen, onToggle, onSelect, onRemove }: Props) {
   return <aside className={`fd-recent-sidebar${isOpen ? "" : " is-collapsed"}`} aria-label="Recent claims">
     <div className="fd-recent-header">
       {isOpen && <div className="fd-recent-title"><h2>Recent claims</h2><span className="fd-recent-count">{loading ? "—" : `${claims.length}/${maxClaims}`}</span></div>}
@@ -33,7 +36,7 @@ export default function RecentClaimsSidebar({ claims, loading, maxClaims, select
         <span aria-hidden="true">{isOpen ? "«" : "»"}</span>
       </button>
     </div>
-    <div id="recent-claims-list" className="fd-recent-list" hidden={!isOpen}>
+    <div ref={listRef} id="recent-claims-list" className="fd-recent-list" hidden={!isOpen}>
       {loading && <p className="fd-recent-empty">Loading audit threads…</p>}
       {!loading && claims.length === 0 && <p className="fd-recent-empty">No recent claims. Reopen one from the claim folders.</p>}
       {claims.map((claim) => {
@@ -46,8 +49,9 @@ export default function RecentClaimsSidebar({ claims, loading, maxClaims, select
         ];
         const title = claim.topic_title || claim.proposed_claim || "Claim audit";
         return <div className="fd-recent-entry" key={claim.id}>
-          <button className={`fd-recent-item${selectedId === claim.id ? " is-active" : ""}`} type="button"
+          <button className={`fd-recent-item${selectedId === claim.id ? " is-active" : ""}${newlyFiledId === claim.id ? " is-newly-filed" : ""}`} type="button"
             onClick={() => onSelect(claim.id)} aria-current={selectedId === claim.id ? "page" : undefined} title={title}>
+            {newlyFiledId === claim.id && <span className="fd-recent-filed">✓ Just filed</span>}
             <span className="fd-recent-claim">{claim.proposed_claim || title}</span>
             <span className="fd-recent-product">{claim.product || "Product not specified"}</span>
             <span className="fd-recent-meta">

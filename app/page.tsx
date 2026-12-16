@@ -271,6 +271,7 @@ export default function MarketingWorkspace() {
   const [chatInput, setChatInput] = useState("");
   const [chatLoading, setChatLoading] = useState(false);
   const [claimStudySearching, setClaimStudySearching] = useState(false);
+  const [filedClaim, setFiledClaim] = useState<{ id: string; copy: string; product: string; status: ClaimStatus } | null>(null);
   const [claimProduct, setClaimProduct] = useState<string>("Fruits & Veggies");
   const [missingGuiltlessLabel, setMissingGuiltlessLabel] = useState<string | null>(null);
   const [claimThreads, setClaimThreads] = useState<ClaimThread[]>([]);
@@ -330,6 +331,7 @@ export default function MarketingWorkspace() {
   const workspaceTabRef = useRef<WorkspaceTab>("workshop");
   const pipelineOpenRef = useRef(false);
   const workspaceTabsRef = useRef<HTMLDivElement>(null);
+  const recentListRef = useRef<HTMLDivElement>(null);
   const ivyPanelRef = useRef<HTMLDivElement>(null);
   const ivyPromptButtonRef = useRef<HTMLButtonElement>(null);
   const workshopCardRef = useRef<HTMLElement>(null);
@@ -340,6 +342,10 @@ export default function MarketingWorkspace() {
   const titleAttemptedRef = useRef("");
   const unreadThreadIdsRef = useRef(new Set<string>());
   const rdFileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (filedClaim && recentSidebarOpen && recentListRef.current) recentListRef.current.scrollTop = 0;
+  }, [filedClaim, recentSidebarOpen]);
 
   useEffect(() => {
     if (!claimHandoffScroll) return;
@@ -544,6 +550,7 @@ export default function MarketingWorkspace() {
         unreadThreadIdsRef.current = new Set();
         setClaimThreads([]);
         setRecentThreadIds([]);
+        setFiledClaim(null);
         setRecentThreadsInitialized(false);
         setSelectedClaimId("");
         setActiveThreadId("main");
@@ -630,20 +637,20 @@ export default function MarketingWorkspace() {
     try {
       const saved = window.localStorage.getItem(`${RECENT_THREAD_STORAGE_KEY}:${signedInUserId}`);
       if (saved === null) {
-        setRecentThreadIds(claimThreads.slice(0, MAX_RECENT_THREADS).map((thread) => thread.id));
+        setRecentThreadIds((current) => Array.from(new Set([...current, ...claimThreads.map((thread) => thread.id)])).slice(0, MAX_RECENT_THREADS));
       } else {
         const parsed: unknown = JSON.parse(saved);
         if (!Array.isArray(parsed) || !parsed.every((id) => typeof id === "string")) {
           throw new Error("Recent chat history has an invalid format.");
         }
         const availableIds = new Set(claimThreads.map((thread) => thread.id));
-        setRecentThreadIds(parsed.filter((id: string) => availableIds.has(id)).slice(0, MAX_RECENT_THREADS));
+        setRecentThreadIds((current) => Array.from(new Set([...current, ...parsed.filter((id: string) => availableIds.has(id))])).slice(0, MAX_RECENT_THREADS));
       }
     } catch (error) {
       toast.error("Could not load recent chats", {
         description: error instanceof Error ? error.message : "Recent chat history is unavailable.",
       });
-      setRecentThreadIds(claimThreads.slice(0, MAX_RECENT_THREADS).map((thread) => thread.id));
+      setRecentThreadIds((current) => Array.from(new Set([...current, ...claimThreads.map((thread) => thread.id)])).slice(0, MAX_RECENT_THREADS));
     }
     setRecentThreadsInitialized(true);
   }, [claimThreads, recentThreadsInitialized, threadsLoading, signedInUserId]);
@@ -664,9 +671,10 @@ export default function MarketingWorkspace() {
       setThreadsLoading(false);
       return;
     }
-    if (!signedInUserId || !teamsLoaded) return;
+    if (!signedInUserId || !signedInEmail || !teamsLoaded) return;
 
     const client = supabase;
+    const ownerEmail = signedInEmail.trim().toLowerCase();
     let active = true;
     let refreshing = false;
     function notifyCompletedTransition(thread: ClaimThread, previous?: ClaimThread) {
@@ -686,7 +694,7 @@ export default function MarketingWorkspace() {
         if (!active) return;
         if (payload.eventType === "DELETE") return;
         const thread = parseClaimThread(payload.new);
-        if (!thread || (!isAdmin && thread.user_id !== signedInUserId)) return;
+        if (!thread || (!isAdmin && thread.created_by_email?.trim().toLowerCase() !== ownerEmail)) return;
 
         const previous = claimThreadsRef.current.find((item) => item.id === thread.id);
         const nextThreads = upsertClaimThread(claimThreadsRef.current, thread);
@@ -707,13 +715,14 @@ export default function MarketingWorkspace() {
     async function loadClaimThreads(initialLoad = false) {
       if (refreshing) return;
       refreshing = true;
+      const threadsAtStart = new Map(claimThreadsRef.current.map((thread) => [thread.id, thread]));
       try {
         const loaded: ClaimThread[] = [];
         const pageSize = 500;
         for (let offset = 0; ; offset += pageSize) {
           let query = client.from("claim_submissions").select(CLAIM_THREAD_COLUMNS)
             .order("created_at", { ascending: false }).order("id", { ascending: false }).range(offset, offset + pageSize - 1);
-          if (!isAdmin) query = query.eq("user_id", signedInUserId);
+          if (!isAdmin) query = query.eq("created_by_email", ownerEmail);
           const { data, error } = await query;
           if (!active) return;
           if (error) {
@@ -726,7 +735,7 @@ export default function MarketingWorkspace() {
             return;
           }
           loaded.push(...(data ?? []).map(parseClaimThread).filter((thread): thread is ClaimThread =>
-            thread !== null && (isAdmin || thread.user_id === signedInUserId)));
+            thread !== null && (isAdmin || thread.created_by_email?.trim().toLowerCase() === ownerEmail)));
           if (!data || data.length < pageSize) break;
         }
         if (!initialLoad) {
@@ -735,7 +744,8 @@ export default function MarketingWorkspace() {
             notifyCompletedTransition(thread, previous);
           }
         }
-        const nextThreads = loaded;
+        const nextThreads = claimThreadsRef.current.reduce((threads, thread) =>
+          threadsAtStart.get(thread.id) !== thread ? upsertClaimThread(threads, thread) : threads, loaded);
         claimThreadsRef.current = nextThreads;
         setClaimThreads(nextThreads);
         setThreadsLoading(false);
@@ -759,7 +769,7 @@ export default function MarketingWorkspace() {
       document.removeEventListener("visibilitychange", refreshOnVisible);
       void client.removeChannel(channel);
     };
-  }, [signedInUserId, teamsLoaded, isAdmin]);
+  }, [signedInUserId, signedInEmail, teamsLoaded, isAdmin]);
 
   useEffect(() => {
     if (!supabase || activeThreadId === "main") {
@@ -835,6 +845,10 @@ export default function MarketingWorkspace() {
   const recentThreads = recentThreadIds
     .map((id) => claimThreads.find((thread) => thread.id === id))
     .filter((thread): thread is ClaimThread => thread !== undefined);
+  const currentFiledClaim = filedClaim && filedClaim.product === claimProduct
+    && filedClaim.copy === claim.trim().replace(/\s+/g, " ") ? filedClaim : null;
+  const filedStatus = currentFiledClaim
+    ? claimThreads.find((thread) => thread.id === currentFiledClaim.id)?.status ?? currentFiledClaim.status : undefined;
   const savedSelectedClaim = claimThreads.find((thread) => thread.id === selectedClaimId);
   const selectedClaim = savedSelectedClaim?.dual_track && !savedSelectedClaim.dual_track.supplement_nutrients?.length
     && labelNutrients?.submissionId === savedSelectedClaim.id && labelNutrients.nutrients.length
@@ -1065,7 +1079,7 @@ export default function MarketingWorkspace() {
           supporting_study: null,
           work_email: null,
           user_id: signedInUserId,
-          created_by_email: signedInEmail.toLowerCase(),
+          created_by_email: signedInEmail.trim().toLowerCase(),
           status: "pending",
         })
         .select(CLAIM_THREAD_COLUMNS)
@@ -1081,11 +1095,13 @@ export default function MarketingWorkspace() {
         toast.error("The study search was submitted, but its status could not be read. Refresh the workspace.");
         return;
       }
-      trackClaimThread(newThread);
-      setOpenFolder(productFolder(newThread.product));
-      selectThread(newThread.id);
-      toast.success("Study search started", {
-        description: "It is now in Recent Claims as pending and will appear in Drafted Claims under its product folder.",
+      if (signedInUserIdRef.current !== signedInUserId) return;
+      const currentThread = claimThreadsRef.current.find((thread) => thread.id === newThread.id) ?? newThread;
+      trackClaimThread(currentThread);
+      setFiledClaim({ id: newThread.id, copy: proposedClaim, product: claimProduct, status: currentThread.status });
+      setRecentSidebarOpen(true);
+      toast.success("Claim filed", {
+        description: "Follow its processing status in Recent claims.",
       });
     } catch (error) {
       toast.error("The study search could not be started", {
@@ -1277,9 +1293,13 @@ export default function MarketingWorkspace() {
 
         <div className={`fd-shared-grid${recentSidebarOpen ? "" : " is-recent-collapsed"}`} hidden={workspaceTab === "guide"}>
           <RecentClaimsSidebar claims={recentThreads} loading={threadsLoading} maxClaims={MAX_RECENT_THREADS}
-            selectedId={activeThreadId} unreadIds={unreadThreadIds} isOpen={recentSidebarOpen}
+            selectedId={workspaceTab === "dossier" ? activeThreadId : "main"} newlyFiledId={filedClaim?.id} listRef={recentListRef}
+            unreadIds={unreadThreadIds} isOpen={recentSidebarOpen}
             onToggle={() => setRecentSidebarOpen((open) => !open)} onSelect={selectThread}
-            onRemove={(id) => setRecentThreadIds((current) => current.filter((threadId) => threadId !== id))} />
+            onRemove={(id) => {
+              setRecentThreadIds((current) => current.filter((threadId) => threadId !== id));
+              setFiledClaim((current) => current?.id === id ? null : current);
+            }} />
 
         <div className="fd-shared-content">
         <div hidden={workspaceTab !== "workshop"}>
@@ -1341,7 +1361,7 @@ export default function MarketingWorkspace() {
             </div>}
             {(claim || (!chatLoading && chatMessages.some((message) => message.role === "user"))) && <WorkshopClaimReview
               claim={claim} ivyLoaded={ivyLoadedClaim !== null && ivyLoadedClaim === claim} searching={claimStudySearching}
-              productSelected={Boolean(claimProduct)} pulse={claimHandoffPulse} containerRef={claimReviewRef}
+              productSelected={Boolean(claimProduct)} pulse={claimHandoffPulse} containerRef={claimReviewRef} filedStatus={filedStatus}
               onChange={(value) => {
                 if (!claim.trim() && value.trim()) setClaimHandoffPulse((pulse) => pulse + 1);
                 setClaim(value); setIvyLoadedClaim(null);
@@ -1478,7 +1498,8 @@ export default function MarketingWorkspace() {
             </div>
             <div className="fd-dossier-actions">
               {selectedClaim.status === "completed"
-                ? <ReviewPackageForm key={selectedClaim.id} defaultName={signedInName} defaultDepartment={teams.find((team) => team !== "Admin") ?? ""} submissionId={selectedClaim.id} track={selectedClaim.dual_track} product={selectedClaim.product} storedFacts={selectedFacts} headers={authenticatedHeaders} selectedSubmissionClaims={selectedSubmissionClaims} onRemoveClaim={(copy) => removeCartClaims([copy])} onAddClaims={addCartClaims} onRemoveClaims={removeCartClaims} />
+                ? <ReviewPackageForm key={selectedClaim.id} defaultName={signedInName} defaultDepartment={teams.find((team) => team !== "Admin") ?? ""} submissionId={selectedClaim.id} track={selectedClaim.dual_track} product={selectedClaim.product} storedFacts={selectedFacts} headers={authenticatedHeaders} selectedSubmissionClaims={selectedSubmissionClaims} onRemoveClaim={(copy) => removeCartClaims([copy])} onAddClaims={addCartClaims} onRemoveClaims={removeCartClaims}
+                  onOpenSharedClaim={(id) => { setPipelineView("board"); setPipelineItemId(id); setPipelineOpen(true); }} />
                 : <div className="fd-review-package"><h4>Send Submission Form</h4><p>{selectedClaim.status === "failed" ? "The dossier could not be completed. Retry the study search before sending it for review." : "The dossier is still being prepared. Review options will appear here when the results are ready."}</p></div>}
               <div ref={ivyPanelRef} id="ivy-refinement-panel" className="fd-ivy-expanded" hidden={!ivyExpanded}>
                 {ivyExpanded && <div className="fd-dossier-chat fd-dossier-chat-is-expanded">

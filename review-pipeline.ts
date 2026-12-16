@@ -28,6 +28,7 @@ type Item = {
   id: string; package_id: string; item_code: string; path_type: "Path A" | "Path C";
   assigned_team: "R&D" | "Compliance" | "IA" | "Submitter"; proposed_copy: string; status: string;
   stage_entered_at: string; review_token: string; created_at: string; substantiation_attachments: Attachment[];
+  watcher_emails: string[]; similar_to_claim_id: string | null;
 };
 type Package = {
   id: string; package_code: string; source_submission_id: string; sku: string;
@@ -41,6 +42,7 @@ export const ITEM_SHEET_HEADERS = ["Item_Code", "Package_Code", "SKU", "Path", "
   "Reviewer_Email", "Reviewed_At", "Sync_Status"] as const;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const itemCode = /^CLM-\d+-[AC]\d+$/;
+const itemColumns = "id,package_id,item_code,path_type,assigned_team,proposed_copy,status,stage_entered_at,review_token,created_at,substantiation_attachments,watcher_emails,similar_to_claim_id";
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
 
@@ -95,7 +97,9 @@ function parseItem(value: unknown): Item {
   return { id: value.id, package_id: value.package_id, item_code: value.item_code, path_type: value.path_type,
     assigned_team: value.assigned_team, proposed_copy: value.proposed_copy, status: value.status,
     stage_entered_at: value.stage_entered_at, review_token: value.review_token, created_at: value.created_at,
-    substantiation_attachments: Array.isArray(value.substantiation_attachments) ? value.substantiation_attachments.filter(record) as Attachment[] : [] };
+    substantiation_attachments: Array.isArray(value.substantiation_attachments) ? value.substantiation_attachments.filter(record) as Attachment[] : [],
+    watcher_emails: Array.isArray(value.watcher_emails) ? value.watcher_emails.filter((entry): entry is string => typeof entry === "string") : [],
+    similar_to_claim_id: typeof value.similar_to_claim_id === "string" && uuid.test(value.similar_to_claim_id) ? value.similar_to_claim_id : null };
 }
 
 function parsePackage(value: unknown): Package {
@@ -114,7 +118,7 @@ function parsePackage(value: unknown): Package {
 }
 
 async function getItem(env: Environment, filter: Record<string, string>): Promise<Item> {
-  const rows = requireRows(await db(env, query("claim_items", { ...filter, select: "*", limit: "1" })));
+  const rows = requireRows(await db(env, query("claim_items", { ...filter, select: itemColumns, limit: "1" })));
   if (!rows.length) throw new PipelineError("Review item not found.", 404);
   return parseItem(rows[0]);
 }
@@ -125,8 +129,8 @@ async function getPackage(env: Environment, id: string): Promise<Package> {
   return parsePackage(rows[0]);
 }
 
-function safeItem(item: Item): Omit<Item, "review_token" | "substantiation_attachments"> {
-  const { review_token: _token, substantiation_attachments: _attachments, ...safe } = item;
+function safeItem(item: Item): Omit<Item, "review_token" | "substantiation_attachments" | "watcher_emails" | "similar_to_claim_id"> {
+  const { review_token: _token, substantiation_attachments: _attachments, watcher_emails: _watchers, similar_to_claim_id: _similar, ...safe } = item;
   return safe;
 }
 
@@ -174,15 +178,21 @@ export async function pipelineActor(request: Request, env: Environment): Promise
 }
 
 function canReview(actor: Actor, item: Item): boolean {
-  return actor.teams.includes("Admin") || (item.status !== "draft" && actor.teams.includes(item.assigned_team as Team));
+  const stageTeam = item.status === "rd_review" ? "R&D" : item.status === "compliance_review" ? "Compliance" : item.status === "ia_review" ? "IA" : null;
+  return actor.teams.includes("Admin") || Boolean(stageTeam && item.assigned_team === stageTeam && actor.teams.includes(stageTeam));
 }
 
 function canView(actor: Actor, item: Item, pkg: Package): boolean {
-  return pkg.submitter_email.toLowerCase() === actor.email || canReview(actor, item);
+  return pkg.submitter_email.trim().toLowerCase() === actor.email || canReview(actor, item) || item.watcher_emails.includes(actor.email);
 }
 
 function canResubmit(actor: Actor, pkg: Package): boolean {
-  return pkg.submitter_email.toLowerCase() === actor.email || actor.teams.includes("Marketing") || actor.teams.includes("Admin");
+  return pkg.submitter_email.trim().toLowerCase() === actor.email || actor.teams.includes("Admin");
+}
+
+function isWatcherOnly(actor: Actor, item: Item, pkg: Package): boolean {
+  return item.watcher_emails.includes(actor.email)
+    && pkg.submitter_email.trim().toLowerCase() !== actor.email && !canReview(actor, item);
 }
 
 const STOP_WORDS = new Set(["the", "and", "for", "with", "your", "our", "that", "this", "from", "into", "are", "can", "you", "all", "help", "helps", "supports", "support", "daily", "routine", "supplement", "supplements", "a", "an", "of", "to", "in", "on", "is", "it", "as", "by", "or", "be"]);
@@ -214,6 +224,9 @@ async function catalogMatches(env: Environment, actor: Actor, sku: string, text:
   const matches = rows.flatMap((row) => {
     const pkg = Array.isArray(row.review_packages) ? row.review_packages[0] : row.review_packages;
     if (typeof row.id !== "string" || typeof row.proposed_copy !== "string" || !record(pkg)) return [];
+    const stageTeam = row.status === "rd_review" ? "R&D" : row.status === "compliance_review" ? "Compliance" : row.status === "ia_review" ? "IA" : null;
+    if (typeof pkg.submitter_email !== "string" || !(pkg.submitter_email.trim().toLowerCase() === actor.email
+      || actor.teams.includes("Admin") || (stageTeam && row.assigned_team === stageTeam && actor.teams.includes(stageTeam)))) return [];
     const score = claimOverlap(text, row.proposed_copy);
     return score >= 0.5 ? [{ row, pkg, score }] : [];
   }).sort((a, b) => (b.row.status === "approved" ? 1 : 0) - (a.row.status === "approved" ? 1 : 0) || b.score - a.score).slice(0, 3);
@@ -223,7 +236,7 @@ async function catalogMatches(env: Environment, actor: Actor, sku: string, text:
   }))) : [];
   return matches.map(({ row, pkg }) => {
     const approved = row.status === "approved";
-    const viewable = String(pkg.submitter_email).toLowerCase() === actor.email || actor.teams.includes("Admin") || actor.teams.includes(String(row.assigned_team) as Team);
+    const viewable = String(pkg.submitter_email).trim().toLowerCase() === actor.email || actor.teams.includes("Admin") || actor.teams.includes(String(row.assigned_team) as Team);
     const revised = approvals.find((entry) => entry.claim_item_id === row.id && typeof entry.revised_copy === "string" && entry.revised_copy.trim());
     return { id: row.id, item_code: row.item_code, path_type: row.path_type, status: row.status, package_code: pkg.package_code,
       copy: approved ? (revised?.revised_copy ?? row.proposed_copy) : viewable ? row.proposed_copy : null,
@@ -257,7 +270,7 @@ async function itemDetail(env: Environment, item: Item, pkg: Package, actor: Act
     db(env, query("claim_reviews", { claim_item_id: `eq.${item.id}`, select: "id,reviewer_role,reviewer_email,decision,proposed_copy,revised_copy,feedback_notes,source,created_at", order: "created_at.asc" })),
     db(env, query("claim_item_revisions", { claim_item_id: `eq.${item.id}`, select: "id,actor_email,previous_copy,revised_copy,notes,created_at", order: "created_at.asc" })),
     db(env, query("claim_stage_logs", { claim_item_id: `eq.${item.id}`, select: "from_status,to_status,duration_seconds,changed_at", order: "changed_at.asc" })),
-    db(env, query("claim_items", { package_id: `eq.${item.package_id}`, select: "*", order: "created_at.asc" })),
+    db(env, query("claim_items", { package_id: `eq.${item.package_id}`, select: itemColumns, order: "created_at.asc" })),
     db(env, query("claim_review_drafts", { claim_item_id: `eq.${item.id}`, select: "revised_copy,feedback_notes,reviewer_email", limit: "1" })),
   ]);
   const snapshot = record(pkg.dossier_snapshot) ? { ...pkg.dossier_snapshot } : pkg.dossier_snapshot;
@@ -277,7 +290,10 @@ async function itemDetail(env: Environment, item: Item, pkg: Package, actor: Act
       snapshot.claim = { ...snapshot.claim, dual_track: dualTrack };
     }
   }
-  return { item: { ...(includeToken ? { ...item, substantiation_attachments: undefined } : safeItem(item)), substantiation_attachments: publicAttachments(item) }, package: { ...pkg, dossier_snapshot: snapshot },
+  const reviewerReference = item.similar_to_claim_id && canReview(actor, item)
+    && (actor.teams.includes("R&D") || actor.teams.includes("Compliance") || actor.teams.includes("Admin"))
+    ? { similar_to_claim_id: item.similar_to_claim_id } : {};
+  return { item: { ...safeItem(item), ...(includeToken ? { review_token: item.review_token } : {}), ...reviewerReference, substantiation_attachments: publicAttachments(item) }, package: { ...pkg, dossier_snapshot: snapshot },
     canResubmit: canResubmit(actor, pkg), reviews: requireRows(reviewRows),
     revisions: requireRows(revisionRows), stages: requireRows(stageRows),
     siblings: requireRows(siblingRows).map(parseItem).filter((sibling) => canView(actor, sibling, pkg)).map(safeItem),
@@ -403,18 +419,34 @@ export async function handlePipeline(request: Request, env: Environment): Promis
       const offset = Number(url.searchParams.get("offset") ?? 0);
       if (!Number.isInteger(offset) || offset < 0 || offset > 100_000) throw new PipelineError("Invalid pipeline page.", 400);
       const mine = url.searchParams.get("scope") === "mine";
-      const rows = requireRows(await db(env, "rpc/list_visible_claim_items", { method: "POST", body: JSON.stringify({
+      const rows = requireRows(await db(env, `rpc/list_visible_claim_items?${new URLSearchParams({ select: itemColumns })}`, { method: "POST", body: JSON.stringify({
         p_email: actor.email, p_mine: mine, p_limit: 501, p_offset: offset,
       }) }));
       const items = rows.slice(0, 500).map(parseItem);
       const packageIds = Array.from(new Set(items.map((item) => item.package_id)));
-      const packages = packageIds.length ? requireRows(await db(env, "rpc/list_claim_pipeline_packages", {
+      const restrictedPackageIds = new Set(items.filter((item) => item.watcher_emails.includes(actor.email) && !canReview(actor, item))
+        .map((item) => item.package_id));
+      const watchedItems = items.filter((item) => item.watcher_emails.includes(actor.email) && !canReview(actor, item));
+      const watchedCopies = watchedItems.length ? requireRows(await db(env, "rpc/list_watched_claim_copies", {
+        method: "POST", body: JSON.stringify({ p_ids: watchedItems.map((item) => item.id) }),
+      })) : [];
+      if (watchedCopies.length !== watchedItems.length || !watchedCopies.every((entry) => typeof entry.id === "string" && typeof entry.copy === "string")) {
+        throw new PipelineError("Shared claim progress could not be loaded.", 502);
+      }
+      const packageRows = packageIds.length ? requireRows(await db(env, "rpc/list_claim_pipeline_packages", {
         method: "POST", body: JSON.stringify({ p_package_ids: packageIds }),
       })) : [];
-      const pending = items.length ? requireRows(await db(env, "rpc/list_claim_pipeline_sync", {
-        method: "POST", body: JSON.stringify({ p_item_ids: items.map((item) => item.id), p_package_ids: packageIds }),
+      const packages = packageRows.map((pkg) => restrictedPackageIds.has(String(pkg.id))
+        ? { id: pkg.id, sku: pkg.sku, package_code: "Shared claim", submitter_name: "" } : pkg);
+      const visibleSyncItems = items.filter((item) => !restrictedPackageIds.has(item.package_id));
+      const visibleSyncPackages = packageIds.filter((packageId) => !restrictedPackageIds.has(packageId));
+      const pending = visibleSyncItems.length ? requireRows(await db(env, "rpc/list_claim_pipeline_sync", {
+        method: "POST", body: JSON.stringify({ p_item_ids: visibleSyncItems.map((item) => item.id), p_package_ids: visibleSyncPackages }),
       })) : [];
-      return json({ items: items.map(safeItem), packages, teams: actor.teams,
+      return json({ items: items.map((item) => {
+        const copy = watchedCopies.find((entry) => entry.id === item.id)?.copy;
+        return { ...safeItem(item), ...(typeof copy === "string" ? { proposed_copy: copy } : {}) };
+      }), packages, teams: actor.teams,
         pendingSync: pending,
         nextOffset: rows.length > 500 ? offset + 500 : null });
     }
@@ -423,18 +455,28 @@ export async function handlePipeline(request: Request, env: Environment): Promis
     const pkg = await getPackage(env, item.package_id);
     if (request.method === "GET") {
       if (!canView(actor, item, pkg)) throw new PipelineError("Review item not found.", 404);
+      if (isWatcherOnly(actor, item, pkg)) {
+        if (url.searchParams.has("file")) throw new PipelineError("Attachment not found.", 404);
+        const rows = requireRows(await db(env, "rpc/list_watched_claim_copies", {
+          method: "POST", body: JSON.stringify({ p_ids: [item.id] }),
+        }));
+        if (rows.length !== 1 || rows[0].id !== item.id || typeof rows[0].copy !== "string") {
+          throw new PipelineError("Shared claim progress could not be loaded.", 502);
+        }
+        return json({ watching: true, item: { ...safeItem(item), proposed_copy: rows[0].copy }, product: pkg.sku });
+      }
       const fileId = url.searchParams.get("file");
       if (fileId) return downloadSubstantiation(env, item, fileId);
       return json(await itemDetail(env, item, pkg, actor, canReview(actor, item)));
     }
     if (request.method !== "POST") throw new PipelineError("Method not allowed.", 405);
     if (url.searchParams.get("upload") === "1") {
-      if (!canView(actor, item, pkg)) throw new PipelineError("Review item not found.", 404);
+      if (!canView(actor, item, pkg) || isWatcherOnly(actor, item, pkg)) throw new PipelineError("Review item not found.", 404);
       return uploadSubstantiation(request, env, item, actor);
     }
     const body = await bodyJson(request);
     if (body.action === "attach_link") {
-      if (!canView(actor, item, pkg)) throw new PipelineError("Review item not found.", 404);
+      if (!canView(actor, item, pkg) || isWatcherOnly(actor, item, pkg)) throw new PipelineError("Review item not found.", 404);
       const link = requireText(body.url, "a study URL", 2000);
       let parsed: URL;
       try { parsed = new URL(link); } catch { throw new PipelineError("Enter a valid study URL.", 400); }
@@ -468,7 +510,7 @@ export async function handlePipeline(request: Request, env: Environment): Promis
       }) });
       return json({ ok: true, sync: "queued" });
     }
-    if (!canResubmit(actor, pkg)) throw new PipelineError("Only the submitter, Marketing, or an Admin can resubmit this item.", 403);
+    if (!canResubmit(actor, pkg)) throw new PipelineError("Only the submitter or an Admin can resubmit this item.", 403);
     const copy = requireText(body.proposed_copy, "revised copy", 500);
     if (item.path_type === "Path C" && (prohibitedCopyTerms(copy, pkg.sku).length || !hasProductIdentity(copy, pkg.sku))) {
       throw new PipelineError("The revised Path C copy does not meet the current wording rules.", 422);
@@ -566,17 +608,93 @@ export async function handleSheetReview(request: Request, env: Environment): Pro
   }
 }
 
-export async function createPipelinePackage(
-  env: Environment, actor: Actor, id: string, data: Record<string, unknown>, variations: Array<{ path: "A" | "C"; copy: string }>,
-): Promise<Package> {
-  if (!actor.google && !actor.teams.includes("Marketing") && !actor.teams.includes("Admin")) {
-    throw new PipelineError("Use a verified Google account to submit a review package.", 403);
+export type DuplicateMatch = {
+  index: number;
+  kind: "new" | "exact" | "similar";
+  id?: string;
+  copy?: string;
+  status?: string;
+};
+export type DuplicateVariation = { path: "A" | "C"; copy: string; embedding: number[] };
+
+export async function findDuplicateReviewClaims(
+  env: Environment, product: string, variations: Array<{ path: "A" | "C"; copy: string }>,
+  embed: (texts: string[]) => Promise<Array<number[] | null>>,
+): Promise<{ variations: DuplicateVariation[]; matches: DuplicateMatch[] }> {
+  const validVector = (vector: number[] | null): vector is number[] => Boolean(vector && vector.length === 768
+    && vector.every(Number.isFinite) && vector.some((value) => value !== 0));
+  for (let batches = 0; ; batches++) {
+    if (batches >= 10000) throw new PipelineError("Duplicate claim indexing could not be completed. Try again.", 503);
+    const missing = requireRows(await db(env, "rpc/missing_claim_duplicate_embeddings", {
+      method: "POST", body: JSON.stringify({ p_sku: product }),
+    }));
+    if (!missing.length) break;
+    if (missing.length > 25 || !missing.every((entry) => typeof entry.id === "string" && uuid.test(entry.id)
+      && typeof entry.copy === "string" && entry.copy.trim())) {
+      throw new PipelineError("The duplicate claim index returned invalid records.", 502);
+    }
+    const vectors = await embed(missing.map((entry) => String(entry.copy)));
+    if (vectors.length !== missing.length || !vectors.every(validVector)) {
+      throw new PipelineError("Similar claims could not be checked. Nothing was submitted.", 503);
+    }
+    await db(env, "rpc/cache_claim_duplicate_embeddings", {
+      method: "POST", body: JSON.stringify({ p_entries: missing.map((entry, index) => ({
+        id: entry.id, copy: entry.copy, embedding: vectors[index],
+      })) }),
+    });
   }
-  const packageId = await db(env, "rpc/create_review_package", { method: "POST", body: JSON.stringify({
-    p_request_id: id, p_data: { ...data, submitter_email: actor.email }, p_variations: variations,
-  }) });
-  if (typeof packageId !== "string" || !uuid.test(packageId)) throw new PipelineError("The review package could not be created.", 502);
-  return getPackage(env, packageId);
+  const vectors = await embed(variations.map((entry) => entry.copy));
+  if (vectors.length !== variations.length || !vectors.every(validVector)) {
+    throw new PipelineError("Similar claims could not be checked. Nothing was submitted.", 503);
+  }
+  const indexed = variations.map((entry, index) => ({ ...entry, embedding: vectors[index]! }));
+  const result = await db(env, "rpc/find_duplicate_review_claims", {
+    method: "POST", body: JSON.stringify({ p_sku: product, p_variations: indexed }),
+  });
+  if (!Array.isArray(result) || result.length !== variations.length) throw new PipelineError("The duplicate claim check returned invalid results.", 502);
+  const matches: DuplicateMatch[] = result.map((entry: unknown, index: number) => {
+    if (!record(entry) || entry.index !== index || !["new", "exact", "similar"].includes(String(entry.kind))) {
+      throw new PipelineError("The duplicate claim check returned invalid results.", 502);
+    }
+    if (entry.kind === "new") return { index, kind: "new" };
+    if ((entry.kind !== "exact" && entry.kind !== "similar") || typeof entry.id !== "string" || !uuid.test(entry.id)
+      || typeof entry.copy !== "string" || !entry.copy.trim() || typeof entry.status !== "string"
+      || !["rd_review", "compliance_review", "ia_review", "approved"].includes(entry.status)) {
+      throw new PipelineError("The duplicate claim check returned invalid results.", 502);
+    }
+    return { index, kind: entry.kind, id: entry.id, copy: entry.copy, status: entry.status };
+  });
+  return { variations: indexed, matches };
+}
+
+export async function submitDeduplicatedReviewPackage(
+  env: Environment, actor: Actor, id: string, data: Record<string, unknown>, variations: DuplicateVariation[], matches: DuplicateMatch[],
+): Promise<{ changed: boolean; linked: string[]; packageId: string | null }> {
+  const result = await db(env, "rpc/submit_review_package_deduplicated", {
+    method: "POST", body: JSON.stringify({
+      p_request_id: id, p_data: { ...data, submitter_email: actor.email }, p_variations: variations, p_expected: matches,
+    }),
+  });
+  return parseDeduplicatedResult(result);
+}
+
+function parseDeduplicatedResult(result: unknown): { changed: boolean; linked: string[]; packageId: string | null } {
+  if (!record(result)) throw new PipelineError("The review submission returned invalid data.", 502);
+  if (result.changed === true) return { changed: true, linked: [], packageId: null };
+  if (!Array.isArray(result.linked) || !result.linked.every((entry: unknown) => typeof entry === "string" && uuid.test(entry))
+    || !(result.package_id === null || typeof result.package_id === "string" && uuid.test(result.package_id))) {
+    throw new PipelineError("The review submission returned invalid data.", 502);
+  }
+  return { changed: false, linked: result.linked, packageId: result.package_id };
+}
+
+export async function replayDeduplicatedReviewPackage(
+  env: Environment, actor: Actor, id: string, data: Record<string, unknown>, variations: Array<{ path: "A" | "C"; copy: string }>,
+): Promise<{ changed: boolean; linked: string[]; packageId: string | null } | null> {
+  const result = await db(env, "rpc/replay_review_submission", {
+    method: "POST", body: JSON.stringify({ p_request_id: id, p_data: { ...data, submitter_email: actor.email }, p_variations: variations }),
+  });
+  return result === null ? null : parseDeduplicatedResult(result);
 }
 
 function googleRange(id: string, range: string): string {
@@ -642,7 +760,7 @@ function reviewLink(env: Environment, item: Item): string {
 }
 
 async function packageLinks(env: Environment, pkg: Package): Promise<string[]> {
-  const items = requireRows(await db(env, query("claim_items", { package_id: `eq.${pkg.id}`, select: "*", order: "created_at.asc,item_code.asc" }))).map(parseItem);
+  const items = requireRows(await db(env, query("claim_items", { package_id: `eq.${pkg.id}`, select: itemColumns, order: "created_at.asc,item_code.asc" }))).map(parseItem);
   if (!items.length) throw new Error("The review package has no claim items.");
   // Draft items are not routed yet, so no review link (and no notification) is published for them.
   return items.filter((item) => item.status !== "draft").map((item) => reviewLink(env, item));

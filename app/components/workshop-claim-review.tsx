@@ -17,13 +17,16 @@ export function IvyRecommendedClaim({ claim, selected, onUse }: {
   </div>;
 }
 
-export default function WorkshopClaimReview({ claim, ivyLoaded, searching, productSelected, pulse, containerRef, onChange, onBlur, onFindStudies }: {
+export type FiledClaimStatus = "pending" | "processing" | "completed" | "failed";
+
+export default function WorkshopClaimReview({ claim, ivyLoaded, searching, productSelected, pulse, containerRef, filedStatus, onChange, onBlur, onFindStudies }: {
   claim: string;
   ivyLoaded: boolean;
   searching: boolean;
   productSelected: boolean;
   pulse: number;
   containerRef: Ref<HTMLDivElement>;
+  filedStatus?: FiledClaimStatus;
   onChange: (claim: string) => void;
   onBlur: () => void;
   onFindStudies: () => void;
@@ -47,11 +50,17 @@ export default function WorkshopClaimReview({ claim, ivyLoaded, searching, produ
       <span className="fd-handoff-button">
         <button className={`fd-find-studies${ready ? " is-ready" : ""}`}
           type="button" disabled={searching || !ready} onClick={onFindStudies}>
-          {searching ? <>Starting study search... <LoaderCircle aria-hidden="true" /></> : "Find Studies & File Claim →"}
+          {searching ? <>Filing claim... <LoaderCircle aria-hidden="true" /></> : filedStatus ? "File this claim again →" : "Find Studies & File Claim →"}
         </button>
         {Boolean(pulse) && ready && <span key={pulse} className="fd-handoff-pulse" aria-hidden="true" />}
       </span>
-      <p>Step 2: Checks label &amp; study evidence and adds this claim to Recent claims</p>
+      {filedStatus ? <div className={`fd-filed-confirmation is-${filedStatus}`} role="status">
+        <strong>✓ Claim filed</strong>
+        <span>{filedStatus === "pending" ? "Queued for processing."
+          : filedStatus === "processing" ? "Processing label and study evidence."
+          : filedStatus === "completed" ? "Analysis complete."
+          : "Analysis failed. Open the claim for details."} Follow its status in Recent claims.</span>
+      </div> : <p>Step 2: Checks label &amp; study evidence and adds this claim to Recent claims</p>}
     </div>
   </div>;
 }

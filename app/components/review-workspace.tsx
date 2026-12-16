@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, ClipboardCheck, Download, FileText, FlaskConical, Leaf, Link2, Printer, RotateCcw, ShieldCheck, Upload, X } from "lucide-react";
-import PrintDossier, { type PrintableDossier } from "./print-dossier";
+import PrintDossier, { claimIntentDescription, claimIntentSummary, type PrintableDossier } from "./print-dossier";
 import { parseStudySources, reportField } from "./dossier-utils";
 import { hasProductIdentity, pathCRulesFor, prohibitedCopyTerms } from "../../compliance-policy";
 import { formCompatibilityLabel, matchedTrialDoses, type SummaryEdge, type SummaryNode } from "./evidence-chain-summary";
@@ -10,7 +10,7 @@ import { parseNutritionFacts } from "../../conventional-food";
 import { isConventionalFood } from "../../product-registry";
 
 export type Attachment = { id: string; kind: "file" | "link"; name: string; url?: string; content_type?: string; size?: number; note?: string; added_by: string; added_at: string };
-type Item = { id: string; item_code: string; path_type: string; assigned_team: string; proposed_copy: string; status: string; stage_entered_at: string; review_token?: string; substantiation_attachments?: Attachment[] };
+type Item = { id: string; item_code: string; path_type: string; assigned_team: string; proposed_copy: string; status: string; stage_entered_at: string; review_token?: string; substantiation_attachments?: Attachment[]; similar_to_claim_id?: string };
 export type Substantiation = { canEdit: boolean; onUpload: (file: File) => Promise<void>; onLink: (title: string, url: string, note: string) => Promise<void>; onDownload: (id: string, name: string) => Promise<void> };
 type Event = { created_at: string; decision?: string; reviewer_role?: string; reviewer_email?: string; proposed_copy?: string; revised_copy?: string | null; feedback_notes?: string; actor_email?: string; previous_copy?: string; notes?: string };
 type Stage = { changed_at: string; from_status: string; to_status: string };
@@ -104,6 +104,7 @@ export default function ReviewWorkspace({ data, onBack, onSibling, onNext, onDec
   }, []);
   useEffect(() => { setCopy(data.item.proposed_copy); setNotes(""); setLocalError(""); request.current = null; }, [data.item.id, data.item.stage_entered_at, data.item.proposed_copy]);
   const snapshot = isRecord(data.package.dossier_snapshot) ? data.package.dossier_snapshot : {};
+  const intentDescription = claimIntentDescription(snapshot);
   const claim = isRecord(snapshot.claim) ? snapshot.claim : {};
   const graph = isRecord(snapshot.graph) ? snapshot.graph : {};
   const report = typeof claim.ai_evaluation === "string" ? claim.ai_evaluation : "";
@@ -177,9 +178,14 @@ export default function ReviewWorkspace({ data, onBack, onSibling, onNext, onDec
     <div className="rw-content"><div className="rw-intro"><div><p className="rw-eyebrow">CLAIM REVIEW WORKSPACE <span> / </span> {data.item.path_type.toUpperCase()}</p>
       <h1>Review the details.<br /><em>Make the call.</em></h1><p>A clear view of the claim, evidence and decisions in one place.</p></div>
       <div className="rw-intro-mark"><ClipboardCheck size={25} /><span>Evidence<br />before action</span></div></div>
+      {data.item.similar_to_claim_id && <p>Similar claim reference: {data.item.similar_to_claim_id}</p>}
       <div className="rw-layout"><main className="rw-main">
         <section className="rw-card rw-claim"><SectionTitle icon={FileText} eyebrow="THE CLAIM" title="Claim under review" />
-          <blockquote>“{data.item.proposed_copy}”</blockquote><div className="rw-context"><span>ORIGINAL SUBMISSION THEME</span><p>{data.package.original_marketing_input || "Not provided."}</p></div>
+          <blockquote>“{data.item.proposed_copy}”</blockquote><div className="rw-context"><span>SUBMITTER&apos;S CLAIM INTENT · AI SUMMARY</span>
+            <p>{claimIntentSummary(snapshot) || "Not available."}</p><p>AI summary of the submitter&apos;s description; not evidence of substantiation.</p>
+            {intentDescription && intentDescription !== data.package.original_marketing_input.trim()
+              && <details><summary>Original description to Ivy</summary><p>{intentDescription}</p></details>}
+            <details><summary>Original submission theme</summary><p>{data.package.original_marketing_input || "Not provided."}</p></details></div>
           <dl className="rw-metadata"><div><dt>Channel</dt><dd className="rw-channels">{data.package.channel ? data.package.channel.split(",").map((value) => value.trim()).filter(Boolean).map((value) => <span key={value}>{value}</span>) : "Not reported"}</dd></div>{[["Product", data.package.sku], ["Division", data.package.department], ["Submitted by", data.package.submitter_name]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || "Not reported"}</dd></div>)}</dl>
           {googleDoc && <a className="rw-doc-link" href={googleDoc} target="_blank" rel="noreferrer">Open existing Google Doc <ArrowUpRight size={13} /></a>}</section>
         {pathA ? <>

@@ -18,19 +18,35 @@ type Props = {
   headers: () => Promise<Record<string, string>>;
   defaultName?: string;
   defaultDepartment?: string;
+  onOpenSharedClaim?: (id: string) => void;
 };
 
 type Screening = { path: "A" | "C"; copy: string; verdict: "related" | "new_search"; explanation: string };
+type SimilarClaim = { copy: string; status: string };
+type DuplicateWarning = { signature: string; confirmation: string; claims: SimilarClaim[]; checked: boolean[] };
 
-export function SubmissionFeedback({ submitted, message, screening, classify, onStartAnother }: {
+export function DuplicateClaimWarning({ product, claims, checked, onCheck }: {
+  product: string | null; claims: SimilarClaim[]; checked: boolean[]; onCheck: (index: number, checked: boolean) => void;
+}) {
+  return <div className="fd-duplicate-warning" role="alert">
+    {claims.map((claim, index) => <div key={`${index}-${claim.copy}`}>
+      <p>A similar claim for {product} is currently <strong className="fd-duplicate-status">{claim.status === "approved" ? "Approved & Locked" : "In Review"}</strong>: “{claim.copy}”</p>
+      <label><input type="checkbox" checked={checked[index] ?? false} required
+        onChange={(event) => onCheck(index, event.target.checked)} /> I acknowledge a similar claim is already in review and confirm my wording is distinct enough to push through.</label>
+    </div>)}
+  </div>;
+}
+
+export function SubmissionFeedback({ submitted, message, screening, classify, onStartAnother, linkedOnly = false }: {
   submitted: boolean;
   message: string;
   screening: Screening[];
   classify: (copy: string) => ClaimClassification;
   onStartAnother: () => void;
+  linkedOnly?: boolean;
 }) {
   if (submitted) return <>
-    <p role="status">Created as a draft, admin routing is pending.</p>
+    <p role="status">{linkedOnly ? "Linked to the existing claim." : "Created as a draft, admin routing is pending."}</p>
     <button type="button" onClick={onStartAnother}>Start another package</button>
   </>;
   return <>
@@ -50,7 +66,7 @@ function parseScreening(value: unknown): Screening[] {
   });
 }
 
-export default function ReviewPackageForm({ submissionId, track, product = null, selectedSubmissionClaims, onRemoveClaim, onAddClaims, onRemoveClaims, storedFacts, headers, defaultName = "", defaultDepartment = "" }: Props) {
+export default function ReviewPackageForm({ submissionId, track, product = null, selectedSubmissionClaims, onRemoveClaim, onAddClaims, onRemoveClaims, storedFacts, headers, defaultName = "", defaultDepartment = "", onOpenSharedClaim }: Props) {
   const classify = (copy: string) => ({ copy, ...classifyClaimOption({ claimText: copy, productCategory: productCategory(product), storedNutritionFacts: storedFacts ?? claimFacts(track) }) });
   const variations = selectedSubmissionClaims.map(classify);
   const optionLabels = marketingOptionLabels(track, product);
@@ -76,7 +92,13 @@ export default function ReviewPackageForm({ submissionId, track, product = null,
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [linkedOnly, setLinkedOnly] = useState(false);
+  const [duplicateWarning, setDuplicateWarning] = useState<DuplicateWarning | null>(null);
   const requestId = useRef<{ id: string; signature: string } | null>(null);
+  const channel = REVIEW_CHANNELS.filter((item) => channels.includes(item)).join(", ");
+  const signature = JSON.stringify({ submissionId, name, department, channel, rawInput, variations });
+  const warning = duplicateWarning?.signature === signature ? duplicateWarning : null;
+  useEffect(() => { setDuplicateWarning(null); }, [signature]);
 
   function addPasted(text: string): boolean {
     const copies = parsePastedSubmissionClaims(text);
@@ -101,7 +123,7 @@ export default function ReviewPackageForm({ submissionId, track, product = null,
       return;
     }
     if (!channels.length) { setMessage("Select at least one channel."); return; }
-    const channel = REVIEW_CHANNELS.filter((item) => channels.includes(item)).join(", ");
+    if (warning && !warning.checked.every(Boolean)) return;
     setBusy(true);
     setMessage("");
     setScreening([]);
@@ -109,20 +131,36 @@ export default function ReviewPackageForm({ submissionId, track, product = null,
     try {
       const auth = await headers();
       sent = true;
-      const signature = JSON.stringify({ submissionId, name, department, channel, rawInput, variations });
       if (!requestId.current || requestId.current.signature !== signature) requestId.current = { id: crypto.randomUUID(), signature };
       const response = await fetch("/api/review-package", {
         method: "POST", headers: auth,
-        body: JSON.stringify({ requestId: requestId.current.id, submissionId, name, department, channel, rawInput, variations }),
+        body: JSON.stringify({ requestId: requestId.current.id, submissionId, name, department, channel, rawInput, variations,
+          ...(warning ? { similarAcknowledged: true, similarConfirmation: warning.confirmation } : {}) }),
       });
       let payload: unknown;
       try { payload = await response.json(); } catch { throw new Error("Unreadable response. Check the sheet before retrying to avoid duplicates."); }
       if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error("Unreadable response. Check the sheet before retrying.");
-      const result = payload as { error?: unknown; screening?: unknown };
+      const result = payload as { error?: unknown; screening?: unknown; confirmationRequired?: unknown; confirmation?: unknown; similar?: unknown; linked?: unknown; created?: unknown };
+      if (result.confirmationRequired === true) {
+        if (typeof result.confirmation !== "string" || !Array.isArray(result.similar) || !result.similar.length
+          || !result.similar.every((entry: unknown) => entry && typeof entry === "object" && !Array.isArray(entry)
+            && "copy" in entry && typeof entry.copy === "string" && "status" in entry
+            && typeof entry.status === "string" && ["rd_review", "compliance_review", "ia_review", "approved"].includes(entry.status))) {
+          throw new Error("The duplicate claim check returned an invalid response. Nothing was submitted.");
+        }
+        const claims: SimilarClaim[] = result.similar.map((entry: { copy: string; status: string }) => ({ copy: entry.copy, status: entry.status }));
+        setDuplicateWarning({ signature, confirmation: result.confirmation, claims, checked: claims.map(() => false) });
+        return;
+      }
       setScreening(parseScreening(result.screening));
       if (!response.ok) throw new Error(typeof result.error === "string" ? result.error : "Submission failed. Check the sheet before retrying.");
+      if (!Array.isArray(result.linked) || !result.linked.every((id: unknown) => typeof id === "string")
+        || typeof result.created !== "boolean") throw new Error("Unreadable response. Check the pipeline before retrying.");
       onRemoveClaims(variations.map((variation) => variation.copy));
+      setDuplicateWarning(null);
+      setLinkedOnly(!result.created && result.linked.length > 0);
       setSubmitted(true);
+      if (result.linked.length) onOpenSharedClaim?.(result.linked[0]);
     } catch (error) {
       setMessage(error instanceof TypeError && sent ? "Connection lost. Check the sheet before retrying to avoid duplicates."
         : error instanceof Error ? error.message : "Could not send the review package.");
@@ -166,10 +204,18 @@ export default function ReviewPackageForm({ submissionId, track, product = null,
           </label>)}</div></fieldset>
       </div>
       <label className="fd-field"><span className="fd-field-label">Original submission theme (optional)</span>
-        <textarea value={rawInput} onChange={(event) => setRawInput(event.target.value)} maxLength={3000} placeholder="The original idea is not saved with this dossier; add it here if available." /></label>
-      <button className="fd-find-studies" type="submit" disabled={submitted}>{busy ? "Checking and sending…" : "Send Submission Form"}</button>
+        <textarea value={rawInput} onChange={(event) => setRawInput(event.target.value)} maxLength={3000}
+          placeholder={track?.marketing_context?.trim() ? "Add a separate submission theme if helpful." : "The original idea is not saved with this dossier; add it here if available."} /></label>
+      <p className="fd-review-intent-note">{track?.marketing_context?.trim()
+        ? "Your Workshop description will be summarized for reviewers; any theme added here is saved separately."
+        : "If you add a theme, it will be summarized for reviewers."}</p>
+      {warning && <DuplicateClaimWarning product={product} claims={warning.claims} checked={warning.checked}
+        onCheck={(index, checked) => setDuplicateWarning((current) => current && current.signature === signature
+          ? { ...current, checked: current.checked.map((value, position) => position === index ? checked : value) } : current)} />}
+      <button className="fd-find-studies" type="submit" disabled={submitted || Boolean(warning && !warning.checked.every(Boolean))}>
+        {busy ? "Checking and sending…" : warning ? "Confirm & Push Through" : "Send Submission Form"}</button>
     </fieldset>
-    <SubmissionFeedback submitted={submitted} message={message} screening={screening} classify={classify}
-      onStartAnother={() => { requestId.current = null; setSubmitted(false); setAdditional(""); setScreening([]); setMessage(""); }} />
+    <SubmissionFeedback submitted={submitted} message={message} screening={screening} classify={classify} linkedOnly={linkedOnly}
+      onStartAnother={() => { requestId.current = null; setSubmitted(false); setLinkedOnly(false); setDuplicateWarning(null); setAdditional(""); setScreening([]); setMessage(""); }} />
   </form>;
 }
