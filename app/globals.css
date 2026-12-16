@@ -239,7 +239,7 @@ h1 { font-family: var(--font-newsreader), Georgia, serif; font-size: clamp(36px,
 .fd-steps { display: flex; flex-wrap: wrap; gap: 7px; }
 .fd-steps span { display: inline-flex; align-items: center; gap: 7px; padding: 5px 9px 5px 5px; border: 1px solid var(--fd-line); border-radius: 20px; background: rgba(255,255,255,.7); color: #444a43; font-size: 10px; white-space: nowrap; }
 .fd-steps b { width: 17px; height: 17px; display: grid; place-items: center; border-radius: 50%; color: white; background: var(--fd-green); font: 10px var(--font-jetbrains-mono), monospace; }
-.fd-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); overflow: hidden; min-height: 195px; border: 1px solid var(--fd-line); border-radius: 17px; background: rgba(255,255,255,.67); }
+.fd-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); overflow: hidden; min-height: 195px; border: 1px solid var(--fd-line); border-radius: 17px; background: rgba(255,255,255,.67); }
 .fd-stat { min-width: 0; padding: 23px 24px 17px; border-right: 1px solid var(--fd-line); }
 .fd-stat:last-child { border-right: 0; }
 .fd-metric-label { display: flex; justify-content: space-between; align-items: center; color: #777b71; font: 9px var(--font-jetbrains-mono), monospace; letter-spacing: .16em; text-transform: uppercase; }
@@ -1332,7 +1332,7 @@ h1 { font-family: var(--font-newsreader), Georgia, serif; font-size: clamp(36px,
   .stage-grass { height: 28%; }
   .stage-workspace { padding: 16px 12px 24px; }
   .fd-workspace .fd-topline { flex-wrap: wrap; }
-  .fd-workspace .fd-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .fd-workspace .fd-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .fd-workspace .fd-stat { min-height: 0; padding: 12px 8px; }
   .fd-workspace .fd-stat-featured { grid-column: auto; }
   .fd-workspace .fd-metric-label { font-size: 8px; letter-spacing: 0; }
@@ -1646,8 +1646,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 }
 .fd-workspace .fd-draft { order: 1; display: flex; flex-direction: column; overflow: hidden; border: 1.5px solid rgba(207, 192, 172, .5); border-radius: 34px; background: var(--surface); backdrop-filter: none; box-shadow: none; }
 .fd-draft .fd-section-head { margin: -22px -23px 20px; padding: 22px 23px 18px; border-bottom: 1.5px solid var(--line-soft); }
-.fd-workspace .fd-chat-log { border: 1px solid var(--fd-line); }
-.fd-workspace .fd-chat-compose textarea { border: 1px solid var(--fd-line); border-radius: 12px; background: #fff; }
+.fd-workspace .fd-chat-log, .fd-workspace .fd-chat-compose textarea { border: 1px solid var(--fd-line); border-radius: 12px; background: #f6f2e9; }
 .fd-workspace .fd-chat-compose:focus-within textarea { border-color: #3b5243; box-shadow: 0 0 0 2px rgba(59,82,67,.15); }
 .fd-workspace .fd-chat-compose textarea:focus-visible { outline: none; }
 .fd-workspace .fd-chat-compose button { background: #3b5243; }

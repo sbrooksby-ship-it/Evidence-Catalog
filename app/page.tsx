@@ -1290,12 +1290,6 @@ export default function MarketingWorkspace() {
                 <div className="fd-metric-track"><i style={{ width: claimThreads.length ? `${Math.min(claimThreads.length / 10, 1) * 100}%` : "0%" }} /></div>
                 <p className="fd-metric-caption">{isAdmin ? "All drafted claims and dossiers" : "Your drafted claims and dossiers"}</p>
               </div>
-              <div className="fd-stat">
-                <div className="fd-metric-label">Claim tiers <Layers3 aria-hidden="true" /></div>
-                <div className="fd-metric-line"><span className="fd-metric-value">{threadsLoading ? "—" : claimCategoryCount.toString().padStart(2, "0")}</span><span>categories</span></div>
-                <div className="fd-metric-track"><i style={{ width: claimCategoryCount ? `${Math.min(claimCategoryCount / 4, 1) * 100}%` : "0%" }} /></div>
-                <p className="fd-metric-caption">Clinical · Substantiated · Indicative · Field</p>
-              </div>
               <div className="fd-stat fd-stat-featured">
                 <div className="fd-metric-label">Background reviews <Activity aria-hidden="true" /></div>
                 <div className="fd-featured-line">{pendingClaimCount ? `${pendingClaimCount} running` : "In motion"}</div>
