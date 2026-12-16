@@ -1187,7 +1187,7 @@ export default function MarketingWorkspace() {
 
         <div className="stage-workspace" inert={!started} aria-hidden={!started}>
       {!pipelineOpen && workspaceTab !== "workshop" && <div ref={workspaceTabsRef} className="fd-workspace-tabs-slot">
-        <WorkspaceNavigation active={workspaceTab} onChange={changeWorkspaceTab} recent={{ count: recentThreads.length, max: MAX_RECENT_THREADS, open: recentSidebarOpen, onToggle: () => { if (workspaceTab === "guide") { changeWorkspaceTab("workshop"); setRecentSidebarOpen(true); } else setRecentSidebarOpen((open) => !open); } }} />
+        <WorkspaceNavigation active={workspaceTab} onChange={changeWorkspaceTab} />
       </div>}
       <main className="fd-main">
         {pipelineOpen ? <ClaimPipeline key={`${pipelineView}-${pipelineItemId ?? ""}`} initialItemId={pipelineItemId} view={reviewAccess ? pipelineView : "board"} headers={authenticatedHeaders} onClose={() => { setPipelineOpen(false); setPipelineItemId(undefined); }} /> : <>
@@ -1214,7 +1214,7 @@ export default function MarketingWorkspace() {
         <div className="fd-content-grid">
           <section className="fd-panel fd-draft" aria-labelledby="draft-heading">
             {workspaceTab === "workshop" && <div ref={workspaceTabsRef} className="fd-workspace-tabs-slot">
-              <WorkspaceNavigation active={workspaceTab} onChange={changeWorkspaceTab} recent={{ count: recentThreads.length, max: MAX_RECENT_THREADS, open: recentSidebarOpen, onToggle: () => setRecentSidebarOpen((open) => !open) }} />
+              <WorkspaceNavigation active={workspaceTab} onChange={changeWorkspaceTab} />
             </div>}
             <div className="fd-section-head"><div><h2 id="draft-heading">Workshop a claim</h2><p>Talk through your idea, then prepare a claim for review.</p></div></div>
             <div className="fd-field fd-claim-field">

@@ -1787,9 +1787,14 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .fd-workspace .scenic-catalog { transition-delay: 60ms; }
 .fd-workspace.is-started .fd-draft, .fd-workspace.is-started .scenic-catalog { opacity: 1; transform: translateY(0); }
 .fd-workspace .fd-draft, .fd-workspace .scenic-catalog .fd-library {
-  border: 1px solid rgba(255,255,255,.75); border-radius: 32px; background: rgba(244,243,241,.62);
-  -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);
+  position: relative; border: 1px solid rgba(255,255,255,.75); border-radius: 32px; background: rgba(244,243,241,.4);
+  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
   box-shadow: 0 24px 60px -15px rgba(30,45,35,.18);
+}
+.fd-workspace .fd-draft::after, .fd-workspace .scenic-catalog .fd-library::after {
+  content: ""; position: absolute; z-index: 4; right: 0; bottom: -3px; left: 0; height: 20px; pointer-events: none;
+  background: url('/hero-grass.png') center calc(100% + 17px) / 100% 32vh no-repeat fixed;
+  -webkit-mask-image: linear-gradient(transparent, #000 65%); mask-image: linear-gradient(transparent, #000 65%);
 }
 .fd-workspace .fd-draft { overflow: visible; }
 .fd-draft .fd-section-head { margin: 18px 0 16px; padding: 0 0 16px; border-bottom: 1px solid var(--line-soft); }

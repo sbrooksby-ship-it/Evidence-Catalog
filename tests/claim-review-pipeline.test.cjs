@@ -82,20 +82,11 @@ test("workspace navigation exposes the current section and switches each view", 
   const html = renderToStaticMarkup(React.createElement(WorkspaceNavigation, props));
   assert.match(html, /aria-current="page"[^>]*>Workshop/);
   assert.ok(html.includes("Review and Submit") && html.includes("Claim Education"));
+  assert.doesNotMatch(html, /Recent Claims/i);
   React.Children.forEach(WorkspaceNavigation(props).props.children, (button) => button.props.onClick());
   assert.deepEqual(selected, ["workshop", "dossier", "guide"]);
   const dossier = renderToStaticMarkup(React.createElement(WorkspaceNavigation, { ...props, active: "dossier" }));
   assert.match(dossier, /aria-current="page"[^>]*>Review and Submit/);
-});
-
-test("workspace navigation exposes and toggles recent claims", () => {
-  let toggled = 0;
-  const props = { active: "workshop", onChange() {}, recent: { count: 3, max: 10, open: false, onToggle: () => toggled++ } };
-  const html = renderToStaticMarkup(React.createElement(WorkspaceNavigation, props));
-  assert.match(html, /aria-expanded="false"[^>]*>Recent Claims \(3\/10\)/);
-  const button = React.Children.toArray(WorkspaceNavigation(props).props.children).find((child) => child.key === ".$recent");
-  button.props.onClick();
-  assert.equal(toggled, 1);
 });
 
 test("claim education explains routing and label and supplement safeguards", () => {
