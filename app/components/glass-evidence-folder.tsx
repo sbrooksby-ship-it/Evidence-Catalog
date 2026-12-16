@@ -108,6 +108,7 @@ export default function GlassEvidenceFolder({ files, category, itemLabel = "stud
       ref={rootRef}
       className="gf-root"
       data-category={category}
+      data-item-label={itemLabel}
       data-open={open || undefined}
       data-entered={entered || undefined}
       style={{ width, height: 326 * scale + (open ? 200 : 0), "--gf-scale": scale } as React.CSSProperties}
@@ -122,7 +123,7 @@ export default function GlassEvidenceFolder({ files, category, itemLabel = "stud
             {fanFiles.map((file, index) => {
               const isSelected = file.id === selectedId;
               const slot = fanFiles.length < 2 ? 0 : (index / (fanFiles.length - 1)) * 2 - 1;
-              return <button key={file.id} type="button" className={`gf-sheet${isSelected ? " is-selected" : ""}`} style={{ "--gf-slot": slot, "--gf-depth": fanFiles.length - index - 1, zIndex: index + 1 } as React.CSSProperties} onClick={() => onSelect(file.id)} aria-pressed={isSelected} aria-label={itemLabel === "claim" ? `Open ${file.title} claim dossier` : `Select ${file.title} as supporting evidence`}>
+              return <button key={file.id} type="button" className={`gf-sheet${isSelected ? " is-selected" : ""}`} style={{ "--gf-slot": slot, "--gf-depth": fanFiles.length - index - 1, zIndex: index + 1 } as React.CSSProperties} onClick={() => onSelect(file.id)} aria-pressed={isSelected} aria-label={itemLabel === "claim" ? `Open ${file.title} in Review and Submit` : `Select ${file.title} as supporting evidence`}>
                 <span className="gf-sheet-head"><FileText aria-hidden="true" /><span className="gf-sheet-name">{file.title}</span></span>
                 <span className="gf-sheet-meta">{file.meta}</span>
                 <span className="gf-sheet-lines" aria-hidden="true"><i /><i /><i /><i /><i /></span>
@@ -139,9 +140,9 @@ export default function GlassEvidenceFolder({ files, category, itemLabel = "stud
             <div className="gf-label"><span className="gf-title">{title}</span><span className="gf-meta">{files.length} {files.length === 1 ? itemLabel : itemPlural} · {categoryCodes[category] ?? "OTH"}</span></div>
           </div>
 
-          <button className={`gf-key gf-key-add${selectedFile ? " is-selected" : ""}`} type="button" disabled={!bestFile} aria-label={itemLabel === "claim" ? (selectedFile ? `Open ${selectedFile.title} dossier` : `Open first ${category} claim`) : (selectedFile ? "Unlink selected study from draft" : `Link strongest ${category} study`)} onClick={() => bestFile && onSelect(selectedFile?.id ?? bestFile.id)}>
+          {itemLabel === "study" && <button className={`gf-key gf-key-add${selectedFile ? " is-selected" : ""}`} type="button" disabled={!bestFile} aria-label={selectedFile ? "Unlink selected study from draft" : `Link strongest ${category} study`} onClick={() => bestFile && onSelect(selectedFile?.id ?? bestFile.id)}>
             {selectedFile ? <Check aria-hidden="true" /> : <Plus aria-hidden="true" />}
-          </button>
+          </button>}
         </div>
       </div>
       {open && <div className="gf-open-list" aria-label={`${category} ${itemPlural}`}>

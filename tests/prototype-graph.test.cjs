@@ -1481,6 +1481,139 @@ test("daily Guiltless sync discovers new flavors and preserves existing labels o
   } finally { global.fetch = originalFetch; }
 });
 
+test("on-demand Guiltless lookup discovers, stores, and reuses a new flavor without guessing ambiguous claims", async () => {
+  const { lookupGuiltlessNutrition } = require("../guiltless-nutrition.ts");
+  const originalFetch = global.fetch;
+  const calls = [];
+  let saved = null;
+  const facts = { found: true, serving_size: "1 bag", calories: 100, total_fat_g: 0, total_sugars_g: 10,
+    added_sugars_g: 0, dietary_fiber_g: 3, protein_g: 0, ingredients: ["Kiwi"], dv: {},
+    nutrients: [{ nutrient_name: "Sodium", amount: 0, unit: "mg", percent_dv: 0 }] };
+  global.fetch = async (url, init = {}) => {
+    const target = String(url); calls.push({ target, init });
+    if (target.includes("/guiltless_snack_varieties?select=")) return Response.json([]);
+    if (target.startsWith("https://balanceofnature.com/products.json")) return Response.json({ products: [
+      { title: "Kiwis", handle: "kiwis", product_type: "Freeze-Dried Snacks", updated_at: "2026-01-01T00:00:00Z",
+        images: [{ src: "https://cdn.shopify.com/s/files/1/0655/9416/3443/files/Kiwi_NF.png" }] },
+    ] });
+    if (target.includes("/guiltless_nutrition_facts?") && init.method === "POST") {
+      saved = JSON.parse(init.body);
+      return new Response(null, { status: 204 });
+    }
+    if (target.includes("/guiltless_nutrition_facts?")) return Response.json(saved ? [saved] : []);
+    if (target.includes("/guiltless_snack_varieties?on_conflict=")) return new Response(null, { status: 204 });
+    if (target.includes("cdn.shopify.com")) return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/png" } });
+    if (target.includes(":generateContent")) return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(facts) }] } }] });
+    throw new Error(`Unexpected request: ${target}`);
+  };
+  try {
+    const env = { SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test", GEMINI_API_KEY: "test" };
+    const ambiguous = await lookupGuiltlessNutrition(env, "Bananas or Kiwi?");
+    assert.equal(ambiguous.variety, null);
+    assert.equal(calls.some(({ target }) => target.includes("/guiltless_nutrition_facts?")), false);
+    const fresh = await lookupGuiltlessNutrition(env, "Kiwi: no added sugar");
+    assert.equal(fresh.variety, "Kiwis");
+    assert.equal(fresh.status, "available");
+    assert.deepEqual(fresh.nutrition.facts.ingredients, ["Kiwi"]);
+    assert.match(calls.find(({ target }) => target.includes("/guiltless_nutrition_facts?on_conflict=")).init.headers.Prefer, /ignore-duplicates/);
+    calls.length = 0;
+    const cached = await lookupGuiltlessNutrition(env, "Kiwi: no added sugar");
+    assert.equal(cached.nutrition.facts.added_sugars_g, 0);
+    assert.equal(calls.some(({ target }) => target.includes("cdn.shopify.com") || target.includes(":generateContent")), false);
+  } finally { global.fetch = originalFetch; }
+});
+
+test("on-demand label failure uses the manual fallback, but database failures are not treated as missing labels", async () => {
+  const { lookupGuiltlessNutrition } = require("../guiltless-nutrition.ts");
+  const originalFetch = global.fetch;
+  let dbDown = false;
+  const calls = [];
+  global.fetch = async (url, init = {}) => {
+    const target = String(url); calls.push({ target, init });
+    if (target.includes("/guiltless_snack_varieties?select=")) return Response.json([]);
+    if (target.startsWith("https://balanceofnature.com/products.json")) return Response.json({ products: [
+      { title: "Kiwis", handle: "kiwis", product_type: "Freeze-Dried Snacks", updated_at: "2026-01-01T00:00:00Z", images: [] },
+    ] });
+    if (target.includes("/guiltless_nutrition_facts?")) return dbDown ? new Response("unavailable", { status: 503 }) : Response.json([]);
+    if (target.includes("/guiltless_snack_varieties?on_conflict=")) return new Response(null, { status: 204 });
+    if (target.includes("/manual_guiltless_labels?")) return Response.json([{ facts: { added_sugars_g: 0, ingredients: ["Kiwi"] },
+      source_url: "https://example.test/label", updated_at: "2026-01-01" }]);
+    throw new Error(`Unexpected request: ${target}`);
+  };
+  try {
+    const env = { SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test", GEMINI_API_KEY: "test" };
+    const result = await lookupGuiltlessNutrition(env, "Kiwi");
+    assert.equal(result.status, "missing");
+    assert.equal(result.nutrition.source_kind, "manual");
+    assert.equal(calls.some(({ target, init }) => target.includes("/guiltless_nutrition_facts?") && init.method === "POST"), false);
+    dbDown = true;
+    await assert.rejects(lookupGuiltlessNutrition(env, "Kiwi"), /Nutrition cache lookup failed/);
+  } finally { global.fetch = originalFetch; }
+});
+
+test("on-demand label lookup never overwrites a label created during extraction", async () => {
+  const { lookupGuiltlessNutrition } = require("../guiltless-nutrition.ts");
+  const originalFetch = global.fetch;
+  let reads = 0;
+  const facts = { found: true, serving_size: "1 bag", calories: 100, total_fat_g: 0, total_sugars_g: 10,
+    added_sugars_g: 0, dietary_fiber_g: 3, protein_g: 0, ingredients: ["Kiwi"], dv: {},
+    nutrients: [{ nutrient_name: "Sodium", amount: 0, unit: "mg", percent_dv: 0 }] };
+  global.fetch = async (url, init = {}) => {
+    const target = String(url);
+    if (target.includes("/guiltless_snack_varieties?select=")) return Response.json([]);
+    if (target.startsWith("https://balanceofnature.com/products.json")) return Response.json({ products: [
+      { title: "Kiwis", handle: "kiwis", product_type: "Freeze-Dried Snacks", updated_at: "2026-01-01",
+        images: [{ src: "https://cdn.shopify.com/s/files/1/0655/9416/3443/files/Kiwi_NF.png" }] },
+    ] });
+    if (target.includes("/guiltless_nutrition_facts?") && init.method === "POST") {
+      assert.match(init.headers.Prefer, /ignore-duplicates/);
+      return new Response(null, { status: 204 });
+    }
+    if (target.includes("/guiltless_nutrition_facts?")) {
+      reads++;
+      return Response.json(reads === 1 ? [] : [{ facts: { ...facts, added_sugars_g: 2 },
+        source_url: "https://example.test/concurrent-label", scraped_at: "2026-01-01" }]);
+    }
+    if (target.includes("/guiltless_snack_varieties?on_conflict=")) return new Response(null, { status: 204 });
+    if (target.includes("cdn.shopify.com")) return new Response(new Uint8Array([1]), { headers: { "content-type": "image/png" } });
+    if (target.includes(":generateContent")) return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(facts) }] } }] });
+    throw new Error(`Unexpected request: ${target}`);
+  };
+  try {
+    const result = await lookupGuiltlessNutrition(
+      { SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test", GEMINI_API_KEY: "test" }, "Kiwi");
+    assert.equal(result.nutrition.facts.added_sugars_g, 2);
+    assert.equal(result.nutrition.source_url, "https://example.test/concurrent-label");
+  } finally { global.fetch = originalFetch; }
+});
+
+test("duplicate official products enable manual fallback without selecting either label", async () => {
+  const { lookupGuiltlessNutrition } = require("../guiltless-nutrition.ts");
+  const originalFetch = global.fetch;
+  let registration;
+  global.fetch = async (url, init = {}) => {
+    const target = String(url);
+    if (target.includes("/guiltless_snack_varieties?select=")) return Response.json([]);
+    if (target.startsWith("https://balanceofnature.com/products.json")) return Response.json({ products: [
+      { title: "Kiwis", handle: "kiwis", product_type: "Freeze-Dried Snacks", updated_at: "2026-01-01", images: [] },
+      { title: "Kiwis", handle: "kiwis-second", product_type: "Freeze-Dried Snacks", updated_at: "2026-01-01", images: [] },
+    ] });
+    if (target.includes("/guiltless_snack_varieties?on_conflict=")) {
+      registration = { body: JSON.parse(init.body), prefer: init.headers.Prefer };
+      return new Response(null, { status: 204 });
+    }
+    if (target.includes("/guiltless_nutrition_facts?") || target.includes("/manual_guiltless_labels?")) return Response.json([]);
+    throw new Error(`Unexpected request: ${target}`);
+  };
+  try {
+    const result = await lookupGuiltlessNutrition(
+      { SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test", GEMINI_API_KEY: "test" }, "Kiwi");
+    assert.equal(result.status, "missing");
+    assert.deepEqual(registration.body, { variety: "Kiwis" });
+    assert.match(registration.prefer, /ignore-duplicates/);
+  } finally { global.fetch = originalFetch; }
+});
+
 test("Guiltless chat reports a catalog outage instead of guessing a flavor", async () => {
   const originalFetch = global.fetch;
   global.fetch = async (url) => {

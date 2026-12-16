@@ -17,7 +17,7 @@ function fieldsFor(row: LabelRow | undefined): Fields {
     protein: numberText(facts?.protein_g), dv: Object.entries(facts?.dv ?? {}).map(([name, value]) => `${name}: ${value}`).join("\n") };
 }
 
-export default function GuiltlessLabelEditor({ onClose, headers }: { onClose: () => void; headers: () => Promise<Record<string, string>> }) {
+export default function GuiltlessLabelEditor({ onClose, headers, initialVariety }: { onClose: () => void; headers: () => Promise<Record<string, string>>; initialVariety: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [rows, setRows] = useState<LabelRow[]>([]);
   const [variety, setVariety] = useState("");
@@ -46,15 +46,16 @@ export default function GuiltlessLabelEditor({ onClose, headers }: { onClose: ()
             ...(typeof item.sync_error === "string" ? { sync_error: item.sync_error } : {}) };
         });
         if (active) {
-          const first = loaded.find((row) => row.status !== "synced") ?? loaded[0];
-          setRows(loaded); setVariety(first?.variety ?? ""); setFields(fieldsFor(first));
+          const first = loaded.find((row) => row.variety === initialVariety);
+          if (!first) throw new Error("The selected variety is no longer available. Try the lookup again.");
+          setRows([first]); setVariety(first.variety); setFields(fieldsFor(first));
         }
       } catch (caught) {
         if (active) setError(caught instanceof Error ? caught.message : "Could not load labels.");
       } finally { if (active) setBusy(false); }
     })();
     return () => { active = false; };
-  }, [headers]);
+  }, [headers, initialVariety]);
 
   const row = rows.find((item) => item.variety === variety);
   const update = (key: keyof Fields, value: string) => setFields((current) => ({ ...current, [key]: value }));

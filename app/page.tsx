@@ -267,11 +267,12 @@ export default function MarketingWorkspace() {
   const [chatLoading, setChatLoading] = useState(false);
   const [claimStudySearching, setClaimStudySearching] = useState(false);
   const [claimProduct, setClaimProduct] = useState<string>("Fruits & Veggies");
+  const [missingGuiltlessLabel, setMissingGuiltlessLabel] = useState<string | null>(null);
   const [claimThreads, setClaimThreads] = useState<ClaimThread[]>([]);
   const [threadsLoading, setThreadsLoading] = useState(true);
   const [recentThreadIds, setRecentThreadIds] = useState<string[]>([]);
   const [recentThreadsInitialized, setRecentThreadsInitialized] = useState(false);
-  const [recentSidebarOpen, setRecentSidebarOpen] = useState(false);
+  const [recentSidebarOpen, setRecentSidebarOpen] = useState(true);
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>("workshop");
   const [activeThreadId, setActiveThreadId] = useState("main");
   const [pipelineOpen, setPipelineOpen] = useState(false);
@@ -895,6 +896,7 @@ export default function MarketingWorkspace() {
     }
 
     const userMessage: ChatMessage = { role: "user", content };
+    setMissingGuiltlessLabel(null);
     const conversation = [...chatMessages.slice(-19), userMessage];
     setChatMessages(conversation);
     setChatInput("");
@@ -931,6 +933,7 @@ export default function MarketingWorkspace() {
       if (typeof payload.reply !== "string") {
         throw new Error("The chat service did not return a reply.");
       }
+      setMissingGuiltlessLabel(typeof payload.missingGuiltlessLabel === "string" ? payload.missingGuiltlessLabel : null);
 
       const reply = payload.reply.trim();
       const auditReady = parseAuditReady(reply);
@@ -1201,10 +1204,10 @@ export default function MarketingWorkspace() {
         </div>
 
         <div className={`fd-shared-grid${recentSidebarOpen ? "" : " is-recent-collapsed"}`} hidden={workspaceTab === "guide"}>
-          {recentSidebarOpen && <RecentClaimsSidebar claims={recentThreads} loading={threadsLoading} maxClaims={MAX_RECENT_THREADS}
+          <RecentClaimsSidebar claims={recentThreads} loading={threadsLoading} maxClaims={MAX_RECENT_THREADS}
             selectedId={activeThreadId} unreadIds={unreadThreadIds} isOpen={recentSidebarOpen}
             onToggle={() => setRecentSidebarOpen((open) => !open)} onSelect={selectThread}
-            onRemove={(id) => setRecentThreadIds((current) => current.filter((threadId) => threadId !== id))} />}
+            onRemove={(id) => setRecentThreadIds((current) => current.filter((threadId) => threadId !== id))} />
 
         <div className="fd-shared-content">
         <div hidden={workspaceTab !== "workshop"}>
@@ -1220,7 +1223,7 @@ export default function MarketingWorkspace() {
                 {["Guiltless Snacks", "Fruits & Veggies", "Fiber & Spice", "Whole Health System"].map((product) => <button key={product} type="button"
                   aria-pressed={claimProduct === product || (product === "Fruits & Veggies" && (claimProduct === "Fruits" || claimProduct === "Veggies"))}
                   disabled={chatLoading || claimStudySearching}
-                  onClick={() => { if (claimProduct !== product) { setClaimProduct(product); setClaim(""); setFirstMarketingMessage(""); setChatMessages([INITIAL_CHAT_MESSAGE]); } }}>
+                  onClick={() => { if (claimProduct !== product) { setClaimProduct(product); setMissingGuiltlessLabel(null); setClaim(""); setFirstMarketingMessage(""); setChatMessages([INITIAL_CHAT_MESSAGE]); } }}>
                   {product === "Whole Health System" ? "Whole Health" : product}
                 </button>)}
               </div>
@@ -1231,8 +1234,8 @@ export default function MarketingWorkspace() {
                 </select>
               </label>}
             </div>
-            {claimProduct === "Guiltless Snacks" && rdAccess && <button className="gl-open" type="button" onClick={() => setLabelEditorOpen(true)}>Attach / Edit Label Facts</button>}
-            {labelEditorOpen && <GuiltlessLabelEditor headers={authenticatedHeaders} onClose={() => setLabelEditorOpen(false)} />}
+            {claimProduct === "Guiltless Snacks" && rdAccess && missingGuiltlessLabel && <button className="gl-open" type="button" onClick={() => setLabelEditorOpen(true)}>Add / Edit {missingGuiltlessLabel} Label Fallback</button>}
+            {labelEditorOpen && missingGuiltlessLabel && <GuiltlessLabelEditor initialVariety={missingGuiltlessLabel} headers={authenticatedHeaders} onClose={() => setLabelEditorOpen(false)} />}
             <div className="fd-chat">
               <div className="fd-chat-log" role="log" aria-live="polite" aria-label="Claim workshop conversation">
                 {chatMessages.map((message, index) => {
@@ -1336,7 +1339,7 @@ export default function MarketingWorkspace() {
                 <GlassEvidenceFolder
                   category={category}
                   itemLabel="claim"
-                  width={170}
+                  width={220}
                   files={files}
                   selectedId={selectedClaimId}
                   onSelect={(id) => selectThread(id)}
@@ -1358,7 +1361,7 @@ export default function MarketingWorkspace() {
         </section>}
         {selectedClaim && <section className="fd-panel fd-dossier" aria-labelledby="dossier-heading">
           <div className="fd-dossier-header">
-            <div><span className="fd-field-label">Claim dossier</span><h3 id="dossier-heading">{selectedClaim.topic_title || "Audited claim"}</h3></div>
+            <div><span className="fd-field-label">Review and Submit</span><h3 id="dossier-heading">{selectedClaim.topic_title || "Audited claim"}</h3></div>
             <span className={`fd-status-pill is-${selectedClaim.status}`}>{selectedClaim.status === "pending" || selectedClaim.status === "processing" ? <Clock aria-hidden="true" /> : selectedClaim.status === "failed" ? <AlertCircle aria-hidden="true" /> : <CheckCircle2 aria-hidden="true" />}{selectedClaim.status}</span>
           </div>
           <div className="fd-dossier-layout">

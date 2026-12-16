@@ -9,8 +9,8 @@ export function WorkspaceNavigation({ active, onChange, recent }: {
 }) {
   const tabs: { id: WorkspaceTab; label: string }[] = [
     { id: "workshop", label: "Workshop" },
-    { id: "dossier", label: "Claim Dossier" },
-    { id: "guide", label: "Claims Guide" },
+    { id: "dossier", label: "Review and Submit" },
+    { id: "guide", label: "Claim Education" },
   ];
   return <nav className="fd-workspace-tabs" aria-label="Workspace sections">
     {tabs.flatMap((tab) => [
@@ -26,7 +26,7 @@ export function ClaimsGuide() {
   return <article className="fd-guide" aria-labelledby="claims-guide-heading">
     <header className="fd-guide-intro">
       <span className="fd-guide-kicker">Internal reference</span>
-      <h2 id="claims-guide-heading">Claims Guide</h2>
+      <h2 id="claims-guide-heading">Claim Education</h2>
       <p>A starting point for developing claims. All copy and supporting evidence require human Compliance review; this guide is not legal advice.</p>
     </header>
 

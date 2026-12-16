@@ -18,6 +18,7 @@ const ReviewWorkspace = require("../app/components/review-workspace.tsx").defaul
 const RecentClaimsSidebar = require("../app/components/recent-claims-sidebar.tsx").default;
 const { default: SubmittedClaimsSidebar, claimProgress } = require("../app/components/submitted-claims-sidebar.tsx");
 const { WorkspaceNavigation, ClaimsGuide } = require("../app/components/workspace-navigation.tsx");
+const GlassEvidenceFolder = require("../app/components/glass-evidence-folder.tsx").default;
 const React = require("react");
 const { renderToStaticMarkup } = require("react-dom/server");
 const reviewTemplateHeaders = [
@@ -80,11 +81,11 @@ test("workspace navigation exposes the current section and switches each view", 
   const props = { active: "workshop", onChange: (tab) => selected.push(tab) };
   const html = renderToStaticMarkup(React.createElement(WorkspaceNavigation, props));
   assert.match(html, /aria-current="page"[^>]*>Workshop/);
-  assert.ok(html.includes("Claim Dossier") && html.includes("Claims Guide"));
+  assert.ok(html.includes("Review and Submit") && html.includes("Claim Education"));
   React.Children.forEach(WorkspaceNavigation(props).props.children, (button) => button.props.onClick());
   assert.deepEqual(selected, ["workshop", "dossier", "guide"]);
   const dossier = renderToStaticMarkup(React.createElement(WorkspaceNavigation, { ...props, active: "dossier" }));
-  assert.match(dossier, /aria-current="page"[^>]*>Claim Dossier/);
+  assert.match(dossier, /aria-current="page"[^>]*>Review and Submit/);
 });
 
 test("workspace navigation exposes and toggles recent claims", () => {
@@ -97,13 +98,25 @@ test("workspace navigation exposes and toggles recent claims", () => {
   assert.equal(toggled, 1);
 });
 
-test("claims guide explains routing and label and supplement safeguards", () => {
+test("claim education explains routing and label and supplement safeguards", () => {
   const html = renderToStaticMarkup(React.createElement(ClaimsGuide));
+  assert.match(html, /<h2[^>]*>Claim Education<\/h2>/);
   for (const text of ["R&amp;D → Compliance → IA", "Compliance → IA", "10% to less than 20%", "20% or more",
     "0 g added sugars", "101.60(c)(2)", "Structure/function", "Disease claims", "not exhaustive",
     "DSHEA disclaimer", "proprietary blends", "Guiltless Snacks", "21 CFR Part 101"]) {
     assert.ok(html.includes(text), text);
   }
+});
+
+test("claim folders open without a quick-add button", () => {
+  const props = { files: [{ id: "one", title: "Fruit claim", meta: "Completed", fitScore: 1 }],
+    category: "Guiltless Snacks", selectedId: "", onSelect() {}, open: true, onOpenChange() {} };
+  const claims = renderToStaticMarkup(React.createElement(GlassEvidenceFolder, { ...props, itemLabel: "claim" }));
+  assert.match(claims, /aria-label="Close Guiltless Snacks folder"/);
+  assert.match(claims, /Fruit claim/);
+  assert.doesNotMatch(claims, /gf-key-add/);
+  const studies = renderToStaticMarkup(React.createElement(GlassEvidenceFolder, props));
+  assert.match(studies, /gf-key-add/);
 });
 
 test("recent claims sidebar shows claim details, selected or available paths, and statuses", () => {
@@ -768,17 +781,22 @@ test("Ivy proactively surfaces stored label candidates only for the selected var
   const worker = require("../worker.ts").default;
   const originalFetch = global.fetch;
   let prompt = "";
+  let missing = false;
   const loaded = [];
   const ragVarieties = [];
   global.fetch = async (url, init = {}) => {
     const target = String(url);
     if (target.includes("/auth/v1/user")) return Response.json({ email: "alex@example.test", email_confirmed_at: stage, app_metadata: { provider: "google", providers: ["google"] } });
+    if (target.startsWith("https://balanceofnature.com/products.json")) return Response.json({ products: [
+      { title: "Kiwis", handle: "kiwis", product_type: "Freeze-Dried Snacks", updated_at: stage, images: [] },
+    ] });
     if (target.includes("/guiltless_snack_varieties?")) return Response.json([{ variety: "Kiwis" }]);
     if (target.includes("/guiltless_nutrition_facts?")) {
       loaded.push(target);
-      return Response.json([{ facts: { dv: { "vitamin c": 20, "dietary fiber": 11 }, added_sugars_g: 0 },
+      return Response.json(missing ? [] : [{ facts: { dv: { "vitamin c": 20, "dietary fiber": 11 }, added_sugars_g: 0 },
         source_url: "https://example.test/mango", scraped_at: stage }]);
     }
+    if (target.includes("/manual_guiltless_labels?")) return Response.json([]);
     if (target.includes("batchEmbedContents")) return Response.json({ embeddings: [{ values: Array(768).fill(1) }] });
     if (target.includes("/rpc/match_review_decisions")) { ragVarieties.push(JSON.parse(init.body).p_variety); return Response.json([]); }
     if (target.includes("generateContent")) {
@@ -814,6 +832,11 @@ test("Ivy proactively surfaces stored label candidates only for the selected var
     assert.equal(kiwi.status, 200);
     assert.match(loaded[2], /variety=eq.Kiwis/);
     assert.equal(ragVarieties.at(-1), "Kiwis");
+    missing = true;
+    const missingResponse = await send("Let's try Banana.");
+    const missingResult = await missingResponse.json();
+    assert.equal(missingResult.missingGuiltlessLabel, "Bananas");
+    assert.match(missingResult.reply, /automatic label lookup for Bananas failed/i);
   } finally { global.fetch = originalFetch; }
 });
 

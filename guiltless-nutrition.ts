@@ -1,4 +1,4 @@
-import { GUILTLESS_VARIETIES, parseNutritionFacts, VARIETY_PAGES, type GuiltlessVariety, type NutritionFacts } from "./conventional-food";
+import { GUILTLESS_VARIETIES, parseNutritionFacts, resolveCatalogVariety, VARIETY_PAGES, type GuiltlessVariety, type NutritionFacts } from "./conventional-food";
 
 interface NutritionEnvironment {
   SUPABASE_URL?: string;
@@ -68,6 +68,22 @@ function discoverProduct(value: unknown): DiscoveredProduct | null {
   return { variety, url: `https://balanceofnature.com/products/${product.handle}`, updatedAt: product.updated_at, imageUrls };
 }
 
+async function discoverGuiltlessProducts(): Promise<DiscoveredProduct[]> {
+  const products: DiscoveredProduct[] = [];
+  for (let page = 1; page <= 20; page++) {
+    const response = await fetch(`https://balanceofnature.com/products.json?limit=250&page=${page}`, { signal: AbortSignal.timeout(20_000) });
+    if (!response.ok) throw new Error(`Guiltless product discovery failed (HTTP ${response.status}).`);
+    const payload: unknown = await response.json();
+    if (!payload || typeof payload !== "object" || !Array.isArray((payload as { products?: unknown }).products)) throw new Error("Guiltless product discovery returned invalid data.");
+    const rows = (payload as { products: unknown[] }).products;
+    products.push(...rows.flatMap((row) => { const product = discoverProduct(row); return product ? [product] : []; }));
+    if (rows.length < 250) break;
+    if (page === 20) throw new Error("Guiltless product discovery exceeded its page limit.");
+  }
+  if (!products.length) throw new Error("No Guiltless single-flavor products were discovered; existing labels were preserved.");
+  return products;
+}
+
 async function extractSyncedLabel(env: NutritionEnvironment, product: DiscoveredProduct): Promise<NutritionFacts> {
   if (!env.GEMINI_API_KEY) throw new Error("GEMINI_API_KEY is required for Guiltless label synchronization.");
   if (!product.imageUrls.length) throw new Error("No Nutrition Facts image was found on the official product.");
@@ -106,18 +122,7 @@ export async function syncGuiltlessLabels(env: NutritionEnvironment): Promise<vo
   const url = env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL;
   if (!url || !env.SUPABASE_SERVICE_ROLE_KEY || !env.GEMINI_API_KEY) throw new Error("Guiltless label sync requires the database and Gemini configuration.");
   const headers = dbHeaders(env.SUPABASE_SERVICE_ROLE_KEY);
-  const products: DiscoveredProduct[] = [];
-  for (let page = 1; page <= 20; page++) {
-    const response = await fetch(`https://balanceofnature.com/products.json?limit=250&page=${page}`, { signal: AbortSignal.timeout(20_000) });
-    if (!response.ok) throw new Error(`Guiltless product discovery failed (HTTP ${response.status}).`);
-    const payload: unknown = await response.json();
-    if (!payload || typeof payload !== "object" || !Array.isArray((payload as { products?: unknown }).products)) throw new Error("Guiltless product discovery returned invalid data.");
-    const rows = (payload as { products: unknown[] }).products;
-    products.push(...rows.flatMap((row) => { const product = discoverProduct(row); return product ? [product] : []; }));
-    if (rows.length < 250) break;
-    if (page === 20) throw new Error("Guiltless product discovery exceeded its page limit.");
-  }
-  if (!products.length) throw new Error("No Guiltless single-flavor products were discovered; existing labels were preserved.");
+  const products = await discoverGuiltlessProducts();
   const existingResponse = await fetch(`${url}/rest/v1/guiltless_snack_varieties?select=variety,product_updated_at&limit=1000`, { headers, signal: AbortSignal.timeout(8_000) });
   const labelsResponse = await fetch(`${url}/rest/v1/${TABLE}?select=variety&limit=1000`, { headers, signal: AbortSignal.timeout(8_000) });
   if (!existingResponse.ok || !labelsResponse.ok) throw new Error("Could not read the Guiltless sync state.");
@@ -176,42 +181,99 @@ export async function syncGuiltlessLabels(env: NutritionEnvironment): Promise<vo
   console.info("Guiltless label synchronization completed.", { varieties: products.length });
 }
 
-export async function loadCachedNutritionRecord(env: NutritionEnvironment, variety: GuiltlessVariety, allowManual = true): Promise<CachedNutrition | null> {
+async function readNutritionRecord(env: NutritionEnvironment, variety: GuiltlessVariety, allowManual = true): Promise<CachedNutrition | null> {
   const url = env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL;
-  if (!url || !env.SUPABASE_SERVICE_ROLE_KEY) return null;
-  try {
-    const response = await fetch(`${url}/rest/v1/${TABLE}?variety=eq.${encodeURIComponent(variety)}&select=facts,source_url,scraped_at&limit=1`,
+  if (!url || !env.SUPABASE_SERVICE_ROLE_KEY) throw new Error("Guiltless label storage is not configured.");
+  const response = await fetch(`${url}/rest/v1/${TABLE}?variety=eq.${encodeURIComponent(variety)}&select=facts,source_url,scraped_at&limit=1`,
+    { headers: dbHeaders(env.SUPABASE_SERVICE_ROLE_KEY), signal: AbortSignal.timeout(8_000) });
+  if (!response.ok) throw new Error(`Nutrition cache lookup failed (HTTP ${response.status}).`);
+  const rows: unknown = await response.json();
+  if (!Array.isArray(rows)) throw new Error("Nutrition cache returned invalid records.");
+  let row = rows[0];
+  let manual = false;
+  if (!row && allowManual) {
+    const fallback = await fetch(`${url}/rest/v1/manual_guiltless_labels?variety=eq.${encodeURIComponent(variety)}&select=facts,source_url,updated_at&limit=1`,
       { headers: dbHeaders(env.SUPABASE_SERVICE_ROLE_KEY), signal: AbortSignal.timeout(8_000) });
-    if (!response.ok) {
-      console.warn("Guiltless nutrition cache lookup failed.", { status: response.status, variety });
-      return null;
-    }
-    const rows: unknown = await response.json();
-    if (!Array.isArray(rows)) throw new Error("Nutrition cache returned invalid records.");
-    let row = rows[0];
-    let manual = false;
-    if (!row && allowManual) {
-      const fallback = await fetch(`${url}/rest/v1/manual_guiltless_labels?variety=eq.${encodeURIComponent(variety)}&select=facts,source_url,updated_at&limit=1`,
-        { headers: dbHeaders(env.SUPABASE_SERVICE_ROLE_KEY), signal: AbortSignal.timeout(8_000) });
-      if (!fallback.ok) throw new Error(`Manual label lookup failed (HTTP ${fallback.status}).`);
-      const fallbackRows: unknown = await fallback.json();
-      if (!Array.isArray(fallbackRows)) throw new Error("Manual label lookup returned invalid records.");
-      row = fallbackRows[0];
-      manual = true;
-    }
-    if (typeof row !== "object" || row === null) return null;
-    const entry = row as Record<string, unknown>;
-    const facts = parseNutritionFacts(entry.facts, variety);
-    const date = manual ? entry.updated_at : entry.scraped_at;
-    if (!facts || typeof entry.source_url !== "string" || typeof date !== "string") {
-      console.warn("Guiltless nutrition cache record is invalid.", { variety });
-      return null;
-    }
-    return { facts, source_url: entry.source_url, scraped_at: date, ...(manual ? { source_kind: "manual" as const } : {}) };
+    if (!fallback.ok) throw new Error(`Manual label lookup failed (HTTP ${fallback.status}).`);
+    const fallbackRows: unknown = await fallback.json();
+    if (!Array.isArray(fallbackRows)) throw new Error("Manual label lookup returned invalid records.");
+    row = fallbackRows[0];
+    manual = true;
+  }
+  if (typeof row !== "object" || row === null) return null;
+  const entry = row as Record<string, unknown>;
+  const facts = parseNutritionFacts(entry.facts, variety);
+  const date = manual ? entry.updated_at : entry.scraped_at;
+  if (!facts || typeof entry.source_url !== "string" || typeof date !== "string") {
+    throw new Error(`Guiltless nutrition cache record is invalid for ${variety}.`);
+  }
+  return { facts, source_url: entry.source_url, scraped_at: date, ...(manual ? { source_kind: "manual" as const } : {}) };
+}
+
+export async function loadCachedNutritionRecord(env: NutritionEnvironment, variety: GuiltlessVariety, allowManual = true): Promise<CachedNutrition | null> {
+  try {
+    return await readNutritionRecord(env, variety, allowManual);
   } catch (error) {
     console.warn("Guiltless nutrition cache lookup failed.", error);
     return null;
   }
+}
+
+export async function lookupGuiltlessNutrition(env: NutritionEnvironment, ...texts: string[]): Promise<{
+  varieties: string[]; variety: string | null; nutrition: CachedNutrition | null; status: "available" | "missing" | "unselected"; discoveryWarning: boolean;
+}> {
+  const varieties = await listGuiltlessVarieties(env);
+  let products: DiscoveredProduct[] = [];
+  let discoveryWarning = false;
+  try {
+    products = await discoverGuiltlessProducts();
+  } catch (error) {
+    console.error("Could not discover Guiltless products for label lookup.", error);
+    discoveryWarning = true;
+  }
+  for (const product of products) {
+    if (!varieties.some((name) => name.toLowerCase() === product.variety.toLowerCase())) varieties.push(product.variety);
+  }
+  const variety = resolveCatalogVariety(varieties, ...texts);
+  if (!variety) return { varieties, variety: null, nutrition: null, status: "unselected", discoveryWarning };
+  const live = await readNutritionRecord(env, variety, false);
+  if (live) return { varieties, variety, nutrition: live, status: "available", discoveryWarning };
+
+  const matches = products.filter((product) => product.variety.toLowerCase() === variety.toLowerCase());
+  let facts: NutritionFacts | null = null;
+  const url = env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL;
+  if (!url || !env.SUPABASE_SERVICE_ROLE_KEY) throw new Error("Guiltless label storage is not configured.");
+  const headers = dbHeaders(env.SUPABASE_SERVICE_ROLE_KEY);
+  if (matches.length) {
+    const register = await fetch(`${url}/rest/v1/guiltless_snack_varieties?on_conflict=variety`, {
+      method: "POST", headers: { ...headers, Prefer: `resolution=${matches.length === 1 ? "merge" : "ignore"}-duplicates,return=minimal` },
+      body: JSON.stringify({ variety, ...(matches.length === 1 ? { product_url: matches[0].url } : {}) }), signal: AbortSignal.timeout(8_000),
+    });
+    if (!register.ok) throw new Error(`Could not register the Guiltless variety (HTTP ${register.status}).`);
+  }
+  if (matches.length === 1) {
+    const product = { ...matches[0], variety };
+    try {
+      facts = await extractSyncedLabel(env, product);
+    } catch (error) {
+      console.error("On-demand Guiltless label lookup failed.", { variety, error });
+    }
+    if (facts) {
+      const saved = await fetch(`${url}/rest/v1/${TABLE}?on_conflict=variety`, {
+        method: "POST", headers: { ...headers, Prefer: "resolution=ignore-duplicates,return=minimal" },
+        body: JSON.stringify({ variety, source_url: product.url, facts, scraped_at: new Date().toISOString() }),
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (!saved.ok) throw new Error(`Could not save the Guiltless label (HTTP ${saved.status}).`);
+      const savedLabel = await readNutritionRecord(env, variety, false);
+      if (!savedLabel) throw new Error("The Guiltless label could not be read after saving.");
+      return { varieties, variety, nutrition: savedLabel, status: "available", discoveryWarning };
+    }
+  } else {
+    console.warn("Could not uniquely locate an official Guiltless product for label lookup.", { variety, matches: matches.length });
+  }
+  const fallback = await readNutritionRecord(env, variety);
+  return { varieties, variety, nutrition: fallback, status: fallback && !fallback.source_kind ? "available" : "missing", discoveryWarning };
 }
 
 export async function loadCachedNutrition(env: NutritionEnvironment, variety: GuiltlessVariety): Promise<NutritionFacts | null> {
