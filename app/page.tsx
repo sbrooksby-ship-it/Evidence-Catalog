@@ -28,6 +28,7 @@ import GlassEvidenceFolder from "./components/glass-evidence-folder";
 import EvidenceChainPanel from "./components/evidence-chain-panel";
 import ReviewPackageForm from "./components/review-package-form";
 import { PRODUCT_REGISTRY, productCategory } from "../product-registry";
+import { resolveVariety } from "../conventional-food";
 import { parseAuditReady } from "./components/audit-ready";
 import ClaimPipeline from "./components/claim-pipeline";
 import RecentClaimsSidebar from "./components/recent-claims-sidebar";
@@ -492,18 +493,20 @@ export default function MarketingWorkspace() {
   }, [signedInEmail]);
 
   const catalogText = (claim.trim() || chatInput.trim()).slice(0, 600);
+  const catalogVariety = productCategory(claimProduct) === "conventional_food"
+    ? resolveVariety(catalogQuery, ...chatMessages.filter((message) => message.role === "user").map((message) => message.content).reverse()) : null;
   useEffect(() => {
     setCatalogMatches([]);
     if (!signedInEmail || catalogQuery.length < 8 || !claimProduct) return;
     let active = true;
     void (async () => {
       try {
-        const response = await fetch(`/api/claim-pipeline?match=1&sku=${encodeURIComponent(claimProduct)}&q=${encodeURIComponent(catalogQuery)}`, { headers: await authenticatedHeaders() });
+        const response = await fetch(`/api/claim-pipeline?match=1&sku=${encodeURIComponent(claimProduct)}&q=${encodeURIComponent(catalogQuery)}${catalogVariety ? `&variety=${encodeURIComponent(catalogVariety)}` : ""}`, { headers: await authenticatedHeaders() });
         if (response.ok && active) setCatalogMatches(parseCatalogMatches(await response.json()));
       } catch { /* the duplicate check is advisory */ }
     })();
     return () => { active = false; };
-  }, [signedInEmail, catalogQuery, claimProduct]);
+  }, [signedInEmail, catalogQuery, claimProduct, catalogVariety]);
 
   async function toggleGoogleSignIn() {
     if (!supabase) {
@@ -1321,34 +1324,6 @@ export default function MarketingWorkspace() {
                 {selectedClaimWarnings.map((warning) => <p key={warning}>{warning}</p>)}
               </section>}
               <EvidenceChainPanel key={selectedClaim.id} supabase={supabase} submissionId={selectedClaim.id} claimStatus={selectedClaim.status} dualTrack={selectedClaim.dual_track} product={selectedClaim.product} showTechnical={reviewAccess} onLabelNutrients={receiveLabelNutrients} selectedSubmissionClaims={selectedSubmissionClaims} onToggleSubmissionClaim={toggleCartClaim} />
-              <div className="fd-dossier-chat">
-                <div className="fd-dossier-chat-heading"><h4><MessageSquare aria-hidden="true" /> Refine with Ivy</h4><span className="fd-chat-count">{threadMessages.length} {threadMessages.length === 1 ? "message" : "messages"}</span></div>
-                <div className="fd-dossier-chat-log" role="log" aria-live="polite" aria-label="Claim audit discussion">
-                  {threadMessages.length === 0 && <p className="fd-thread-empty">Ask the Claims Researcher to clarify a finding or suggest a revision.</p>}
-                  {threadMessages.map((message) => {
-                    const parsed = message.role === "assistant" ? parseDiscussionVariations(message.content, productCategory(selectedClaim.product), selectedFacts) : null;
-                    return <div key={message.id} className={`fd-dossier-message${message.role === "user" ? " is-user" : ""}`}><span>{message.role === "user" ? "You" : "Claims Researcher"}</span><p>{parsed?.text ?? message.content}</p>
-                      {parsed?.variations.map((option, index) => <div className="fd-variation-card" key={index}>
-                        <p>{option.copy}</p><span>Path {option.path} · {option.claim_type}</span>
-                        <SubmissionClaimButton copy={option.copy} selected={selectedSubmissionClaims.includes(option.copy.trim())} onToggle={toggleCartClaim} />
-                      </div>)}
-                    </div>;
-                  })}
-                  {threadSending && <p className="fd-thread-empty" role="status">Preparing a reply…</p>}
-                </div>
-                <form className="fd-thread-compose" onSubmit={sendThreadMessage}>
-                  <label className="fd-sr-only" htmlFor="claim-thread-input">Message Claims Researcher</label>
-                  <textarea id="claim-thread-input" value={threadInput} onChange={(event) => setThreadInput(event.target.value)} maxLength={3000} placeholder="Suggest a revision or ask whether the studies support it…" required />
-                  <button type="submit" disabled={threadSending || !threadInput.trim() || !supabase} aria-label="Send discussion message"><Send aria-hidden="true" /></button>
-                </form>
-                <div className="fd-prompt-chips">
-                  {[
-                    ["Suggest 3 Path C options", "Please suggest three distinct Path C options for this dossier, following the Path C wording rules and using only known product facts."],
-                    ["Make copy more conversational", "Please make the current copy more conversational while keeping it compliant and supported by the dossier."],
-                    ["Check capsule label fit", "Please check whether this copy fits the capsule label and known product facts, and flag anything that does not."],
-                  ].map(([label, prompt]) => <button className="fd-path-c-request" type="button" key={label} disabled={threadSending || !supabase || selectedClaim.status !== "completed"} onClick={() => void sendThreadTurn(prompt)}>{label}</button>)}
-                </div>
-              </div>
               <details className="fd-dossier-details">
                 <summary>Study and dossier details</summary>
                 <dl className="fd-dossier-properties">
@@ -1401,6 +1376,34 @@ export default function MarketingWorkspace() {
               {selectedClaim.status === "completed"
                 ? <ReviewPackageForm key={selectedClaim.id} defaultName={signedInName} defaultDepartment={teams.find((team) => team !== "Admin") ?? ""} submissionId={selectedClaim.id} track={selectedClaim.dual_track} product={selectedClaim.product} storedFacts={selectedFacts} headers={authenticatedHeaders} selectedSubmissionClaims={selectedSubmissionClaims} onRemoveClaim={(copy) => removeCartClaims([copy])} onAddClaims={addCartClaims} onRemoveClaims={removeCartClaims} />
                 : <div className="fd-review-package"><h4>Send Submission Form</h4><p>{selectedClaim.status === "failed" ? "The dossier could not be completed. Retry the study search before sending it for review." : "The dossier is still being prepared. Review options will appear here when the results are ready."}</p></div>}
+              <div className="fd-dossier-chat">
+                <div className="fd-dossier-chat-heading"><h4><MessageSquare aria-hidden="true" /> Refine with Ivy</h4><span className="fd-chat-count">{threadMessages.length} {threadMessages.length === 1 ? "message" : "messages"}</span></div>
+                <div className="fd-dossier-chat-log" role="log" aria-live="polite" aria-label="Claim audit discussion">
+                  {threadMessages.length === 0 && <p className="fd-thread-empty">Ask the Claims Researcher to clarify a finding or suggest a revision.</p>}
+                  {threadMessages.map((message) => {
+                    const parsed = message.role === "assistant" ? parseDiscussionVariations(message.content, productCategory(selectedClaim.product), selectedFacts) : null;
+                    return <div key={message.id} className={`fd-dossier-message${message.role === "user" ? " is-user" : ""}`}><span>{message.role === "user" ? "You" : "Claims Researcher"}</span><p>{parsed?.text ?? message.content}</p>
+                      {parsed?.variations.map((option, index) => <div className="fd-variation-card" key={index}>
+                        <p>{option.copy}</p><span>Path {option.path} · {option.claim_type}</span>
+                        <SubmissionClaimButton copy={option.copy} selected={selectedSubmissionClaims.includes(option.copy.trim())} onToggle={toggleCartClaim} />
+                      </div>)}
+                    </div>;
+                  })}
+                  {threadSending && <p className="fd-thread-empty" role="status">Preparing a reply…</p>}
+                </div>
+                <form className="fd-thread-compose" onSubmit={sendThreadMessage}>
+                  <label className="fd-sr-only" htmlFor="claim-thread-input">Message Claims Researcher</label>
+                  <textarea id="claim-thread-input" value={threadInput} onChange={(event) => setThreadInput(event.target.value)} maxLength={3000} placeholder="Suggest a revision or ask whether the studies support it…" required />
+                  <button type="submit" disabled={threadSending || !threadInput.trim() || !supabase} aria-label="Send discussion message"><Send aria-hidden="true" /></button>
+                </form>
+                <div className="fd-prompt-chips">
+                  {[
+                    ["Suggest 3 Path C options", "Please suggest three distinct Path C options for this dossier, following the Path C wording rules and using only known product facts."],
+                    ["Make copy more conversational", "Please make the current copy more conversational while keeping it compliant and supported by the dossier."],
+                    ["Check capsule label fit", "Please check whether this copy fits the capsule label and known product facts, and flag anything that does not."],
+                  ].map(([label, prompt]) => <button className="fd-path-c-request" type="button" key={label} disabled={threadSending || !supabase || selectedClaim.status !== "completed"} onClick={() => void sendThreadTurn(prompt)}>{label}</button>)}
+                </div>
+              </div>
             </div>
           </div>
         </section>}

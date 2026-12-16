@@ -3,7 +3,7 @@ import { isConventionalFood } from "./product-registry";
 import { hasProductIdentity, pathCRulesFor, prohibitedCopyTerms } from "./compliance-policy";
 import { parseStudySources } from "./app/components/dossier-utils";
 import { REVIEW_HEADERS } from "./review-package";
-import { conventionalClaimPath, detectVarieties, parseNutritionFacts } from "./conventional-food";
+import { conventionalClaimPath, detectVarieties, parseNutritionFacts, resolveVariety } from "./conventional-food";
 import { classifyConventionalCopy } from "./guiltless-nutrition";
 
 type Team = "Marketing" | "R&D" | "Compliance" | "IA" | "Admin";
@@ -198,16 +198,15 @@ export function claimOverlap(input: string, existing: string): number {
   return shared < 2 ? 0 : shared / Math.min(a.size, b.size);
 }
 
-const GUILTLESS_VARIETIES = ["Apples", "Bananas", "Strawberries", "Peaches", "Pineapple", "Mango", "Mixed Berry"];
-
 async function catalogMatches(env: Environment, actor: Actor, sku: string, text: string, variety: string | null = null): Promise<Record<string, unknown>[]> {
   const terms = Array.from(keywords(text)).sort((a, b) => b.length - a.length).slice(0, 4);
   if (terms.length < 2) return [];
+  const resolvedVariety = isConventionalFood(sku) ? resolveVariety(variety || "", text) : null;
   const rows = requireRows(await db(env, query("claim_items", {
     select: "id,item_code,path_type,status,proposed_copy,assigned_team,review_packages!inner(sku,package_code,submitter_email)",
     "review_packages.sku": `eq.${sku}`,
     // Guiltless Snacks references match the discussed fruit or are brand-wide ("All"); otherwise only brand-wide ones apply.
-    ...(isConventionalFood(sku) ? { variety: variety && GUILTLESS_VARIETIES.includes(variety) ? `in.(${variety},All)` : "eq.All" } : {}),
+    ...(isConventionalFood(sku) ? { variety: resolvedVariety ? `in.(${resolvedVariety},All)` : "eq.All" } : {}),
     status: "in.(approved,rd_review,compliance_review,ia_review,revisions_requested)",
     or: `(${terms.map((term) => `proposed_copy.ilike.*${term}*`).join(",")})`,
     order: "stage_entered_at.desc", limit: "5",

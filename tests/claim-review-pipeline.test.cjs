@@ -671,6 +671,21 @@ test("Guiltless Snacks is a conventional food isolated from supplement rules", (
   assert.ok(food.conventionalHeadlineIssues("Great supplement for you", null).length);
 });
 
+test("fruit variety resolution accepts aliases without guessing between different fruits", () => {
+  const { resolveVariety, detectVarieties } = require("../conventional-food.ts");
+  for (const [text, expected] of [
+    ["banana", "Bananas"], ["bananas", "Bananas"], ["bannana", "Bananas"],
+    ["mango", "Mango"], ["mangos", "Mango"], ["mangoes", "Mango"],
+    ["strawberry", "Strawberries"], ["strawberries", "Strawberries"],
+    ["pineapple", "Pineapple"], ["pineapples", "Pineapple"],
+    ["apple", "Apples"], ["apples", "Apples"], ["peach", "Peaches"], ["peaches", "Peaches"],
+    ["mixed berry", "Mixed Berry"], ["berry", "Mixed Berry"],
+  ]) assert.equal(resolveVariety(text), expected, text);
+  assert.deepEqual(detectVarieties("pineapple and strawberry"), ["Strawberries", "Pineapple"]);
+  assert.equal(resolveVariety("banana or mango", "banana"), null);
+  assert.equal(resolveVariety("no fruit named", "bannana"), "Bananas");
+});
+
 test("stored food label rows produce threshold candidates and conservative routes", () => {
   const { parseNutritionFacts, nutritionClaimCandidates, conventionalClaimPath, screenConventionalClaim } = require("../conventional-food.ts");
   const facts = parseNutritionFacts({ serving_size: "1 bag", nutrients: [
@@ -706,6 +721,7 @@ test("Ivy proactively surfaces stored label candidates only for the selected var
   const originalFetch = global.fetch;
   let prompt = "";
   const loaded = [];
+  const ragVarieties = [];
   global.fetch = async (url, init = {}) => {
     const target = String(url);
     if (target.includes("/auth/v1/user")) return Response.json({ email: "alex@example.test", email_confirmed_at: stage, app_metadata: { provider: "google", providers: ["google"] } });
@@ -715,7 +731,7 @@ test("Ivy proactively surfaces stored label candidates only for the selected var
         source_url: "https://example.test/mango", scraped_at: stage }]);
     }
     if (target.includes("batchEmbedContents")) return Response.json({ embeddings: [{ values: Array(768).fill(1) }] });
-    if (target.includes("/rpc/match_review_decisions")) return Response.json([]);
+    if (target.includes("/rpc/match_review_decisions")) { ragVarieties.push(JSON.parse(init.body).p_variety); return Response.json([]); }
     if (target.includes("generateContent")) {
       prompt = JSON.parse(init.body).systemInstruction.parts[0].text;
       return Response.json({ candidates: [{ content: { parts: [{ text: "Try a fruit-forward idea.\n[AUDIT_READY: Real freeze-dried fruit]" }] } }] });
@@ -736,10 +752,15 @@ test("Ivy proactively surfaces stored label candidates only for the selected var
     assert.match(result.reply, /101\.60\(c\)\(2\)/);
     assert.match(prompt, /Label-threshold candidates/);
     assert.equal(loaded.length, 1);
+    const banana = await send("Let's try bannana.");
+    assert.equal(banana.status, 200);
+    assert.match(loaded[1], /variety=eq.Bananas/);
+    assert.equal(ragVarieties.at(-1), "Bananas");
     const ambiguous = await send("Mango or Bananas?");
     assert.equal(ambiguous.status, 200);
     assert.doesNotMatch((await ambiguous.json()).reply, /stored Mango label suggests/);
-    assert.equal(loaded.length, 1);
+    assert.equal(loaded.length, 2);
+    assert.equal(ragVarieties.at(-1), null);
   } finally { global.fetch = originalFetch; }
 });
 

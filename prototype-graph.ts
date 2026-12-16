@@ -1,4 +1,5 @@
 import { qualifyingNutrients, type LabelNutrient } from "./supplement-nutrients";
+import type { CachedNutrition } from "./guiltless-nutrition";
 export type ReviewStatus = "unverified" | "approved" | "rejected";
 export type NodeType = "MarketingClaim" | "Outcome" | "Study" | "Ingredient" | "Population" | "Product";
 export type RelationType = "ASSERTS_OUTCOME" | "MEASURED_OUTCOME" | "TESTED_INGREDIENT" | "EVALUATED_POPULATION" | "HAS_LABEL_INGREDIENT";
@@ -65,6 +66,8 @@ export interface GraphInput {
   panels: LabelPanel[];
   studies: StudyFacts[];
   labelIngredientsOnly?: boolean;
+  conventionalVariety?: string | null;
+  conventionalNutrition?: CachedNutrition | null;
 }
 
 export function isAllowedReviewer(email: string, domain: string | undefined, allowlist: string | undefined): boolean {
@@ -135,7 +138,10 @@ export function buildPrototypeGraph(input: GraphInput): { nodes: GraphNode[]; ed
   };
   const claim = addNode("MarketingClaim", input.claim, { population: input.claimPopulation }, null);
   const labelWarnings = Array.from(new Set(input.panels.flatMap((panel) => panel.verification_warning ? [panel.verification_warning] : [])));
-  const product = addNode("Product", input.product, { product_page_url: input.productUrl, ...(labelWarnings.length ? { label_warnings: labelWarnings } : {}) }, input.productUrl);
+  const product = addNode("Product", input.product, { product_page_url: input.productUrl,
+    ...(input.conventionalVariety !== undefined ? { product_category: "conventional_food", variety: input.conventionalVariety,
+      nutrition: input.conventionalNutrition ?? null } : {}),
+    ...(labelWarnings.length ? { label_warnings: labelWarnings } : {}) }, input.productUrl);
   const labelEdges = new Map<string, GraphEdge>();
   const labelNodes = new Map<string, GraphNode>();
   for (const outcome of Array.from(new Set(input.claimOutcomes))) {
@@ -172,6 +178,18 @@ export function buildPrototypeGraph(input: GraphInput): { nodes: GraphNode[]; ed
       const normalized = ingredientKey(ingredient.name);
       const node = entity("Ingredient", ingredient.name);
       if (!labelNodes.has(normalized)) labelNodes.set(normalized, node);
+    }
+  }
+  if (input.conventionalNutrition) {
+    const { facts, source_url: sourceUrl } = input.conventionalNutrition;
+    for (const [name, percentDv] of Object.entries(facts.dv)) {
+      const row = facts.nutrients?.find((nutrient) => ingredientKey(nutrient.nutrient_name) === ingredientKey(name));
+      const dose = [row?.amount !== null && row?.amount !== undefined && row.unit ? `${row.amount} ${row.unit}` : null, `${percentDv}% DV`].filter(Boolean).join(", ");
+      const node = entity("Ingredient", name);
+      const observation = { panel: `${facts.variety} Nutrition Facts`, serving_size: facts.serving_size,
+        blend_total: null, proprietary_blend: null, form: null, ingredient_dose: dose, source_url: sourceUrl };
+      addEdge(product, node, "HAS_LABEL_INGREDIENT", { ...observation, label_observations: [observation] }, sourceUrl);
+      labelNodes.set(ingredientKey(name), node);
     }
   }
   for (const study of input.studies) {
@@ -239,7 +257,10 @@ export function graphWarnings(nodes: GraphNode[], edges: GraphEdge[]): string[] 
         : []);
   });
   const labelIngredientCount = new Set(labels.map((label) => label.target_id)).size;
-  if (!labels.length) warnings.add("No usable public label ingredients were extracted; the product link is unknown.");
+  const conventional = Array.from(activeNodes.values()).some((node) => node.node_type === "Product" && node.properties.product_category === "conventional_food");
+  if (!labels.length) warnings.add(conventional
+    ? "No usable variety-specific Nutrition Facts were available; verify the label before relying on nutrient claims."
+    : "No usable public label ingredients were extracted; the product link is unknown.");
   const panelImages = new Map<string, Set<string>>();
   for (const label of labels) {
     if (typeof label.properties.panel !== "string" || !label.source_url) continue;
@@ -256,7 +277,7 @@ export function graphWarnings(nodes: GraphNode[], edges: GraphEdge[]): string[] 
   if (labels.some((e) => e.properties.proprietary_blend !== true && !e.properties.ingredient_dose)) {
     warnings.add("An ingredient dose was not extracted from the label; verify whether it is undisclosed or unreadable.");
   }
-  if (labels.some((e) => !e.properties.serving_size || !e.properties.blend_total || !e.properties.form)) {
+  if (!conventional && labels.some((e) => !e.properties.serving_size || !e.properties.blend_total || !e.properties.form)) {
     warnings.add("Serving size, blend weight, or form is missing from at least one extracted label; verify the source.");
   }
   if (!studies.length) warnings.add("No matching study was retrieved; evidence links are missing.");

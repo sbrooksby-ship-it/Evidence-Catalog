@@ -19,9 +19,9 @@ export interface NutritionFacts {
 }
 
 const VARIETY_PATTERNS: Array<[GuiltlessVariety, RegExp]> = [
-  ["Mixed Berry", /\bmixed[-\s]+berr(?:y|ies)\b/i],
+  ["Mixed Berry", /\b(?:mixed[-\s]+)?berr(?:y|ies)\b/i],
   ["Apples", /\bapples?\b/i],
-  ["Bananas", /\bbananas?\b/i],
+  ["Bananas", /\b(?:bananas?|bannanas?)\b/i],
   ["Strawberries", /\bstrawberr(?:y|ies)\b/i],
   ["Peaches", /\bpeach(?:es)?\b/i],
   ["Pineapple", /\bpineapples?\b/i],

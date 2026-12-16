@@ -143,13 +143,19 @@ test("submission selections synchronize across summary buttons and cart, includi
   const form = () => renderToStaticMarkup(React.createElement(ReviewPackageForm, {
     ...cartProps, selectedSubmissionClaims: selected, submissionId: "id", track, headers: async () => ({}),
   }));
-  assert.equal((summary().match(/\+ Add to Submission/g) || []).length, 3);
+  const headers = () => [...summary().matchAll(/<div class="gp-copy-header">([\s\S]*?)<\/div>/g)].map((match) => match[1]);
+  assert.equal(headers().length, 3);
+  assert.match(headers()[0], /Option 1 · Path C.*Add A simple daily ritual to submission/);
+  assert.match(headers()[1], /General Wellness \/ Puffery · Path C.*Add An easy adventure to submission/);
+  assert.match(headers()[2], /Option 2 · Path A.*Add Supports digestion to submission/);
   SubmissionClaimButton({ copy: track.path_c.copy, selected: false, onToggle: toggle }).props.onClick();
   selected = addSubmissionClaims(selected, parsePastedSubmissionClaims("Supports digestion\r\n Supports digestion \n"));
   assert.equal(selected.length, 2);
   assert.equal(parsePastedSubmissionClaims("x".repeat(501)), null);
   assert.equal(parsePastedSubmissionClaims("\n  "), null);
   assert.match(summary(), /✓ Added/);
+  assert.match(headers()[0], /aria-pressed="true".*✓ Added/);
+  assert.match(headers()[1], /aria-pressed="false".*\+ Add to Submission/);
   assert.match(form(), /2 selected/);
   assert.match(form(), /Path A · Structure\/Function Claim/);
   assert.match(form(), /Remove Supports digestion from submission/);
@@ -159,6 +165,23 @@ test("submission selections synchronize across summary buttons and cart, includi
   assert.match(form(), /1 selected/);
   toggle("Supports digestion");
   assert.match(form(), /0 selected/);
+});
+
+test("unavailable and withheld marketing copy has no submission button", () => {
+  const track = { path_a: { copy: "Supports digestion", why: "Check dose." },
+    path_c: { copy: "Product label facts could not be verified.", why: "Review the label." },
+    path_c_status: "label_unavailable", general_sources: [], general_search_status: "completed" };
+  const render = (value) => renderToStaticMarkup(React.createElement(DualTrackOptions, {
+    track: value, graph: null, product: "Fruits", onToggleSubmissionClaim: () => {},
+  }));
+  for (const value of [
+    track,
+    { ...track, path_c_status: "copy_unavailable" },
+    { ...track, path_c_status: "available", path_c: { copy: "Vibrant fruit capsules", why: "Old copy." } },
+  ]) {
+    const firstHeader = render(value).match(/<div class="gp-copy-header">([\s\S]*?)<\/div>/)[1];
+    assert.doesNotMatch(firstHeader, /fd-add-submission/);
+  }
 });
 
 test("marketing options classify each claim and route against the matching label", () => {
@@ -1249,6 +1272,104 @@ test("claim audits automatically generate and link an unverified evidence graph"
     assert.doesNotMatch(graphWarnings(saved.p_nodes, saved.p_edges).join("\n"), /chain is incomplete/);
     assert.ok(saved.p_nodes.every((node) => !("review_status" in node)));
     assert.equal(saved.p_label.image_urls[0], "https://balanceofnature.com/cdn/shop/facts.jpg");
+  } finally { global.fetch = originalFetch; }
+});
+
+test("food research plan keeps missing and ambiguous labels unverified", async () => {
+  const originalFetch = global.fetch;
+  const lookups = [];
+  global.fetch = async (url) => {
+    lookups.push(String(url));
+    return Response.json([]);
+  };
+  try {
+    const env = { SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test", GEMINI_API_KEY: "test" };
+    const missing = await prepareClaimResearch(env, "Peach: high in fiber", "Guiltless Snacks");
+    assert.equal(missing.conventional_variety, "Peaches");
+    assert.equal(missing.conventional_nutrition, null);
+    assert.deepEqual(missing.panels, []);
+    assert.match(lookups[0], /variety=eq.Peaches/);
+    const ambiguous = await prepareClaimResearch(env, "Bananas or mangoes", "Guiltless Snacks");
+    assert.equal(ambiguous.conventional_variety, null);
+    assert.equal(ambiguous.conventional_nutrition, null);
+    assert.equal(lookups.length, 1);
+    await assert.rejects(prepareClaimResearch(env, "A claim", "Unknown"), /selected product is not supported/);
+  } finally { global.fetch = originalFetch; }
+});
+
+test("food audit resolves the prompt variety for nutrition, study search, graph and approved precedent", async () => {
+  const originalFetch = global.fetch;
+  const calls = [];
+  const background = [];
+  const claimId = "11111111-1111-4111-8111-111111111111";
+  global.fetch = async (url, init = {}) => {
+    const target = String(url);
+    calls.push({ target, init });
+    if (target.includes("/claim_submissions") && init.method === "PATCH") {
+      const body = JSON.parse(init.body);
+      return Response.json(body.status === "processing" ? [{ id: claimId, proposed_claim: "A good source of fiber",
+        topic_title: "Fiber snack", product: "Guiltless Snacks", dual_track: { marketing_context: "I want a bannana snack claim." } }] : [{ id: claimId }]);
+    }
+    if (target.includes("/guiltless_nutrition_facts?")) return Response.json([{ facts: { dv: { "dietary fiber": 11 }, added_sugars_g: 0 },
+      source_url: "https://example.test/banana-label", scraped_at: "2026-01-01T00:00:00Z" }]);
+    if (target.includes("batchEmbedContents")) return Response.json({ embeddings: JSON.parse(init.body).requests.map((item) => ({ values: Array(item.outputDimensionality).fill(1) })) });
+    if (target.includes(":generateContent")) {
+      const prompt = JSON.parse(init.body).contents[0].parts[0].text;
+      let result;
+      if (prompt.startsWith("Choose 1 to 4")) result = { terms: ["dietary fiber"] };
+      else if (prompt.startsWith("Extract candidate graph facts")) result = { claim_outcomes: [], claim_population: null, studies: [] };
+      else if (prompt.startsWith("You are a senior FDA conventional-food")) {
+        assert.match(prompt, /"variety":"Bananas"/);
+        result = { topic_title: "Fiber Snack", ai_evaluation: "Review label and evidence.",
+          dual_track: { path_c: { copy: "Bananas: good source of fiber", why: "Check the label." }, path_a: { copy: "A good source of fiber", why: "Check the label." } } };
+      } else if (prompt.startsWith("You are an advertising copywriter")) result = { options: [
+        { copy: "Bananas: good source of fiber", why: "Check the label." },
+        { copy: "A crunchy snack for your day", why: "A snack idea." },
+        { copy: "Real freeze-dried fruit", why: "A food identity idea." },
+      ] };
+      else if (prompt.startsWith("Screen Path C headline candidates")) result = { accepted: JSON.parse(prompt.split("\nCandidates: ")[1]).map(() => true) };
+      else if (prompt.startsWith("Repair only these failed")) result = { options: [] };
+      else throw new Error(`Unexpected Gemini prompt: ${prompt.slice(0, 60)}`);
+      return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(result) }] } }] });
+    }
+    if (target.endsWith("/v2/search")) return Response.json({ data: { web: [] } });
+    if (target.includes("/claim_items?")) return Response.json([{ proposed_copy: "Bananas: good source of fiber" }]);
+    if (target.includes("/rpc/prototype_create_graph") || target.includes("/rest/v1/prototype_claim_graphs") && init.method === "POST") return new Response(null, { status: 204 });
+    if (target.includes("/rpc/") || target.includes("/rest/v1/")) return Response.json([]);
+    throw new Error(`Unexpected request: ${target}`);
+  };
+  try {
+    let acked = false;
+    await worker.queue({ messages: [{ body: { submissionId: claimId }, attempts: 1, ack: () => { acked = true; }, retry: () => assert.fail("unexpected retry") }] }, {
+      SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test",
+      FIRECRAWL_API_KEY: "test", GEMINI_API_KEY: "test",
+    }, { waitUntil: (promise) => background.push(promise) });
+    await Promise.all(background);
+    assert.ok(acked);
+    assert.ok(calls.some(({ target }) => target.includes("guiltless_nutrition_facts?variety=eq.Bananas")));
+    assert.ok(calls.some(({ target }) => target.includes("/claim_items?") && new URL(target).searchParams.get("variety") === "in.(Bananas,All)"));
+    const searches = calls.filter(({ target }) => target.endsWith("/v2/search")).map(({ init }) => JSON.parse(init.body).query);
+    assert.equal(searches.length, 2);
+    assert.ok(searches.every((query) => query.includes('"Bananas"')));
+    const graph = JSON.parse(calls.find(({ target }) => target.includes("/rpc/prototype_create_graph")).init.body);
+    const product = graph.p_nodes.find((node) => node.node_type === "Product");
+    assert.equal(product.properties.product_category, "conventional_food");
+    assert.equal(product.properties.nutrition.facts.dv["dietary fiber"], 11);
+    assert.ok(graph.p_edges.some((edge) => edge.relation_type === "HAS_LABEL_INGREDIENT" && edge.properties.ingredient_dose === "11% DV"));
+    const completion = calls.filter(({ target, init }) => target.includes("/claim_submissions") && init.method === "PATCH")
+      .map(({ init }) => JSON.parse(init.body)).find((body) => body.status === "completed");
+    assert.equal(completion.dual_track.conventional_variety, "Bananas");
+    assert.equal(completion.dual_track.path_c_status, "available");
+    assert.equal(completion.dual_track.path_c.path, "C");
+    assert.doesNotMatch(completion.ai_evaluation, /Evidence chain generation failed/);
+    const summary = renderToStaticMarkup(React.createElement(EvidenceChainPanel, { supabase: null, submissionId: claimId,
+      claimStatus: "completed", dualTrack: completion.dual_track, product: "Guiltless Snacks" }));
+    assert.match(summary, /Bananas Nutrition Facts: dietary fiber 11% DV/);
+    assert.doesNotMatch(summary, /Label facts could not be read/);
+    const form = renderToStaticMarkup(React.createElement(ReviewPackageForm, { ...cartProps, submissionId: claimId,
+      track: completion.dual_track, product: "Guiltless Snacks", storedFacts: completion.dual_track.conventional_nutrition.facts,
+      selectedSubmissionClaims: [completion.dual_track.path_c.copy], headers: async () => ({}) }));
+    assert.match(form, /Path C · Nutrient Content Claim/);
   } finally { global.fetch = originalFetch; }
 });
 

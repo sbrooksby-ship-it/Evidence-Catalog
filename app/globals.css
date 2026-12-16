@@ -676,13 +676,15 @@ h1 { font-family: var(--font-newsreader), Georgia, serif; font-size: clamp(36px,
 .gp-copy-card { min-width: 0; padding: 16px; border: 1px solid; border-radius: 10px; }
 .gp-copy-general { border-color: #b7d7bb; background: #f6fbf5; }
 .gp-copy-targeted { border-color: #ead09b; background: #fffaf0; }
-.gp-copy-card .gp-copy-kicker { display: inline-block; margin: 0 0 6px; padding: 4px 8px; border-radius: 999px; color: #3b5243; background: #e4eee6; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
-.gp-embedded .gp-copy-card h4 { margin: 0; color: #253b2d; font: 700 15px var(--font-inter), sans-serif; }
+.gp-copy-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid rgba(74, 124, 89, .25); }
+.gp-copy-card .gp-copy-header .gp-copy-kicker { display: inline-block; margin: 0; padding: 4px 8px; border-radius: 999px; color: #3b5243; background: #e4eee6; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.gp-embedded .gp-copy-header .fd-add-submission { margin: 0 0 0 auto; }
+.gp-embedded .gp-copy-card h4 { margin: 10px 0 0; color: #253b2d; font: 700 15px var(--font-inter), sans-serif; }
 .gp-embedded .gp-copy-card.gp-copy-targeted h4 { color: #694811; }
 .gp-copy-card .gp-copy-type { margin: 4px 0 0; color: #64736a; font-size: 11px; }
 .gp-copy-card .gp-copy-headline { margin: 14px 0 10px; color: #26342b; font: 500 18px/1.35 var(--font-newsreader), Georgia, serif; overflow-wrap: anywhere; }
-.gp-copy-card .gp-copy-alt { margin-top: 12px; padding-top: 4px; border-top: 1px solid rgba(74, 124, 89, 0.25); }
-.gp-copy-card .gp-copy-alt .gp-copy-type { display: inline-block; padding: 3px 7px; border-radius: 999px; background: #e4eee6; }
+.gp-copy-card .gp-copy-alt { margin-top: 12px; }
+.gp-copy-card .gp-copy-alt .gp-copy-type { display: inline-block; margin: 0; padding: 3px 7px; border-radius: 999px; background: #e4eee6; }
 .gp-copy-card .gp-copy-headline-alt { margin-top: 10px; }
 .gp-alternatives { margin-top: 12px; color: #315d49; font-size: 12px; }
 .gp-alternatives > summary { cursor: pointer; font-weight: 700; }
@@ -939,7 +941,7 @@ h1 { font-family: var(--font-newsreader), Georgia, serif; font-size: clamp(36px,
 .fd-recommended-claim button { justify-self: start; padding: 8px 14px; border: 0; border-radius: 8px; background: var(--fd-green, #1f3a2e); color: #fff; font-size: 11px; font-weight: 700; cursor: pointer; }
 
 /* Refine with Ivy card */
-.fd-dossier-evidence .fd-dossier-chat { padding: 18px; background: #fff; border: 1px solid #d9dfd6; border-radius: 14px; box-shadow: 0 4px 18px #1f3a2e10; }
+.fd-dossier-actions .fd-dossier-chat { padding: 18px; background: #fff; border: 1px solid #d9dfd6; border-radius: 14px; box-shadow: 0 4px 18px #1f3a2e10; }
 .fd-dossier-chat-heading h4 { font: 500 18px var(--font-newsreader), Georgia, serif; color: #1f3a2e; }
 .fd-chat-count { padding: 3px 9px; border-radius: 99px; background: #e3ede4; color: #1f3a2e !important; font-weight: 700; }
 .fd-dossier-chat-log { max-height: 320px; min-height: 120px; }
@@ -998,7 +1000,7 @@ h1 { font-family: var(--font-newsreader), Georgia, serif; font-size: clamp(36px,
   border: 1px solid rgba(255, 255, 255, .7);
   background: rgba(255, 255, 255, .55);
 }
-.fd-dossier-evidence .fd-dossier-chat {
+.fd-dossier-actions .fd-dossier-chat {
   border: 1px solid rgba(255, 255, 255, .7);
   background: rgba(255, 255, 255, .75);
   -webkit-backdrop-filter: blur(24px);
@@ -1029,7 +1031,7 @@ h1 { font-family: var(--font-newsreader), Georgia, serif; font-size: clamp(36px,
 .rd-portal-trigger:hover { border-color: rgba(255, 255, 255, .9); background: rgba(255, 255, 255, .95); }
 
 /* More transparent glass: let the silk backdrop show through */
-.fd-panel, .fd-stats, .fd-draft, .fd-review-package, .fd-dossier-evidence .fd-dossier-chat {
+.fd-panel, .fd-stats, .fd-draft, .fd-review-package, .fd-dossier-actions .fd-dossier-chat {
   border-color: rgba(255, 255, 255, .6);
   background: linear-gradient(160deg, rgba(255, 255, 255, .55), rgba(255, 255, 255, .32));
   -webkit-backdrop-filter: blur(22px) saturate(1.15);
@@ -1367,7 +1369,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   outline: 2px solid var(--olive);
   outline-offset: 2px;
 }
-.fd-workspace .fd-panel, .fd-workspace .fd-stats, .fd-dossier-evidence .fd-dossier-chat,
+.fd-workspace .fd-panel, .fd-workspace .fd-stats, .fd-dossier-actions .fd-dossier-chat,
 .gp-summary, .fd-review-package, .ci-modal, .cp-panel, .cp-panel:has(.rq) {
   border: 1.5px solid var(--line);
   background: var(--glass);
@@ -1542,11 +1544,11 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .stage-workspace { position: absolute; width: 1px; height: 1px; overflow: hidden; padding: 0; opacity: 0; transform: none; transition: opacity 850ms cubic-bezier(.22, 1, .36, 1); }
 .fd-workspace.is-started .stage-workspace { position: relative; width: auto; height: auto; overflow: visible; opacity: 1; transform: none; transition-delay: 150ms; }
 .fd-workspace .fd-main { max-width: none; }
-.fd-workspace-tabs-slot { display: flex; justify-content: center; scroll-margin-top: 12px; }
-.fd-workspace-tabs { display: flex; max-width: 100%; gap: 2px; padding: 4px; border: 1px solid #e6e1d6; border-radius: 12px; background: #faf8f5; box-shadow: 0 8px 25px rgba(30, 45, 32, .08); }
-.fd-workspace-tabs button { padding: 10px 16px; border: 0; border-radius: 9px; color: #53665a; background: transparent; font-size: 11px; font-weight: 600; white-space: nowrap; }
-.fd-workspace-tabs button:hover { background: #e6eee7; }
-.fd-workspace-tabs button.is-active, .fd-workspace-tabs button.is-active:hover { color: #fff; background: #3b5243; }
+.fd-workspace-tabs-slot { scroll-margin-top: 12px; }
+.fd-workspace-tabs { display: flex; width: 100%; gap: 2px; overflow-x: auto; border-bottom: 1px solid #e6e1d6; }
+.fd-workspace-tabs button { flex: 0 0 auto; margin-bottom: -1px; padding: 10px 16px; border: 0; border-bottom: 2.5px solid transparent; color: #6b6860; background: transparent; font-size: 11px; font-weight: 500; white-space: nowrap; }
+.fd-workspace-tabs button:hover { color: #3b5243; }
+.fd-workspace-tabs button.is-active, .fd-workspace-tabs button.is-active:hover { border-bottom-color: #3b5243; color: #3b5243; font-weight: 600; }
 .fd-workspace .fd-dossier { margin-top: 16px; }
 .fd-dossier-empty { max-width: 700px; margin: 16px auto 0; padding: 40px 24px; text-align: center; }
 .fd-dossier-empty h2 { margin: 0; color: #3b5243; font-size: 28px; font-weight: 500; }

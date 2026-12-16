@@ -72,6 +72,7 @@ interface AuditClaim {
   product: string | null;
   dual_track: DualTrack | null;
   marketing_context: string | null;
+  conventional_variety: string | null;
 }
 
 interface ScrapedMatch {
@@ -425,6 +426,8 @@ function parseAuditClaim(value: unknown): AuditClaim | null {
     dual_track: parseDualTrack(value.dual_track),
     marketing_context: isRecord(value.dual_track) && typeof value.dual_track.marketing_context === "string"
       ? value.dual_track.marketing_context.slice(0, 3001) : null,
+    conventional_variety: isRecord(value.dual_track) && typeof value.dual_track.conventional_variety === "string"
+      ? value.dual_track.conventional_variety : null,
   };
 }
 
@@ -1495,7 +1498,9 @@ async function gatherEvidenceContext(
           Authorization: `Bearer ${env.FIRECRAWL_API_KEY}`,
         },
         body: JSON.stringify({
-          query: options.researchPlan && options.generalNutrition
+          query: options.researchPlan && isConventionalFood(options.researchPlan.product)
+            ? `"${(options.researchPlan.conventional_variety || "fruit").replace(/["\\]/g, "")}" AND (${(options.generalNutrition ? options.generalTerms || [] : options.researchPlan.outcomes).map((term) => `"${term.replace(/["\\]/g, "")}"`).join(" OR ") || "nutrition"}) AND (nutrition OR fiber OR "whole food" OR study)`
+            : options.researchPlan && options.generalNutrition
             ? singleBottle
               ? `(${options.researchPlan.ingredients.map((term) => `"${term.replace(/["\\]/g, "")}"`).join(" OR ")}) AND (nutrition OR phytonutrients OR antioxidants) AND (review OR study)`
               : `(${options.researchPlan.ingredients.map((term) => `"${term.replace(/["\\]/g, "")}"`).join(" OR ")} OR fruit OR vegetables OR "whole food") AND (${(options.generalTerms || []).map((term) => `"${term.replace(/["\\]/g, "")}"`).join(" OR ")}) AND (nutrition OR phytonutrients OR antioxidants) AND (review OR study)`
@@ -1772,7 +1777,10 @@ async function handleAudit(
 
 function studyPriority(study: StudyFacts, plan: ClaimResearchPlan, claimOutcomes: string[]): number {
   const normalize = (value: string) => value.trim().toLowerCase();
-  const labelNames = new Set(plan.panels.flatMap((panel) => [...panel.ingredients.map((item) => item.name), ...qualifyingNutrients(panel.nutrients).map((item) => item.nutrient_name)].map(normalize)));
+  const labelNames = new Set([
+    ...plan.panels.flatMap((panel) => [...panel.ingredients.map((item) => item.name), ...qualifyingNutrients(panel.nutrients).map((item) => item.nutrient_name)]),
+    ...Object.keys(plan.conventional_nutrition?.facts.dv ?? {}),
+  ].map(normalize));
   const outcomeNames = new Set(claimOutcomes.map(normalize));
   const matched = study.ingredients.some((name) => labelNames.has(normalize(name)))
     && study.outcomes.some((name) => outcomeNames.has(normalize(name)));
@@ -2100,12 +2108,13 @@ async function processAudit(
     let plan: ClaimResearchPlan | undefined;
     let researchError: string | null = null;
     const conventional = isConventionalFood(claim.product);
-    const conventionalVariety = conventional ? resolveVariety(claim.proposed_claim, targetedClaim, claim.marketing_context ?? "") : null;
+    const conventionalVariety = conventional ? resolveVariety(claim.conventional_variety ?? "", claim.proposed_claim, targetedClaim,
+      generalClaim, claim.topic_title ?? "", claim.marketing_context ?? "") : null;
     const conventionalNutrition = conventionalVariety ? await loadCachedNutritionRecord(env, conventionalVariety) : null;
     const conventionalFacts = conventionalNutrition?.facts ?? null;
     try {
-      // The supplement label pipeline reads Supplement Facts panels and never runs for conventional foods.
-      if (!conventional) plan = await prepareClaimResearch(env, targetedClaim, claim.product);
+      plan = await prepareClaimResearch(env, targetedClaim, claim.product, true,
+        conventional ? { variety: conventionalVariety, nutrition: conventionalNutrition } : undefined);
     } catch (error) {
       researchError = error instanceof Error ? error.message : "The label-driven search could not be prepared.";
       console.error("Could not prepare ingredient-driven study search.", { submissionId: recordId, error });
@@ -2278,7 +2287,7 @@ General nutrition search (candidate sources, not proof of product benefit):\n${g
     if (!usablePathC) console.warn("Path C copy did not pass headline format checks.", { submissionId: recordId });
     const title = pathATitle(evaluation.topic_title);
     if (!title) console.warn("Audit did not produce a valid Path A title; it can be generated when the dossier is opened.", { submissionId: recordId });
-    const supplementNutrients = plan ? mergeNutrients(...plan.panels.map((panel) => panel.nutrients)) : [];
+    const supplementNutrients = plan && !conventional ? mergeNutrients(...plan.panels.map((panel) => panel.nutrients)) : [];
     const optionFacts = conventionalFacts ?? (supplementNutrients.length ? { nutrients: supplementNutrients } : null);
     const classifiedOption = (option: { copy: string; why: string }) => ({
       ...option, ...classifyClaimOption({ claimText: option.copy, productCategory: productCategory(pathCProduct), storedNutritionFacts: optionFacts }),
@@ -2613,7 +2622,8 @@ async function handleChat(
   const savedClaim = isRecord(savedDiscussion) && isRecord(savedDiscussion.claim) ? savedDiscussion.claim : null;
   const savedTrack = savedClaim && isRecord(savedClaim.dual_track) ? savedClaim.dual_track : null;
   const conventionalVariety = conventional ? resolveVariety(...[...userText].reverse(), typeof body.workshoppedClaim === "string" ? body.workshoppedClaim : "",
-    typeof savedTrack?.conventional_variety === "string" ? savedTrack.conventional_variety : "", typeof savedClaim?.proposed_claim === "string" ? savedClaim.proposed_claim : "") : null;
+    typeof savedTrack?.conventional_variety === "string" ? savedTrack.conventional_variety : "", typeof savedClaim?.proposed_claim === "string" ? savedClaim.proposed_claim : "",
+    typeof savedTrack?.marketing_context === "string" ? savedTrack.marketing_context : "", typeof savedClaim?.topic_title === "string" ? savedClaim.topic_title : "") : null;
   const conventionalNutrition = conventionalVariety ? await loadCachedNutritionRecord(env, conventionalVariety) : null;
   const conventionalFacts = conventionalNutrition?.facts ?? null;
   const conventionalContext = conventional
@@ -3173,8 +3183,9 @@ async function handleReviewPackage(request: Request, env: WorkerEnvironment): Pr
     const product = typeof context.claim.product === "string" ? context.claim.product : null;
     const conventional = isConventionalFood(product);
     const savedTrack = isRecord(context.claim.dual_track) ? context.claim.dual_track : null;
-    const dossierVariety = detectUniqueVariety(typeof savedTrack?.conventional_variety === "string"
-      ? savedTrack.conventional_variety : context.claim.proposed_claim);
+    const dossierVariety = resolveVariety(typeof savedTrack?.conventional_variety === "string" ? savedTrack.conventional_variety : "",
+      context.claim.proposed_claim, typeof savedTrack?.marketing_context === "string" ? savedTrack.marketing_context : "",
+      typeof context.claim.topic_title === "string" ? context.claim.topic_title : "");
     const variationVarieties = variations.map((item) => {
       const mentioned = detectVarieties(item.copy);
       return mentioned.length === 1 ? mentioned[0] : mentioned.length === 0 ? dossierVariety : null;
@@ -3191,9 +3202,11 @@ async function handleReviewPackage(request: Request, env: WorkerEnvironment): Pr
     const graphContext = isRecord(context.graph) ? context.graph : null;
     const savedNutrients = parseNutrients(savedTrack?.supplement_nutrients);
     const storedSupplementNutrients = savedNutrients.length ? savedNutrients : nutrientsFromLabelExtractions(graphContext?.labels);
-    const classificationFacts = conventional ? storedFoodFacts
-      : storedSupplementNutrients.length ? { nutrients: storedSupplementNutrients } : null;
-    for (const variation of variations) {
+    for (const [index, variation] of variations.map((item, index) => [index, item] as const)) {
+      const variety = variationVarieties[index];
+      const classificationFacts = conventional
+        ? (variety ? nutritionByVariety.get(variety)?.facts ?? (variety === storedVariety ? storedFoodFacts : null) : null)
+        : storedSupplementNutrients.length ? { nutrients: storedSupplementNutrients } : null;
       Object.assign(variation, classifyClaimOption({ claimText: variation.copy, productCategory: productCategory(product), storedNutritionFacts: classificationFacts }));
     }
     const violations = variations.flatMap((item) => {
@@ -3254,7 +3267,7 @@ Saved dossier and retrieved excerpts: ${JSON.stringify(context)}`;
       dossier_snapshot: { ...context, screening, legacy_sheet_row: row,
         ...(conventional ? { conventional_nutrition: variations.map((item, index) => ({
           copy: item.copy, path: item.path, variety: variationVarieties[index],
-          label: variationVarieties[index] === storedVariety ? storedNutrition : null,
+          label: variationVarieties[index] ? nutritionByVariety.get(variationVarieties[index]!) ?? (variationVarieties[index] === storedVariety ? storedNutrition : null) : null,
         })) } : {}) },
       submitter_name: body.name.trim(), department: body.department.trim(), channel: String(parseChannels(body.channel)?.join(", ")),
     }, variations);

@@ -149,8 +149,11 @@ export function summarizeEvidenceChain(nodes: SummaryNode[], edges: SummaryEdge[
   const labelGap = !ingredients.size || warnings.some((warning) => /multiple public images|label.*missing/i.test(warning));
   const studyCount = studies.length;
   const status = matchedHumanTrials.size ? "Candidate Studies Matched — Pending R&D Dose & Form Review" : "Needs R&D Study Match";
+  const conventional = Array.from(activeNodes.values()).some((node) => node.node_type === "Product" && node.properties.product_category === "conventional_food");
   const labelSentence = ingredients.size
-    ? `${ingredients.size} label ingredient${ingredients.size === 1 ? " was" : "s were"} extracted from official images; ${relevantIngredients.size} ${relevantIngredients.size === 1 ? "has" : "have"} a candidate link to the claim outcome.`
+    ? conventional
+      ? `${ingredients.size} label nutrient${ingredients.size === 1 ? " was" : "s were"} extracted from Nutrition Facts; ${relevantIngredients.size} ${relevantIngredients.size === 1 ? "has" : "have"} a candidate link to the claim outcome.`
+      : `${ingredients.size} label ingredient${ingredients.size === 1 ? " was" : "s were"} extracted from official images; ${relevantIngredients.size} ${relevantIngredients.size === 1 ? "has" : "have"} a candidate link to the claim outcome.`
     : "No label ingredients were extracted, so a product match cannot be assessed.";
   const trialSentence = matchedHumanTrials.size
     ? `${matchedHumanTrials.size} ingredient-matched human trial${matchedHumanTrials.size === 1 ? " was" : "s were"} identified; R&D and Legal must review the evidence and its fit before use.`
