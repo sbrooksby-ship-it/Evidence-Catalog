@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { DiscussionVariation, DualTrack } from "./dossier-utils";
 import { REVIEW_CHANNELS, hasProductIdentity, prohibitedCopyTerms } from "../../compliance-policy";
+import { labelSupportsNutrientClaim } from "../../conventional-food";
+import { isConventionalFood } from "../../product-registry";
 
 type Props = {
   submissionId: string;
@@ -33,7 +35,7 @@ export default function ReviewPackageForm({ submissionId, claim, track, product 
     ...(track?.path_c_status !== "copy_unavailable" && track?.path_c
       && !/^Product label facts could not be verified\./.test(track.path_c.copy) ? [track.path_c, ...(track.path_c_alternatives ?? [])] : [])
       .map((option) => ({ path: "C" as const, copy: option.copy })),
-    { path: "A" as const, copy: track?.path_a.copy || claim },
+    { path: isConventionalFood(product) && labelSupportsNutrientClaim(track?.path_a.copy || claim, track?.conventional_nutrition?.facts ?? null) ? "C" as const : "A" as const, copy: track?.path_a.copy || claim },
     ...discussionVariations,
   ].filter((option, index, all) => all.findIndex((other) => other.path === option.path && other.copy === option.copy) === index);
   const options = allOptions.filter((option) => option.path !== "C" || (!prohibitedCopyTerms(option.copy, product).length && hasProductIdentity(option.copy, product)));
@@ -86,7 +88,7 @@ export default function ReviewPackageForm({ submissionId, claim, track, product 
       setScreening(parseScreening(result.screening));
       if (!response.ok) throw new Error(typeof result.error === "string" ? result.error : "Submission failed. Check the sheet before retrying.");
       setSubmitted(true);
-      setMessage(`${typeof result.packageCode === "string" ? result.packageCode : "Review package"} created. Sheet synchronization is queued; R&D and Compliance review is required.`);
+      setMessage(`${typeof result.packageCode === "string" ? result.packageCode : "Review package"} created as a draft. Sheet synchronization and admin routing are pending.`);
     } catch (error) {
       setMessage(error instanceof TypeError && sent ? "Connection lost. Check the sheet before retrying to avoid duplicates."
         : error instanceof Error ? error.message : "Could not send the review package.");
@@ -98,6 +100,7 @@ export default function ReviewPackageForm({ submissionId, claim, track, product 
   return <form className="fd-review-package" onSubmit={submit}>
     <h4>Send to Review Package</h4>
     <p>Choose the potential claim you want reviewed. Ivy checks each selection against this dossier and leaves any gaps as notes for reviewers. This is not approval.</p>
+    {isConventionalFood(product) && <p>At submission, Ivy assigns each claim to Path C for identity or label-threshold content, or Path A for physiological or unverified nutrient claims. An admin routes the resulting drafts.</p>}
     {withheldOptions > 0 && <p role="status">{withheldOptions} saved or suggested Path C {withheldOptions === 1 ? "option needs" : "options need"} revision under the current compliance wording rules.</p>}
     {track?.path_c_status === "label_unavailable" && <p role="status">Label facts could not be verified. Confirm the current label before using any copy.</p>}
     <fieldset disabled={busy || submitted}>
@@ -106,7 +109,7 @@ export default function ReviewPackageForm({ submissionId, claim, track, product 
         const pathOptions = options.filter((option) => option.path === path);
         const selectedCount = pathOptions.filter((option) => selected.includes(optionKey(option))).length;
         return <details className={`fd-review-group is-path-${path.toLowerCase()}`} key={path} open={path === "C"}>
-          <summary><span><strong>Path {path}</strong> · {path === "C" ? "General wellness" : "Targeted claim"}</span>
+          <summary><span><strong>Path {path}</strong> · {path === "C" ? isConventionalFood(product) ? "Identity or label-based" : "General wellness" : "Targeted claim"}</span>
             <span>{pathOptions.length} {pathOptions.length === 1 ? "option" : "options"} · {selectedCount} selected</span></summary>
           <div className="fd-review-options">
             {pathOptions.length === 0 && <p>No generated copy is available for this path.</p>}

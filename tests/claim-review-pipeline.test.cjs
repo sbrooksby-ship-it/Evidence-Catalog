@@ -15,6 +15,8 @@ const { ITEM_SHEET_HEADERS, handleClaimReview, handlePipeline, handleSheetReview
 const { REVIEW_HEADERS } = require("../review-package.ts");
 const { DossierContent } = require("../app/components/print-dossier.tsx");
 const ReviewWorkspace = require("../app/components/review-workspace.tsx").default;
+const RecentClaimsSidebar = require("../app/components/recent-claims-sidebar.tsx").default;
+const { WorkspaceNavigation, ClaimsGuide } = require("../app/components/workspace-navigation.tsx");
 const React = require("react");
 const { renderToStaticMarkup } = require("react-dom/server");
 const reviewTemplateHeaders = [
@@ -34,6 +36,68 @@ const item = { id: itemId, package_id: packageId, item_code: "CLM-1-C1", path_ty
   assigned_team: "Compliance", proposed_copy: "Fruit-powder supplements", status: "compliance_review",
   stage_entered_at: stage, review_token: reviewToken, created_at: stage };
 const env = { SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test", SHEET_REVIEW_WEBHOOK_SECRET: "secret" };
+
+test("workspace navigation exposes the current section and switches each view", () => {
+  const selected = [];
+  const props = { active: "workshop", onChange: (tab) => selected.push(tab) };
+  const html = renderToStaticMarkup(React.createElement(WorkspaceNavigation, props));
+  assert.match(html, /aria-current="page"[^>]*>Workshop/);
+  assert.ok(html.includes("Claim Dossier") && html.includes("Claims Guide"));
+  React.Children.forEach(WorkspaceNavigation(props).props.children, (button) => button.props.onClick());
+  assert.deepEqual(selected, ["workshop", "dossier", "guide"]);
+  const dossier = renderToStaticMarkup(React.createElement(WorkspaceNavigation, { ...props, active: "dossier" }));
+  assert.match(dossier, /aria-current="page"[^>]*>Claim Dossier/);
+});
+
+test("claims guide explains routing and label and supplement safeguards", () => {
+  const html = renderToStaticMarkup(React.createElement(ClaimsGuide));
+  for (const text of ["R&amp;D → Compliance → IA", "Compliance → IA", "10% to less than 20%", "20% or more",
+    "0 g added sugars", "101.60(c)(2)", "Structure/function", "Disease claims", "not exhaustive",
+    "DSHEA disclaimer", "proprietary blends", "Guiltless Snacks", "21 CFR Part 101"]) {
+    assert.ok(html.includes(text), text);
+  }
+});
+
+test("recent claims sidebar shows claim details, selected or available paths, and statuses", () => {
+  const claims = [
+    { id: "one", topic_title: "Fruit claim", proposed_claim: "A fruit claim", product: "Guiltless Snacks", status: "completed",
+      dual_track: { path_a: { copy: "A" }, path_c: { copy: "C" }, selected_track: "path_c" } },
+    { id: "two", topic_title: null, proposed_claim: "Another claim", product: null, status: "processing",
+      dual_track: { path_a: { copy: "A" }, path_c: { copy: "C" } } },
+    { id: "three", topic_title: null, proposed_claim: "Unrouted", product: null, status: "failed",
+      dual_track: { path_a: { copy: "" }, path_c: { copy: "Product label facts could not be verified." }, path_c_status: "label_unavailable" } },
+  ];
+  const props = { claims, loading: false, maxClaims: 10, selectedId: "one", unreadIds: new Set(["one"]), isOpen: true,
+    onToggle() {}, onSelect() {}, onRemove() {} };
+  const html = renderToStaticMarkup(React.createElement(RecentClaimsSidebar, props));
+  for (const text of ["3/10", "A fruit claim", "Guiltless Snacks", "Selected path", "Available paths", "Path A", "Path C",
+    "Product not specified", "Path not assigned", "processing", "failed", "New audit result", 'aria-current="page"', 'aria-expanded="true"']) {
+    assert.ok(html.includes(text), text);
+  }
+  assert.ok(!html.slice(html.indexOf("A fruit claim"), html.indexOf("Another claim")).includes("Path A"));
+  const closed = renderToStaticMarkup(React.createElement(RecentClaimsSidebar, { ...props, isOpen: false }));
+  assert.ok(closed.includes('aria-expanded="false"') && closed.includes("Expand recent claims") && closed.includes("hidden"));
+  const empty = renderToStaticMarkup(React.createElement(RecentClaimsSidebar, { ...props, claims: [] }));
+  assert.ok(empty.includes("0/10") && empty.includes("No recent claims."));
+  const loading = renderToStaticMarkup(React.createElement(RecentClaimsSidebar, { ...props, claims: [], loading: true }));
+  assert.ok(loading.includes("Loading audit threads") && !loading.includes("No recent claims."));
+});
+
+test("recent claims sidebar controls call the corresponding handlers", () => {
+  const calls = [];
+  const props = { claims: [{ id: "one", topic_title: "Fruit claim", proposed_claim: "Fruit", product: "Fruits",
+    status: "completed", dual_track: null }], loading: false, maxClaims: 10, selectedId: "main", unreadIds: new Set(), isOpen: true,
+    onToggle: () => calls.push("toggle"), onSelect: (id) => calls.push(`select:${id}`), onRemove: (id) => calls.push(`remove:${id}`) };
+  const buttons = [];
+  const visit = (node) => {
+    if (!React.isValidElement(node)) return;
+    if (node.type === "button") buttons.push(node);
+    React.Children.forEach(node.props.children, visit);
+  };
+  visit(RecentClaimsSidebar(props));
+  for (const button of buttons) button.props.onClick();
+  assert.deepEqual(calls, ["toggle", "select:one", "remove:one"]);
+});
 
 test("print dossier includes all studies and chronologically interleaved feedback", () => {
   const html = renderToStaticMarkup(React.createElement(DossierContent, { data: {
@@ -603,6 +667,169 @@ test("Guiltless Snacks is a conventional food isolated from supplement rules", (
   assert.equal(food.claimNeedsVariety("a good source of vitamin C"), true);
   assert.equal(food.claimNeedsVariety("100% real freeze-dried fruit"), false);
   assert.ok(food.conventionalHeadlineIssues("Great supplement for you", null).length);
+});
+
+test("stored food label rows produce threshold candidates and conservative routes", () => {
+  const { parseNutritionFacts, nutritionClaimCandidates, conventionalClaimPath, screenConventionalClaim } = require("../conventional-food.ts");
+  const facts = parseNutritionFacts({ serving_size: "1 bag", nutrients: [
+    { nutrient_name: "Vitamin C", amount: 18, unit: "mg", percent_dv: 20 },
+    { nutrient_name: "Dietary Fiber", amount: 3, unit: "g", percent_dv: 10 },
+    { nutrient_name: "Iron", amount: 1, unit: "mg", percent_dv: 9 },
+    { nutrient_name: "Added Sugars", amount: 0, unit: "g", percent_dv: 0 },
+    { nutrient_name: "Sodium", amount: 500, unit: "mg", percent_dv: 22 },
+  ] }, "Mango");
+  const candidates = nutritionClaimCandidates(facts);
+  assert.deepEqual(candidates.map((entry) => entry.nutrient), ["vitamin c", "dietary fiber", "added sugars"]);
+  assert.deepEqual(candidates[0].claims, ["Excellent source of vitamin C", "High in vitamin C"]);
+  assert.deepEqual(candidates[1].claims, ["Good source of fiber"]);
+  assert.equal(candidates[0].amount, "18 mg");
+  assert.equal(conventionalClaimPath("Mango: high in vitamin C", "nutrient", facts), "C");
+  assert.equal(conventionalClaimPath("Good source of vitamin C", "nutrient", facts), "A");
+  assert.equal(conventionalClaimPath("Good source of fiber", "nutrient", facts), "C");
+  assert.equal(conventionalClaimPath("0g added sugar", "nutrient", facts), "C");
+  assert.equal(conventionalClaimPath("20g fiber and no added sugar", "nutrient", facts), "A");
+  assert.equal(conventionalClaimPath("High in fiber", "nutrient", facts), "A");
+  assert.equal(conventionalClaimPath("Good source of vitamin C and iron", "nutrient", facts), "A");
+  assert.equal(conventionalClaimPath("Good source of fiber and selenium", "nutrient", facts), "A");
+  assert.equal(conventionalClaimPath("No added sugar", "nutrient", null), "A");
+  assert.equal(conventionalClaimPath("Good source of fiber that supports digestive health", "physiological", facts), "A");
+  assert.equal(conventionalClaimPath("100% real freeze-dried fruit", "identity", null), "C");
+  assert.ok(screenConventionalClaim("0g added sugar", { ...facts, added_sugars_g: 1 }).length);
+  assert.equal(parseNutritionFacts({ added_sugars_g: 0 }, "Mango").added_sugars_g, 0);
+});
+
+test("Ivy proactively surfaces stored label candidates only for the selected variety", async () => {
+  const worker = require("../worker.ts").default;
+  const originalFetch = global.fetch;
+  let prompt = "";
+  const loaded = [];
+  global.fetch = async (url, init = {}) => {
+    const target = String(url);
+    if (target.includes("/auth/v1/user")) return Response.json({ email: "alex@example.test", email_confirmed_at: stage, app_metadata: { provider: "google", providers: ["google"] } });
+    if (target.includes("/guiltless_nutrition_facts?")) {
+      loaded.push(target);
+      return Response.json([{ facts: { dv: { "vitamin c": 20, "dietary fiber": 11 }, added_sugars_g: 0 },
+        source_url: "https://example.test/mango", scraped_at: stage }]);
+    }
+    if (target.includes("batchEmbedContents")) return Response.json({ embeddings: [{ values: Array(768).fill(1) }] });
+    if (target.includes("/rpc/match_review_decisions")) return Response.json([]);
+    if (target.includes("generateContent")) {
+      prompt = JSON.parse(init.body).systemInstruction.parts[0].text;
+      return Response.json({ candidates: [{ content: { parts: [{ text: "Try a fruit-forward idea.\n[AUDIT_READY: Real freeze-dried fruit]" }] } }] });
+    }
+    throw new Error(`Unexpected request: ${target}`);
+  };
+  try {
+    const send = async (content) => worker.fetch(new Request("https://example.test/api/chat", {
+      method: "POST", headers: { authorization: `Bearer ${token("oauth")}`, "content-type": "application/json" },
+      body: JSON.stringify({ workshopProduct: "Guiltless Snacks", messages: [{ role: "user", content }] }),
+    }), { ...env, GEMINI_API_KEY: "test", ALLOWED_REVIEWER_EMAILS: "alex@example.test" }, { waitUntil() {} });
+    const response = await send("Let's brainstorm Mango.");
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.match(result.reply, /vitamin c \(20% DV\): Excellent source of vitamin C \/ High in vitamin C/i);
+    assert.match(result.reply, /dietary fiber \(11% DV\): Good source of fiber/i);
+    assert.match(result.reply, /added sugars \(0 g\)/i);
+    assert.match(result.reply, /101\.60\(c\)\(2\)/);
+    assert.match(prompt, /Label-threshold candidates/);
+    assert.equal(loaded.length, 1);
+    const ambiguous = await send("Mango or Bananas?");
+    assert.equal(ambiguous.status, 200);
+    assert.doesNotMatch((await ambiguous.json()).reply, /stored Mango label suggests/);
+    assert.equal(loaded.length, 1);
+  } finally { global.fetch = originalFetch; }
+});
+
+test("conventional review submission assigns paths from each variety and saves label evidence", async () => {
+  const worker = require("../worker.ts").default;
+  const originalFetch = global.fetch;
+  const facts = { serving_size: "1 bag", calories: 100, added_sugars_g: 0, dietary_fiber_g: 3, dv: { "vitamin c": 20, "dietary fiber": 10 } };
+  const variations = [
+    { path: "A", copy: "Good source of fiber" },
+    { path: "C", copy: "Peaches: good source of fiber" },
+    { path: "C", copy: "Mango supports digestive regularity" },
+    { path: "A", copy: "100% real freeze-dried fruit" },
+    { path: "A", copy: "Mango: 0g added sugar" },
+  ];
+  let created;
+  global.fetch = async (url, init = {}) => {
+    const target = String(url);
+    if (target.includes("/auth/v1/user")) return Response.json({ email: "alex@example.test", email_confirmed_at: stage, app_metadata: { providers: ["google"] } });
+    if (target.includes("/review_team_memberships?")) return Response.json([{ team: "Marketing" }]);
+    if (target.includes("/claim_submissions?")) return Response.json([{ proposed_claim: "Mango good source of fiber", product: "Guiltless Snacks", status: "completed", dual_track: { conventional_variety: "Mango" } }]);
+    if (target.includes("/prototype_claim_graphs?")) return Response.json([]);
+    if (target.includes("/guiltless_nutrition_facts?")) {
+      return Response.json(target.includes("Mango") ? [{ facts, source_url: "https://example.test/mango", scraped_at: stage }] : []);
+    }
+    if (target.includes("generateContent")) {
+      const request = JSON.parse(init.body);
+      assert.match(request.contents[0].parts[0].text, /claim_kind/);
+      return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ results:
+        ["nutrient", "nutrient", "physiological", "identity", "nutrient"].map((kind, index) => ({ index, claim_kind: kind, verdict: "related", explanation: "Human review required." })) }) }] } }] });
+    }
+    if (target.includes("/rpc/create_review_package")) { created = JSON.parse(init.body); return Response.json(packageId); }
+    if (target.includes("/review_packages?")) return Response.json([{ id: packageId, package_code: "PKG-1", source_submission_id: itemId,
+      sku: "Guiltless Snacks", original_marketing_input: "", dossier_snapshot: {}, google_doc_url: null, submitter_name: "Alex",
+      submitter_email: "alex@example.test", department: "Marketing", channel: "Web", created_at: stage }]);
+    if (target.includes("/rpc/claim_review_sync_jobs")) return Response.json([]);
+    throw new Error(`Unexpected request: ${target}`);
+  };
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/review-package", {
+      method: "POST", headers: { authorization: `Bearer ${token("oauth")}`, "content-type": "application/json" },
+      body: JSON.stringify({ requestId, submissionId: itemId, name: "Alex", department: "Marketing", channel: "Web", rawInput: "", variations }),
+    }), { ...env, GEMINI_API_KEY: "test" }, { waitUntil() {} });
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.deepEqual(created.p_variations.map((entry) => entry.path), ["C", "A", "A", "C", "C"]);
+    const saved = created.p_data.dossier_snapshot.conventional_nutrition;
+    assert.equal(saved[0].variety, "Mango");
+    assert.equal(saved[0].label.facts.dv["dietary fiber"], 10);
+    assert.equal(saved[1].label, null);
+    assert.equal(saved[4].label.facts.added_sugars_g, 0);
+    const result = await response.json();
+    assert.deepEqual(result.screening.map((entry) => entry.path), ["C", "A", "A", "C", "C"]);
+    const detail = {
+      item: { ...item, proposed_copy: "Good source of fiber" },
+      package: { package_code: "PKG-1", sku: "Guiltless Snacks", channel: "Web", department: "Marketing", submitter_name: "Alex", original_marketing_input: "", created_at: stage, dossier_snapshot: created.p_data.dossier_snapshot },
+      reviews: [], revisions: [], stages: [], siblings: [], canResubmit: false,
+    };
+    const html = renderToStaticMarkup(React.createElement(ReviewWorkspace, { data: detail, onBack() {}, onSibling() {} }));
+    for (const value of ["Mango Nutrition Facts", "10% DV", "0 g", "101.60(c)(2)", "https://example.test/mango"]) assert.ok(html.includes(value), value);
+    assert.match(renderToStaticMarkup(React.createElement(DossierContent, { data: detail })), /Nutrition Facts attached for review/);
+  } finally { global.fetch = originalFetch; }
+});
+
+test("revised Path C food copy cannot introduce a physiological claim or switch varieties", async () => {
+  const originalFetch = global.fetch;
+  const foodItem = { ...item, proposed_copy: "Mango: good source of fiber", status: "revisions_requested" };
+  const pkg = { id: packageId, package_code: "PKG-1", source_submission_id: itemId, sku: "Guiltless Snacks", original_marketing_input: "",
+    dossier_snapshot: { conventional_nutrition: [{ copy: foodItem.proposed_copy, path: "C", variety: "Mango",
+      label: { facts: { dv: { "dietary fiber": 11 }, added_sugars_g: 0 } } }] }, google_doc_url: null,
+    submitter_name: "Alex", submitter_email: "alex@example.test", department: "Marketing", channel: "Web", created_at: stage };
+  let kind = "physiological";
+  let saved = 0;
+  global.fetch = async (url) => {
+    const target = String(url);
+    if (target.includes("/auth/v1/user")) return Response.json({ email: "alex@example.test", email_confirmed_at: stage, app_metadata: { providers: ["google"] } });
+    if (target.includes("/review_team_memberships?")) return Response.json([{ team: "Marketing" }]);
+    if (target.includes("/claim_items?")) return Response.json([foodItem]);
+    if (target.includes("/review_packages?")) return Response.json([pkg]);
+    if (target.includes("/claim_item_revisions?")) return Response.json([]);
+    if (target.includes("generateContent")) return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ kind }) }] } }] });
+    if (target.includes("/rpc/resubmit_claim_item")) { saved++; return Response.json(requestId); }
+    throw new Error(`Unexpected request: ${target}`);
+  };
+  try {
+    const submit = (copy) => handlePipeline(new Request(`https://portal.test/api/claim-pipeline?id=${itemId}`, {
+      method: "POST", headers: { authorization: `Bearer ${token("oauth")}` },
+      body: JSON.stringify({ request_id: requestId, proposed_copy: copy, notes: "", expected_stage: stage }),
+    }), { ...env, GEMINI_API_KEY: "test" });
+    assert.equal((await submit("Mango: good source of fiber for digestive health")).status, 422);
+    kind = "nutrient";
+    assert.equal((await submit("Bananas: good source of fiber")).status, 422);
+    assert.equal((await submit("Mango: no added sugar")).status, 200);
+    assert.equal(saved, 1);
+  } finally { global.fetch = originalFetch; }
 });
 
 test("top-panel Supplement Facts nutrients are stored with blends and drive claim eligibility", () => {

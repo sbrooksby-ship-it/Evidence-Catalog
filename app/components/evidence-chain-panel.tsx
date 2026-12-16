@@ -5,6 +5,8 @@ import type { Session, SupabaseClient } from "@supabase/supabase-js";
 import { formCompatibilityLabel, groupLabelConnections, matchedTrialDoses, summarizeEvidenceChain } from "./evidence-chain-summary";
 import type { DualTrack } from "./dossier-utils";
 import { hasProductIdentity, prohibitedCopyTerms } from "../../compliance-policy";
+import { isConventionalFood } from "../../product-registry";
+import { labelSupportsNutrientClaim } from "../../conventional-food";
 
 type Node = {
   id: string;
@@ -55,6 +57,8 @@ function details(properties: Record<string, unknown>): string {
 }
 
 export function DualTrackOptions({ track, graph, product = null }: { track: DualTrack; graph: GraphResult | null; product?: string | null }) {
+  const conventional = isConventionalFood(product);
+  const originalLabelClaim = conventional && labelSupportsNutrientClaim(track.path_a.copy, track.conventional_nutrition?.facts ?? null);
   const doses = graph ? matchedTrialDoses(graph.nodes, graph.edges) : [];
   const allowedCopy = (copy: string) => !prohibitedCopyTerms(copy, product).length && hasProductIdentity(copy, product);
   const alternatives = track.path_c_alternatives?.filter((item) => allowedCopy(item.copy)) ?? [];
@@ -63,7 +67,8 @@ export function DualTrackOptions({ track, graph, product = null }: { track: Dual
     && graph.nodes.some((node) => node.id === edge.source_id && node.node_type === "Product" && node.review_status !== "rejected")
     && graph.nodes.some((node) => node.id === edge.target_id && node.node_type === "Ingredient" && node.review_status !== "rejected"));
   const generalReady = track.path_c_status !== "label_unavailable" && track.path_c_status !== "copy_unavailable"
-    && (allowedCopy(track.path_c.copy) || alternatives.length > 0) && labelAvailable && track.general_search_status === "completed" && track.general_sources.length > 0;
+    && (allowedCopy(track.path_c.copy) || alternatives.length > 0)
+    && (conventional ? Boolean(track.conventional_nutrition) : labelAvailable && track.general_search_status === "completed" && track.general_sources.length > 0);
   const doseList = (studies: typeof doses) => <ul className="gp-dose-list">{studies.map((study) => <li key={study.id}>
     <span className="gp-dose-pill">{study.ingredients.join(" + ")} — {study.form} · Trial dose: {study.dose}</span>
     <span className={`gp-form-badge gp-form-${study.compatibility}`}>
@@ -75,7 +80,7 @@ export function DualTrackOptions({ track, graph, product = null }: { track: Dual
     <article className="gp-copy-card gp-copy-general">
       <p className="gp-copy-kicker">Option 1 · Path C</p>
       <h4>{generalReady ? "Ready to advance to review" : "Evidence review needed"}</h4>
-      <p className="gp-copy-type">General wellness · Public-label draft</p>
+      <p className="gp-copy-type">{conventional ? "Food identity or label-based draft" : "General wellness · Public-label draft"}</p>
       {track.path_c_status === "copy_unavailable"
         ? <p className="gp-copy-availability">Marketing copy could not be generated or pass compliance screening. Retry the audit or ask Ivy for a revised draft.</p>
         : track.path_c_status === "label_unavailable" && /^Product label facts could not be verified/.test(track.path_c.copy)
@@ -90,22 +95,23 @@ export function DualTrackOptions({ track, graph, product = null }: { track: Dual
               <p className="gp-copy-explanation"><strong>Why this works:</strong> {alt.why}</p>
             </div>)}
           </details>}</>}
-      {track.general_search_status !== "completed" && <p className="gp-copy-availability">General nutrition search unavailable.</p>}
-      {track.general_search_status === "completed" && track.general_sources.length === 0 && <p className="gp-copy-availability">No general nutrition sources were found.</p>}
+      {!conventional && track.general_search_status !== "completed" && <p className="gp-copy-availability">General nutrition search unavailable.</p>}
+      {!conventional && track.general_search_status === "completed" && track.general_sources.length === 0 && <p className="gp-copy-availability">No general nutrition sources were found.</p>}
       {track.path_c_status === "label_unavailable" && !/^Product label facts could not be verified/.test(track.path_c.copy) && <p className="gp-copy-availability">Label facts could not be read, so confirm any figures against the official label.</p>}
-      {!labelAvailable && track.path_c_status !== "label_unavailable" && <p className="gp-copy-availability">Label evidence is unavailable in the graph.</p>}
+      {!conventional && !labelAvailable && track.path_c_status !== "label_unavailable" && <p className="gp-copy-availability">Label evidence is unavailable in the graph.</p>}
+      {conventional && track.conventional_nutrition && <p className="gp-copy-availability">Stored Nutrition Facts are AI-extracted; Compliance must verify the label, applicable FDA conditions and disclosures.</p>}
     </article>
     <article className="gp-copy-card gp-copy-targeted">
-      <p className="gp-copy-kicker">Option 2 · Path A</p>
-      <h4>Needs R&amp;D dose &amp; form check</h4>
-      <p className="gp-copy-type">Targeted structure/function claim</p>
+      <p className="gp-copy-kicker">Option 2 · {originalLabelClaim ? "Path C" : "Path A"}</p>
+      <h4>{originalLabelClaim ? "Label threshold matched" : "Needs R&D dose & form check"}</h4>
+      <p className="gp-copy-type">{originalLabelClaim ? "Nutrient content claim · Compliance review required" : "Targeted structure/function claim"}</p>
       <p className="gp-copy-headline">{track.path_a.copy}</p>
-      {graph ? doses.length > 0 ? <>
+      {originalLabelClaim ? <p className="gp-copy-explanation">Confirm the stored label and all applicable FDA conditions and disclosures before use.</p> : <>{graph ? doses.length > 0 ? <>
         {doseList(doses.slice(0, 3))}
         {doses.length > 3 && <details className="gp-more-trials"><summary>Show {doses.length - 3} more matched trials</summary>{doseList(doses.slice(3))}</details>}
       </> : <p className="gp-copy-availability">No ingredient-matched human trials found.</p>
         : <p className="gp-copy-availability">Trial matches are unavailable until the graph is loaded.</p>}
-      <p className="gp-copy-explanation">R&amp;D must compare the private formulation and ingredient forms with each trial dose.</p>
+      <p className="gp-copy-explanation">R&amp;D must compare the private formulation and ingredient forms with each trial dose.</p></>}
     </article>
   </div>;
 }

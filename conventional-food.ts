@@ -13,6 +13,7 @@ export interface NutritionFacts {
   added_sugars_g: number | null;
   dietary_fiber_g: number | null;
   protein_g: number | null;
+  nutrients?: Array<{ nutrient_name: string; amount: number | null; unit: string | null; percent_dv: number | null }>;
   // Percent Daily Value keyed by lower-case nutrient name, e.g. { "vitamin c": 25, "dietary fiber": 11 }.
   dv: Record<string, number>;
 }
@@ -34,6 +35,23 @@ export function detectVariety(...texts: string[]): GuiltlessVariety | null {
   return null;
 }
 
+export function detectVarieties(text: string): GuiltlessVariety[] {
+  return VARIETY_PATTERNS.filter(([, pattern]) => pattern.test(text)).map(([variety]) => variety);
+}
+
+export function detectUniqueVariety(text: string): GuiltlessVariety | null {
+  const found = detectVarieties(text);
+  return found.length === 1 ? found[0] : null;
+}
+
+export function resolveVariety(...texts: string[]): GuiltlessVariety | null {
+  for (const text of texts) {
+    const found = detectVarieties(text);
+    if (found.length) return found.length === 1 ? found[0] : null;
+  }
+  return null;
+}
+
 export const VARIETY_PAGES: Record<GuiltlessVariety, string> = {
   Apples: "https://balanceofnature.com/collections/freeze-dried-snacks-single-flavors",
   Bananas: "https://balanceofnature.com/products/freeze-dried-bananas",
@@ -49,6 +67,9 @@ const NUTRIENTS: Array<[string, RegExp]> = [
   ["vitamin c", /\bvitamin\s+c\b/i],
   ["vitamin a", /\bvitamin\s+a\b/i],
   ["vitamin k", /\bvitamin\s+k\b/i],
+  ["vitamin d", /\bvitamin\s+d\b/i],
+  ["vitamin e", /\bvitamin\s+e\b/i],
+  ["vitamin b12", /\bvitamin\s+b-?12\b/i],
   ["vitamin b6", /\bvitamin\s+b-?6\b/i],
   ["potassium", /\bpotassium\b/i],
   ["calcium", /\bcalcium\b/i],
@@ -56,16 +77,69 @@ const NUTRIENTS: Array<[string, RegExp]> = [
   ["magnesium", /\bmagnesium\b/i],
   ["manganese", /\bmanganese\b/i],
   ["folate", /\bfolate\b/i],
+  ["phosphorus", /\bphosphorus\b/i],
+  ["selenium", /\bselenium\b/i],
+  ["iodine", /\biodine\b/i],
+  ["choline", /\bcholine\b/i],
+  ["chromium", /\bchromium\b/i],
+  ["molybdenum", /\bmolybdenum\b/i],
+  ["chloride", /\bchloride\b/i],
+  ["biotin", /\bbiotin\b/i],
+  ["pantothenic acid", /\bpantothenic\s+acid\b/i],
+  ["zinc", /\bzinc\b/i],
+  ["copper", /\bcopper\b/i],
+  ["thiamin", /\bthiamin(?:e)?\b/i],
+  ["riboflavin", /\briboflavin\b/i],
+  ["niacin", /\bniacin\b/i],
   ["protein", /\bprotein\b/i],
 ];
 
 const DISEASE_CLAIM = /\b(?:treat(?:s|ing|ment)?|cur(?:e|es|ing)|prevent(?:s|ing|ion)?|heal(?:s|ing)?|reverses?|diagnos\w*|(?:lower|reduce|fight|combat|protect\s+against)s?\s+(?:the\s+risk\s+of\s+)?(?:cancer|diabetes|heart\s+disease|cholesterol|blood\s+pressure|inflammation|disease|obesity)|(?:cancer|diabetes|heart\s+disease|alzheimer'?s|arthritis|hypertension)\b)/i;
 const SPECIFIC_CLAIM_TOPIC = /\b(?:fib(?:er|re)|vitamin|potassium|calcium|iron|magnesium|manganese|folate|protein|sugars?|calories?|fat|sodium|cholesterol|antioxidants?)\b/i;
 const LEVEL_CLAIM = /\b(excellent\s+source\s+of|good\s+source\s+of|high\s+in|rich\s+in|provides|contains|source\s+of|more|extra)\s+([^.,;!?]*)/i;
+const ADDED_SUGAR_CLAIM = /\b(?:(?:no|zero|without)\s+added\s+sugars?|0(?:\.0+)?\s*g(?:rams?)?\s+(?:of\s+)?added\s+sugars?)\b/i;
+const PHYSIOLOGICAL_CLAIM = /\b(?:supports?|helps?|promotes?|improves?|boosts?|enhances?|maintains?|aids?|protects?|regulates?)\b[^.!?;]{0,80}\b(?:immune|immunity|digest(?:ion|ive)?|regularity|gut|health|energy|blood|body|heart|sleep|metaboli\w*|wellness|function)\b/i;
+
+export type NutritionClaimCandidate = { nutrient: string; percent_dv: number | null; amount: string | null; claims: string[] };
+
+// These are threshold matches, not a determination that every FDA condition is met.
+export function nutritionClaimCandidates(facts: NutritionFacts | null): NutritionClaimCandidate[] {
+  if (!facts) return [];
+  const excluded = /^(?:added sugars?|total sugars?|sugars?|total fat|saturated fat|trans fat|cholesterol|sodium|total carbohydrate|carbohydrates?)$/i;
+  const candidates: NutritionClaimCandidate[] = Object.entries(facts.dv).flatMap(([nutrient, percent_dv]) => {
+    if (excluded.test(nutrient) || percent_dv < 10 || !/^[a-z][a-z0-9 -]{0,60}$/i.test(nutrient)) return [];
+    const name = nutrient === "dietary fiber" ? "fiber" : nutrient.replace(/\bvitamin\s+([a-z]\d*)\b/gi, (_, vitamin: string) => `vitamin ${vitamin.toUpperCase()}`);
+    const row = facts.nutrients?.find((item) => item.nutrient_name.toLowerCase() === nutrient);
+    return [{ nutrient, percent_dv, amount: row?.amount !== null && row?.amount !== undefined && row.unit ? `${row.amount} ${row.unit}` : nutrient === "dietary fiber" && facts.dietary_fiber_g !== null ? `${facts.dietary_fiber_g} g` : nutrient === "protein" && facts.protein_g !== null ? `${facts.protein_g} g` : null,
+      claims: percent_dv >= 20 ? [`Excellent source of ${name}`, `High in ${name}`] : [`Good source of ${name}`] }];
+  });
+  if (facts.added_sugars_g === 0) candidates.push({ nutrient: "added sugars", percent_dv: null, amount: "0 g", claims: ["0g added sugar", "No added sugar"] });
+  return candidates;
+}
+
+export function labelSupportsNutrientClaim(copy: string, facts: NutritionFacts | null): boolean {
+  if (!facts || PHYSIOLOGICAL_CLAIM.test(copy) || DISEASE_CLAIM.test(copy) || screenConventionalClaim(copy, facts).length
+    || /\b(?:sugar[-\s]*free|fat[-\s]*free|low[-\s]+calorie|more|extra)\b/i.test(copy)) return false;
+  const withoutKnownAmounts = copy.replace(/\b100\s*%\s+real\b/gi, "real").replace(ADDED_SUGAR_CLAIM, "");
+  if (/\b\d+(?:\.\d+)?\s*(?:%|(?:g(?:rams?)?|mg|mcg)\b)/i.test(withoutKnownAmounts)) return false;
+  const candidates = nutritionClaimCandidates(facts);
+  const normalized = (value: string) => value.toLowerCase().replace(/\bdietary\s+fiber\b/g, "fiber").replace(/\s+/g, " ");
+  const text = normalized(copy);
+  const hasCandidate = candidates.some((candidate) => candidate.claims.some((claim) => text.includes(normalized(claim)))
+    || candidate.nutrient === "added sugars" && ADDED_SUGAR_CLAIM.test(copy));
+  return hasCandidate;
+}
+
+export function conventionalClaimPath(copy: string, kind: string, facts: NutritionFacts | null): "A" | "C" {
+  if (PHYSIOLOGICAL_CLAIM.test(copy) || DISEASE_CLAIM.test(copy)) return "A";
+  if (kind === "identity" && !claimNeedsVariety(copy)) return "C";
+  if (kind === "nutrient" && labelSupportsNutrientClaim(copy, facts)) return "C";
+  return "A";
+}
 
 export const CONVENTIONAL_FOOD_INSTRUCTIONS = `FDA conventional-food rules for Balance of Nature Guiltless Snacks (freeze-dried fruit). This product is a conventional food, NOT a dietary supplement. Apply 21 CFR Part 101 only.
 - Never use supplement identity wording (such as "ingredients of fruit and vegetable supplements"), never add or mention the DSHEA supplement disclaimer, and never discuss supplement blend dosages, capsules or Supplement Facts.
-- Nutrient content claims must match the Nutrition Facts of the specific variety: "good source of" / "provides" requires >= 10% DV (and "excellent source", "high in" and "rich in" require >= 20% DV) for the named nutrient; "no added sugar" requires 0 g added sugars and no sugar-containing ingredient; "sugar free" requires < 0.5 g sugars per serving; "low calorie" requires <= 40 calories per serving; "fat free" requires < 0.5 g fat per serving.
+- Nutrient content claims must match the Nutrition Facts of the specific variety: "good source of" requires 10% to less than 20% DV and "excellent source", "high in" and "rich in" require >= 20% DV for the named nutrient. These thresholds alone do not establish compliance: Compliance must check all applicable FDA requirements, including qualifying nutrients, serving size, disclosures and conditions. "No added sugar" / "0g added sugar" also requires the conditions and disclosures under 21 CFR 101.60(c)(2), including ingredient and processing checks and, where required, a not-low-calorie disclosure. Never treat 0 g on its own as legal approval.
 - If the claim depends on a nutrient threshold (fiber, vitamin C, sugar, calories) and no variety is known, ask which Guiltless Snacks variety (Apples, Bananas, Strawberries, Peaches, Pineapple, Mango, Mixed Berry) the marketer is writing for. Never guess nutrient values.
 - Flag any disease treatment, cure, mitigation or prevention language as an FDA drug or unauthorized health claim and offer an accurate food-identity alternative.
 - Accurate whole-food or ingredient identity claims are allowed, for example "100% real freeze-dried fruit" or "crunchy single-ingredient fruit snack". Do not claim supplement-style structure/function effects.`;
@@ -75,7 +149,7 @@ The chat already introduces you once. Do not greet users or repeat your name; re
 Rules:
 1. Keep replies concise and actionable (2-4 short sentences), and stay within Guiltless Snacks claim wording, label facts and FDA/FTC considerations.
 2. Never present this as legal advice or guarantee compliance.
-3. Check nutrient content claims against the variety's Nutrition Facts when they are supplied; say which parts are supported or unknown.
+3. Proactively suggest the supplied label-threshold candidates for the selected variety, citing their exact values. Treat them as drafts for Compliance, not FDA-approved claims; flag additional conditions and disclosures.
 4. Flag disease treatment or prevention language and offer a food-identity alternative.
 5. When wording is concrete, write a conservative rewrite in quotation marks on its own line, then append this exact tag at the very end:
 [AUDIT_READY: <clean proposed claim copy>]
@@ -87,6 +161,7 @@ export function conventionalHeadlineIssues(copy: string, facts: NutritionFacts |
   if (!text || text.length > 300 || /[\r\n]/.test(text)) issues.push("Use one line of at most 300 characters.");
   if (/[[\]]/.test(text)) issues.push("Remove internal markup.");
   if (/\bsupplements?\b|\bDSHEA\b|\bcapsules?\b/i.test(text)) issues.push("Remove supplement wording; this is a conventional food.");
+  if (PHYSIOLOGICAL_CLAIM.test(text)) issues.push("Physiological benefit claims require Path A review.");
   if (text.split(/[!?]+|(?<!\d)\.(?!\d)/).filter((part) => part.trim()).length > 2) issues.push("Use at most two sentences.");
   issues.push(...screenConventionalClaim(text, facts));
   return issues;
@@ -99,13 +174,15 @@ export function screenConventionalClaim(copy: string, facts: NutritionFacts | nu
   if (DISEASE_CLAIM.test(text)) issues.push("Disease treatment, prevention or health-outcome language is an FDA drug/health claim violation for a conventional food.");
   const need = (what: string) => `${what} requires the selected variety's Nutrition Facts.`;
 
-  const level = text.match(LEVEL_CLAIM);
-  if (level) {
+  for (const level of Array.from(text.matchAll(new RegExp(LEVEL_CLAIM.source, "gi")))) {
     const phrase = level[1].toLowerCase().replace(/\s+/g, " ");
     const strong = /excellent|high|rich/.test(phrase);
     const comparative = /more|extra/.test(phrase);
     const weak = /provides|contains|^source/.test(phrase);
-    const mentioned = NUTRIENTS.filter(([, pattern]) => pattern.test(level[2]));
+    const dynamicNutrients: Array<[string, RegExp]> = Object.keys(facts?.dv ?? {}).map((name) =>
+      [name, new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i")]);
+    const mentioned = [...NUTRIENTS, ...dynamicNutrients].filter(([name, pattern], index, all) =>
+      pattern.test(level[2]) && all.findIndex(([other]) => other === name) === index);
     if (!weak && !comparative && !mentioned.length) {
       issues.push(`"${level[0].trim()}" must name a specific nutrient that meets the threshold.`);
     }
@@ -115,12 +192,12 @@ export function screenConventionalClaim(copy: string, facts: NutritionFacts | nu
         const dv = facts?.dv[nutrient];
         if (!facts) issues.push(need(`A "${phrase}" ${nutrient} claim`));
         else if (typeof dv !== "number") issues.push(`The ${facts.variety} Nutrition Facts do not list ${nutrient}; do not claim it as a nutrient content claim.`);
-        else if (dv < minimum) issues.push(`"${phrase}" ${nutrient} needs >= ${minimum}% DV, but ${facts.variety} has ${dv}% DV.`);
+        else if (dv < minimum || (phrase === "good source of" && dv >= 20)) issues.push(`"${phrase}" ${nutrient} needs ${strong ? ">= 20" : phrase === "good source of" ? "10 to less than 20" : ">= 10"}% DV, but ${facts.variety} has ${dv}% DV.`);
       }
     }
   }
 
-  if (/\b(?:no|zero|without)\s+added\s+sugars?\b/i.test(text)) {
+  if (ADDED_SUGAR_CLAIM.test(text)) {
     if (!facts) issues.push(need('A "no added sugar" claim'));
     else if (facts.added_sugars_g === null || facts.added_sugars_g > 0) issues.push(`"No added sugar" requires 0 g added sugars; ${facts.variety} lists ${facts.added_sugars_g ?? "no value for"} g.`);
   }
@@ -142,7 +219,7 @@ export function screenConventionalClaim(copy: string, facts: NutritionFacts | nu
 // True when the claim's wording depends on nutrient values that differ by variety.
 export function claimNeedsVariety(...texts: string[]): boolean {
   return texts.some((text) => LEVEL_CLAIM.test(text) && SPECIFIC_CLAIM_TOPIC.test(text)
-    || /\b(?:no|zero)\s+added\s+sugars?\b|\bsugar[-\s]*free\b|\blow[-\s]+calorie\b|\bfat[-\s]*free\b/i.test(text)
+    || ADDED_SUGAR_CLAIM.test(text) || /\bsugar[-\s]*free\b|\blow[-\s]+calorie\b|\bfat[-\s]*free\b/i.test(text)
     || /\b(?:high|rich|good\s+source)\b[^.]*\b(?:fib(?:er|re)|vitamin\s+c|potassium)\b/i.test(text));
 }
 
@@ -156,15 +233,32 @@ export const CONVENTIONAL_FALLBACK_TEMPLATES = [
 export function parseNutritionFacts(value: unknown, variety: string): NutritionFacts | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;
-  const num = (key: string) => typeof record[key] === "number" && Number.isFinite(record[key]) ? record[key] as number : null;
+  const num = (key: string) => typeof record[key] === "number" && Number.isFinite(record[key]) && record[key] >= 0 ? record[key] as number : null;
+  const nutrients: NonNullable<NutritionFacts["nutrients"]> = Array.isArray(record.nutrients) ? record.nutrients.flatMap((item: unknown) => {
+    if (typeof item !== "object" || item === null || Array.isArray(item)) return [];
+    const row = item as Record<string, unknown>;
+    if (typeof row.nutrient_name !== "string" || !row.nutrient_name.trim()) return [];
+    const number = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+    return [{ nutrient_name: row.nutrient_name.trim(), amount: number(row.amount), unit: typeof row.unit === "string" ? row.unit.trim() : null, percent_dv: number(row.percent_dv) }];
+  }) : [];
   const dv: Record<string, number> = {};
   if (typeof record.dv === "object" && record.dv !== null) {
-    for (const [name, pct] of Object.entries(record.dv)) if (typeof pct === "number" && Number.isFinite(pct)) dv[name.toLowerCase().trim()] = pct;
+    for (const [name, pct] of Object.entries(record.dv)) if (typeof pct === "number" && Number.isFinite(pct) && pct >= 0) {
+      const normalized = name.toLowerCase().trim();
+      dv[normalized === "fiber" ? "dietary fiber" : normalized] = pct;
+    }
   }
+  for (const row of nutrients) if (row.percent_dv !== null) {
+    const name = row.nutrient_name.toLowerCase();
+    dv[name === "fiber" ? "dietary fiber" : name] = row.percent_dv;
+  }
+  const grams = (name: RegExp) => nutrients.find((row) => name.test(row.nutrient_name) && /^g(?:rams?)?$/i.test(row.unit ?? ""))?.amount ?? null;
   const facts: NutritionFacts = {
     variety, serving_size: typeof record.serving_size === "string" ? record.serving_size : null,
     calories: num("calories"), total_fat_g: num("total_fat_g"), total_sugars_g: num("total_sugars_g"),
-    added_sugars_g: num("added_sugars_g"), dietary_fiber_g: num("dietary_fiber_g"), protein_g: num("protein_g"), dv,
+    added_sugars_g: num("added_sugars_g") ?? grams(/^added sugars?$/i),
+    dietary_fiber_g: num("dietary_fiber_g") ?? grams(/^(?:dietary )?fiber$/i),
+    protein_g: num("protein_g") ?? grams(/^protein$/i), dv, ...(nutrients.length ? { nutrients } : {}),
   };
-  return facts.calories === null && !Object.keys(dv).length ? null : facts;
+  return facts.calories === null && facts.added_sugars_g === null && !Object.keys(dv).length ? null : facts;
 }

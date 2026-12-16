@@ -1,4 +1,5 @@
 import { isHumanRct } from "./study-design";
+import { parseNutritionFacts, type NutritionFacts } from "../../conventional-food";
 
 export type DiscussionVariation = { path: "A" | "C"; copy: string };
 
@@ -44,6 +45,8 @@ export type DualTrack = {
   path_a: { copy: string; why: string };
   path_a_title?: string;
   marketing_context?: string;
+  conventional_variety?: string | null;
+  conventional_nutrition?: { facts: NutritionFacts; source_url: string; scraped_at: string } | null;
   selected_track?: "path_c" | "path_a";
   general_sources: StudySourceDisplay[];
   general_search_status: "completed" | "failed" | "not_requested";
@@ -77,12 +80,18 @@ export function parseDualTrack(value: unknown): DualTrack | null {
     ? record.path_c_alternatives.map(option).filter((item): item is { copy: string; why: string } => item !== null).slice(0, 2)
     : [];
   const status = record.general_search_status;
+  const nutrition = record.conventional_nutrition && typeof record.conventional_nutrition === "object" && !Array.isArray(record.conventional_nutrition)
+    ? record.conventional_nutrition as Record<string, unknown> : null;
+  const nutritionFacts = nutrition && typeof record.conventional_variety === "string" ? parseNutritionFacts(nutrition.facts, record.conventional_variety) : null;
   if (status !== "completed" && status !== "failed" && status !== "not_requested") return null;
   if (record.selected_track !== undefined && record.selected_track !== "path_c" && record.selected_track !== "path_a") return null;
   if (record.path_c_status !== undefined && record.path_c_status !== "available" && record.path_c_status !== "label_unavailable" && record.path_c_status !== "copy_unavailable") return null;
   return { path_c, path_a, general_sources, general_search_status: status,
     ...(typeof record.path_a_title === "string" && record.path_a_title.trim() ? { path_a_title: record.path_a_title.trim() } : {}),
     ...(typeof record.marketing_context === "string" && record.marketing_context.trim() ? { marketing_context: record.marketing_context } : {}),
+    ...(typeof record.conventional_variety === "string" || record.conventional_variety === null ? { conventional_variety: record.conventional_variety } : {}),
+    ...(nutritionFacts && nutrition && typeof nutrition.source_url === "string" && typeof nutrition.scraped_at === "string"
+      ? { conventional_nutrition: { facts: nutritionFacts, source_url: nutrition.source_url, scraped_at: nutrition.scraped_at } } : {}),
     ...(record.selected_track ? { selected_track: record.selected_track } : {}),
     ...(path_c_alternatives.length ? { path_c_alternatives } : {}),
     ...(record.path_c_status ? { path_c_status: record.path_c_status } : {}) };

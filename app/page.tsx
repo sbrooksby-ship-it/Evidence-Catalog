@@ -30,6 +30,8 @@ import ReviewPackageForm from "./components/review-package-form";
 import { PRODUCT_REGISTRY } from "../product-registry";
 import { parseAuditReady } from "./components/audit-ready";
 import ClaimPipeline from "./components/claim-pipeline";
+import RecentClaimsSidebar from "./components/recent-claims-sidebar";
+import { ClaimsGuide, WorkspaceNavigation, type WorkspaceTab } from "./components/workspace-navigation";
 import { auditAvailabilityWarnings, marketingContext, parseDiscussionVariations, parseDualTrack, parseStudySources, readableAuditReport, reportField, splitStudySources, type DualTrack, type StudySourceDisplay } from "./components/dossier-utils";
 
 type ChatMessage = {
@@ -261,6 +263,8 @@ export default function MarketingWorkspace() {
   const [threadsLoading, setThreadsLoading] = useState(true);
   const [recentThreadIds, setRecentThreadIds] = useState<string[]>([]);
   const [recentThreadsInitialized, setRecentThreadsInitialized] = useState(false);
+  const [recentSidebarOpen, setRecentSidebarOpen] = useState(true);
+  const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>("workshop");
   const [activeThreadId, setActiveThreadId] = useState("main");
   const [pipelineOpen, setPipelineOpen] = useState(false);
   const [pipelineItemId, setPipelineItemId] = useState<string | undefined>();
@@ -300,9 +304,16 @@ export default function MarketingWorkspace() {
   const [rdDragOver, setRdDragOver] = useState(false);
   const claimThreadsRef = useRef<ClaimThread[]>([]);
   const activeThreadIdRef = useRef("main");
+  const workspaceTabRef = useRef<WorkspaceTab>("workshop");
+  const pipelineOpenRef = useRef(false);
+  const workspaceTabsRef = useRef<HTMLDivElement>(null);
   const titleAttemptedRef = useRef("");
   const unreadThreadIdsRef = useRef(new Set<string>());
   const rdFileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    pipelineOpenRef.current = pipelineOpen;
+  }, [pipelineOpen]);
 
   function resetRdStudyForm() {
     setRdStudyTitle("");
@@ -553,7 +564,8 @@ export default function MarketingWorkspace() {
     let refreshing = false;
     function notifyCompletedTransition(thread: ClaimThread, previous?: ClaimThread) {
       if (thread.status !== "completed" || previous?.status === "completed") return;
-      if (activeThreadIdRef.current !== thread.id && !unreadThreadIdsRef.current.has(thread.id)) {
+      if ((activeThreadIdRef.current !== thread.id || workspaceTabRef.current !== "dossier" || pipelineOpenRef.current)
+        && !unreadThreadIdsRef.current.has(thread.id)) {
         const nextUnread = new Set(unreadThreadIdsRef.current);
         nextUnread.add(thread.id);
         unreadThreadIdsRef.current = nextUnread;
@@ -775,6 +787,20 @@ export default function MarketingWorkspace() {
     setRecentThreadIds((current) => [thread.id, ...current.filter((id) => id !== thread.id)].slice(0, MAX_RECENT_THREADS));
   }
 
+  function clearUnread(threadId: string) {
+    if (!unreadThreadIdsRef.current.has(threadId)) return;
+    const nextUnread = new Set(unreadThreadIdsRef.current);
+    nextUnread.delete(threadId);
+    unreadThreadIdsRef.current = nextUnread;
+    setUnreadThreadIds(nextUnread);
+  }
+
+  function changeWorkspaceTab(tab: WorkspaceTab) {
+    workspaceTabRef.current = tab;
+    setWorkspaceTab(tab);
+    if (tab === "dossier") clearUnread(activeThreadIdRef.current);
+  }
+
   function selectThread(threadId: string) {
     setPipelineOpen(false);
     const changed = activeThreadIdRef.current !== threadId;
@@ -788,11 +814,12 @@ export default function MarketingWorkspace() {
       setThreadMessages([]);
       setThreadInput("");
     }
-    if (threadId !== "main" && unreadThreadIdsRef.current.has(threadId)) {
-      const nextUnread = new Set(unreadThreadIdsRef.current);
-      nextUnread.delete(threadId);
-      unreadThreadIdsRef.current = nextUnread;
-      setUnreadThreadIds(nextUnread);
+    if (threadId !== "main") {
+      changeWorkspaceTab("dossier");
+      workspaceTabsRef.current?.scrollIntoView({
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+        block: "start",
+      });
     }
   }
 
@@ -925,6 +952,7 @@ export default function MarketingWorkspace() {
       }
       trackClaimThread(newThread);
       setOpenFolder(productFolder(newThread.product));
+      selectThread(newThread.id);
       toast.success("Study search started", {
         description: "It is now in Recent Claims as pending and will appear in the Claim Catalog under its product folder.",
       });
@@ -1064,7 +1092,7 @@ export default function MarketingWorkspace() {
       <header className="stage-nav">
         <div className="stage-brand"><span><Leaf aria-hidden="true" /></span><div><strong>Claims Portal</strong><small>Ivy Evergreen</small></div></div>
         <nav className="stage-switcher" aria-label="Workspace navigation">
-          <button type="button" className={started && !pipelineOpen ? "is-active" : ""} onClick={() => { selectThread("main"); setStarted(true); }} aria-current={started && !pipelineOpen ? "page" : undefined}>Workspace</button>
+          <button type="button" className={started && !pipelineOpen ? "is-active" : ""} onClick={() => { setPipelineOpen(false); changeWorkspaceTab("workshop"); setStarted(true); }} aria-current={started && !pipelineOpen ? "page" : undefined}>Workspace</button>
           <button type="button" className={started && pipelineOpen && pipelineView === "board" ? "is-active" : ""} onClick={() => { setPipelineItemId(undefined); setPipelineView("board"); setPipelineOpen(true); setStarted(true); }} aria-current={started && pipelineOpen && pipelineView === "board" ? "page" : undefined}>Claim Pipeline</button>
           {reviewAccess && <button type="button" className={started && pipelineOpen && pipelineView === "queue" ? "is-active" : ""} onClick={() => { setPipelineItemId(undefined); setPipelineView("queue"); setPipelineOpen(true); setStarted(true); }} aria-current={started && pipelineOpen && pipelineView === "queue" ? "page" : undefined}>Review Queue</button>}
         </nav>
@@ -1095,38 +1123,9 @@ export default function MarketingWorkspace() {
       </div>
 
         <div className="stage-workspace" inert={!started} aria-hidden={!started}>
-      <details className="fd-sidebar">
-        <summary>Recent claims <span>{threadsLoading ? "—" : `${recentThreads.length}/${MAX_RECENT_THREADS}`}</span></summary>
-        <section className="fd-thread-section" aria-label="Deep audit threads">
-          <div className="fd-thread-heading">
-            <span>Recent claims</span>
-            <div className="fd-thread-heading-actions">
-              <span>{threadsLoading ? "—" : `${recentThreads.length}/${MAX_RECENT_THREADS}`}</span>
-            </div>
-          </div>
-          <div className="fd-thread-list">
-            {threadsLoading && <p className="fd-thread-empty">Loading audit threads…</p>}
-            {!threadsLoading && recentThreads.length === 0 && <p className="fd-thread-empty">No recent claims. Reopen one from the claim folders.</p>}
-            {recentThreads.map((thread) => {
-              const isSelected = activeThreadId === thread.id;
-              const hasUnread = unreadThreadIds.has(thread.id);
-              const isProcessing = thread.status === "pending" || thread.status === "processing";
-              const title = thread.topic_title || "Claim audit";
-              return <div key={thread.id} className="fd-thread-entry">
-                <button className={`fd-thread-item${isSelected ? " is-active" : ""}`} type="button" onClick={() => selectThread(thread.id)} aria-current={isSelected ? "page" : undefined}>
-                  {isProcessing ? <Clock className="is-spinning" aria-label="Audit in progress" /> : thread.status === "failed" ? <AlertCircle aria-label="Audit failed" /> : <FileCheck2 aria-label="Audit complete" />}
-                  <span className="fd-thread-copy"><strong>{title}</strong><small>{thread.status}</small></span>
-                  {hasUnread && <span className="fd-unread-badge" aria-label="New audit result">1</span>}
-                </button>
-                <button className="fd-thread-remove" type="button" onClick={() => setRecentThreadIds((current) => current.filter((id) => id !== thread.id))} aria-label={`Remove ${title} from recent claims`} title="Remove from recent claims">
-                  <X aria-hidden="true" />
-                </button>
-              </div>;
-            })}
-          </div>
-        </section>
-      </details>
-
+      {!pipelineOpen && <div ref={workspaceTabsRef} className="fd-workspace-tabs-slot">
+        <WorkspaceNavigation active={workspaceTab} onChange={changeWorkspaceTab} />
+      </div>}
       <main className="fd-main">
         {pipelineOpen ? <ClaimPipeline key={`${pipelineView}-${pipelineItemId ?? ""}`} initialItemId={pipelineItemId} view={reviewAccess ? pipelineView : "board"} headers={authenticatedHeaders} onClose={() => { setPipelineOpen(false); setPipelineItemId(undefined); }} /> : <>
         <div className="fd-topline">
@@ -1141,7 +1140,8 @@ export default function MarketingWorkspace() {
           </div>
         </div>
 
-        <div className="fd-content-grid">
+        <div hidden={workspaceTab !== "workshop"}>
+        <div className={`fd-content-grid${recentSidebarOpen ? "" : " is-recent-collapsed"}`}>
           <div className="scenic-catalog">
           <section className="fd-panel fd-library" aria-labelledby="library-heading">
             <div className="fd-section-head"><div><h2 id="library-heading">Claim catalog</h2><p>Audits grouped by product line, with live status updates.</p></div><span className="fd-results">{visibleClaims.length} {visibleClaims.length === 1 ? "claim" : "claims"}</span></div>
@@ -1272,7 +1272,18 @@ export default function MarketingWorkspace() {
             </section>
             </div>
           </section>
+          <RecentClaimsSidebar claims={recentThreads} loading={threadsLoading} maxClaims={MAX_RECENT_THREADS}
+            selectedId={activeThreadId} unreadIds={unreadThreadIds} isOpen={recentSidebarOpen}
+            onToggle={() => setRecentSidebarOpen((open) => !open)} onSelect={selectThread}
+            onRemove={(id) => setRecentThreadIds((current) => current.filter((threadId) => threadId !== id))} />
         </div>
+        </div>
+        <div hidden={workspaceTab !== "dossier"}>
+        {!selectedClaim && <section className="fd-panel fd-dossier-empty">
+          <h2>No claim selected</h2>
+          <p>Choose a claim from the catalog or start a study search to open its dossier.</p>
+          <button type="button" onClick={() => changeWorkspaceTab("workshop")}>Back to Workshop</button>
+        </section>}
         {selectedClaim && <section className="fd-panel fd-dossier" aria-labelledby="dossier-heading">
           <div className="fd-dossier-header">
             <div><span className="fd-field-label">Claim dossier</span><h3 id="dossier-heading">{selectedClaim.topic_title || "Audited claim"}</h3></div>
@@ -1362,6 +1373,8 @@ export default function MarketingWorkspace() {
             </div>
           </div>
         </section>}
+        </div>
+        <div hidden={workspaceTab !== "guide"}><ClaimsGuide /></div>
         <footer className="fd-footer"><span>Claims Portal · Ivy Evergreen</span><span>Research informed · Copy ready</span></footer>
         </>}
       </main>

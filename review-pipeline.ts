@@ -3,6 +3,8 @@ import { isConventionalFood } from "./product-registry";
 import { hasProductIdentity, pathCRulesFor, prohibitedCopyTerms } from "./compliance-policy";
 import { parseStudySources } from "./app/components/dossier-utils";
 import { REVIEW_HEADERS } from "./review-package";
+import { conventionalClaimPath, detectVarieties, parseNutritionFacts } from "./conventional-food";
+import { classifyConventionalCopy } from "./guiltless-nutrition";
 
 type Team = "Marketing" | "R&D" | "Compliance" | "IA" | "Admin";
 type Attachment = { id: string; kind: "file" | "link"; name: string; url?: string; path?: string; content_type?: string; size?: number; note?: string; added_by: string; added_at: string };
@@ -262,6 +264,11 @@ async function itemDetail(env: Environment, item: Item, pkg: Package, actor: Act
   const snapshot = record(pkg.dossier_snapshot) ? { ...pkg.dossier_snapshot } : pkg.dossier_snapshot;
   if (record(snapshot) && pkg.submitter_email.toLowerCase() !== actor.email && !actor.teams.includes("Admin")) {
     delete snapshot.legacy_sheet_row;
+    if (Array.isArray(snapshot.conventional_nutrition)) {
+      const copies = new Set([item.proposed_copy, ...requireRows(revisionRows).flatMap((entry) => typeof entry.previous_copy === "string" ? [entry.previous_copy] : [])]);
+      snapshot.conventional_nutrition = snapshot.conventional_nutrition.filter((entry: unknown) =>
+        record(entry) && typeof entry.copy === "string" && copies.has(entry.copy) && entry.path === item.path_type.slice(-1));
+    }
     if (Array.isArray(snapshot.screening)) snapshot.screening = snapshot.screening.filter((entry: unknown) =>
       record(entry) && (entry.path === "A" && actor.teams.includes("R&D") || entry.path === "C" && actor.teams.includes("Compliance")));
     if (record(snapshot.claim) && record(snapshot.claim.dual_track)) {
@@ -466,6 +473,28 @@ export async function handlePipeline(request: Request, env: Environment): Promis
     const copy = requireText(body.proposed_copy, "revised copy", 500);
     if (item.path_type === "Path C" && (prohibitedCopyTerms(copy, pkg.sku).length || !hasProductIdentity(copy, pkg.sku))) {
       throw new PipelineError("The revised Path C copy does not meet the current wording rules.", 422);
+    }
+    if (item.path_type === "Path C" && isConventionalFood(pkg.sku) && copy !== item.proposed_copy) {
+      if (!env.GEMINI_API_KEY) throw new PipelineError("Revised claim classification is unavailable. Try again later.", 503);
+      const revisions = requireRows(await db(env, query("claim_item_revisions", { claim_item_id: `eq.${item.id}`, select: "previous_copy", order: "created_at.asc", limit: "1" })));
+      const original = typeof revisions[0]?.previous_copy === "string" ? revisions[0].previous_copy : item.proposed_copy;
+      const snapshot = record(pkg.dossier_snapshot) ? pkg.dossier_snapshot : {};
+      const evidence = Array.isArray(snapshot.conventional_nutrition) ? snapshot.conventional_nutrition.find((entry: unknown) =>
+        record(entry) && entry.copy === original && entry.path === "C") : null;
+      const variety = record(evidence) && typeof evidence.variety === "string" ? evidence.variety : null;
+      const mentioned = detectVarieties(copy);
+      const label = record(evidence) && record(evidence.label) ? evidence.label : null;
+      const facts = variety && mentioned.length <= 1 && (!mentioned.length || mentioned[0] === variety) && label
+        ? parseNutritionFacts(label.facts, variety) : null;
+      let kind: Awaited<ReturnType<typeof classifyConventionalCopy>>;
+      try { kind = await classifyConventionalCopy(env.GEMINI_API_KEY, copy); }
+      catch (error) {
+        console.error("Could not classify revised conventional-food claim.", error);
+        throw new PipelineError("The revised claim could not be classified. Try again.", 502);
+      }
+      if (conventionalClaimPath(copy, kind, facts) !== "C") {
+        throw new PipelineError("This revision needs a new Path A review or verified label. Submit it in a new review package.", 422);
+      }
     }
     await db(env, "rpc/resubmit_claim_item", { method: "POST", body: JSON.stringify({
       p_item_id: item.id, p_request_id: requestId(body.request_id), p_email: actor.email, p_copy: copy,

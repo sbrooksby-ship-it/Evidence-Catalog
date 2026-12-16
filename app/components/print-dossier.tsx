@@ -62,6 +62,7 @@ export function DossierContent({ data }: { data: PrintableDossier }) {
     <h3>Supporting studies</h3><EvidenceValue value={claim.supporting_study} />
     <h3>Retrieved study excerpts</h3><EvidenceValue value={snapshot.retrievedStudyExcerpts} />
     <h3>General study sources</h3><EvidenceValue value={track.general_sources} />
+    {snapshot.conventional_nutrition !== undefined && <><h3>Nutrition Facts attached for review</h3><p>AI-extracted; verify the current label and all applicable FDA conditions and disclosures.</p><EvidenceValue value={snapshot.conventional_nutrition} /></>}
     <h3>Evidence graph</h3><EvidenceValue value={snapshot.graph} />
     <h2>Review and revision history</h2>
     {timeline.length ? <ol>{timeline.map((event, index) => <li key={index}>

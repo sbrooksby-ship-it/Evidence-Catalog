@@ -1,0 +1,80 @@
+"use client";
+
+export type WorkspaceTab = "workshop" | "dossier" | "guide";
+
+export function WorkspaceNavigation({ active, onChange }: { active: WorkspaceTab; onChange: (tab: WorkspaceTab) => void }) {
+  const tabs: { id: WorkspaceTab; label: string }[] = [
+    { id: "workshop", label: "Workshop" },
+    { id: "dossier", label: "Claim Dossier" },
+    { id: "guide", label: "Claims Guide" },
+  ];
+  return <nav className="fd-workspace-tabs" aria-label="Workspace sections">
+    {tabs.map((tab) => <button key={tab.id} type="button" className={active === tab.id ? "is-active" : ""}
+      aria-current={active === tab.id ? "page" : undefined} onClick={() => onChange(tab.id)}>{tab.label}</button>)}
+  </nav>;
+}
+
+export function ClaimsGuide() {
+  return <article className="fd-guide" aria-labelledby="claims-guide-heading">
+    <header className="fd-guide-intro">
+      <span className="fd-guide-kicker">Internal reference</span>
+      <h2 id="claims-guide-heading">Claims Guide</h2>
+      <p>A starting point for developing claims. All copy and supporting evidence require human Compliance review; this guide is not legal advice.</p>
+    </header>
+
+    <section className="fd-guide-section" aria-labelledby="guide-paths-heading">
+      <h3 id="guide-paths-heading">Path A vs. Path C</h3>
+      <div className="fd-guide-grid">
+        <div className="fd-guide-card">
+          <span className="fd-guide-tag">Path A</span>
+          <h4>Targeted / substantiated claims</h4>
+          <p>Structure/function or other physiological benefit claims need study, ingredient, form and dose verification by R&amp;D. Nutrient claims without a verified label also require review.</p>
+          <strong>R&amp;D → Compliance → IA</strong>
+        </div>
+        <div className="fd-guide-card">
+          <span className="fd-guide-tag">Path C</span>
+          <h4>Routine / lifestyle &amp; label-verified claims</h4>
+          <p>Identity, taste, texture, convenience and process claims, plus qualifying nutrient content claims backed by the specific variety’s Nutrition Facts, can bypass R&amp;D. Compliance verifies the label and wording.</p>
+          <strong>Compliance → IA</strong>
+        </div>
+      </div>
+    </section>
+
+    <section className="fd-guide-section" aria-labelledby="guide-types-heading">
+      <h3 id="guide-types-heading">Types of claims &amp; FDA rules</h3>
+      <div className="fd-guide-grid">
+        <div className="fd-guide-card">
+          <h4>Structure/function</h4>
+          <p>Describes how a product affects normal body structure or function, such as “supports digestive health.” It must be truthful and substantiated, and it routes through Path A.</p>
+        </div>
+        <div className="fd-guide-card">
+          <h4>Nutrient content</h4>
+          <p>For eligible nutrients, 10% to less than 20% Daily Value per serving may qualify for “good source”; 20% or more may qualify for “high in” or “excellent source.” Check the specific variety’s label and all applicable conditions.</p>
+          <p>0 g added sugars on the panel is a starting point, not approval of “no added sugar”: ingredient, processing and disclosure requirements under <a href="https://www.ecfr.gov/current/title-21/section-101.60#p-101.60(c)(2)" target="_blank" rel="noreferrer">21 CFR 101.60(c)(2)</a> still apply.</p>
+        </div>
+        <div className="fd-guide-card">
+          <h4>Whole-food / process identity</h4>
+          <p>Names what a food is or describes verified taste, texture, convenience or processing, without implying a physiological benefit. Confirm the wording and product facts with Compliance.</p>
+        </div>
+        <div className="fd-guide-card">
+          <h4>Disease claims</h4>
+          <p>Claims to diagnose, treat, cure, mitigate or prevent disease may cause a product to be regulated as an unapproved drug. Ivy flags risky language and screens some wording, but automated checks are not exhaustive; Compliance must review every claim.</p>
+        </div>
+      </div>
+    </section>
+
+    <section className="fd-guide-section" aria-labelledby="guide-products-heading">
+      <h3 id="guide-products-heading">Supplements vs. conventional foods</h3>
+      <div className="fd-guide-grid">
+        <div className="fd-guide-card">
+          <h4>Dietary supplements</h4>
+          <p>Fruits &amp; Veggies, Fiber &amp; Spice and Whole Health System are supplements. Supplement structure/function claims require the DSHEA disclaimer. Check proprietary blends, ingredient identity, study form and dose; a blend total alone does not establish an individual ingredient dose.</p>
+        </div>
+        <div className="fd-guide-card">
+          <h4>Guiltless Snacks</h4>
+          <p>These are conventional foods, not supplements. Use the specific variety’s Nutrition Facts and applicable FDA food-labeling rules under <a href="https://www.ecfr.gov/current/title-21/chapter-I/subchapter-B/part-101" target="_blank" rel="noreferrer">21 CFR Part 101</a>; do not use the supplement DSHEA disclaimer.</p>
+        </div>
+      </div>
+    </section>
+  </article>;
+}

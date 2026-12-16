@@ -6,6 +6,8 @@ import PrintDossier, { type PrintableDossier } from "./print-dossier";
 import { parseStudySources, reportField } from "./dossier-utils";
 import { hasProductIdentity, pathCRulesFor, prohibitedCopyTerms } from "../../compliance-policy";
 import { formCompatibilityLabel, matchedTrialDoses, type SummaryEdge, type SummaryNode } from "./evidence-chain-summary";
+import { parseNutritionFacts } from "../../conventional-food";
+import { isConventionalFood } from "../../product-registry";
 
 export type Attachment = { id: string; kind: "file" | "link"; name: string; url?: string; content_type?: string; size?: number; note?: string; added_by: string; added_at: string };
 type Item = { id: string; item_code: string; path_type: string; assigned_team: string; proposed_copy: string; status: string; stage_entered_at: string; review_token?: string; substantiation_attachments?: Attachment[] };
@@ -126,6 +128,10 @@ export default function ReviewWorkspace({ data, onBack, onSibling, onNext, onDec
   }, new Map<string, { panel: Record<string, unknown>; label: Record<string, unknown> }>()).values());
   const firstRevision = [...data.revisions].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))[0];
   const originalCopy = firstRevision?.previous_copy || data.item.proposed_copy;
+  const nutritionEntry = records(snapshot.conventional_nutrition).find((entry) => entry.copy === originalCopy && entry.path === data.item.path_type.slice(-1));
+  const nutritionLabel = nutritionEntry && isRecord(nutritionEntry.label) ? nutritionEntry.label : null;
+  const nutrition = nutritionLabel && typeof nutritionEntry?.variety === "string" ? parseNutritionFacts(nutritionLabel.facts, nutritionEntry.variety) : null;
+  const nutritionSource = sourceUrl(nutritionLabel?.source_url);
   const screening = records(snapshot.screening).filter((entry) => entry.copy === originalCopy && entry.path === data.item.path_type.slice(-1));
   const currentScreening = originalCopy === data.item.proposed_copy;
   const documentUrl = sourceUrl(data.package.google_doc_url);
@@ -201,15 +207,27 @@ export default function ReviewWorkspace({ data, onBack, onSibling, onNext, onDec
           <p className="rw-disclaimer">Automated check of the copy under review against company Path C redlines · not an approval.</p>
           <dl className="rw-facts"><div><dt>Statement of Identity</dt><dd>{identityRequired ? `${identityOk ? "Verified" : "Missing"} — ${identityRequired.join(" / ")}` : "No SKU identity rule applies"}</dd></div>
             <div><dt>Prohibited-term check</dt><dd>{banned.length ? `Found: ${banned.join(", ")}` : "No prohibited terms found"}</dd></div>
-            <div><dt>Claim type</dt><dd>Routine / identity claim — no clinical substantiation required</dd></div></dl>
+            <div><dt>Claim type</dt><dd>{isConventionalFood(data.package.sku) ? "Food identity, process or label-based content — confirm all applicable requirements" : "Routine / identity claim — no clinical substantiation required"}</dd></div></dl>
           {screening.length ? screening.map((entry, index) => <p className="rw-screening" key={index}><strong>Path C screening{currentScreening ? "" : " of original copy"}:</strong> {text(entry.explanation)}</p>) : <p className="rw-screening"><strong>Path C screening:</strong> No saved screening rationale for this copy.</p>}</section>}
         <section className="rw-card"><SectionTitle icon={Leaf} eyebrow="PRODUCT FACTS" title="Label & blend breakdown" />
           <p className="rw-disclaimer">AI-extracted label information · confirm against the source label.</p>
+          {nutrition && <div className="rw-label-body">
+            <h3>{nutrition.variety} Nutrition Facts</h3>
+            <p>Stored AI extraction; confirm the current label and all applicable FDA requirements. For no-added-sugar claims, check the ingredient, processing and disclosure requirements of 21 CFR 101.60(c)(2).</p>
+            {!currentScreening && <p>These values were attached to the original copy; reassess the revised claim and current label.</p>}
+            <p>Serving size: {nutrition.serving_size || "Not reported"} · Calories: {nutrition.calories ?? "Not reported"} · Added sugars: {nutrition.added_sugars_g === null ? "Not reported" : `${nutrition.added_sugars_g} g`} · Dietary fiber: {nutrition.dietary_fiber_g === null ? "Not reported" : `${nutrition.dietary_fiber_g} g`}</p>
+            <ul>{Object.entries(nutrition.dv).map(([name, value]) => {
+              const row = nutrition.nutrients?.find((item) => item.nutrient_name.toLowerCase() === name);
+              return <li key={name}>{name}: {value}% DV{row?.amount !== null && row?.amount !== undefined ? ` (${row.amount} ${row.unit ?? ""})` : ""}</li>;
+            })}</ul>
+            {nutritionSource && <a href={nutritionSource} target="_blank" rel="noreferrer">Nutrition source <ArrowUpRight size={13} /></a>}
+            {typeof nutritionLabel?.scraped_at === "string" && <p>Stored extraction date: {nutritionLabel.scraped_at}</p>}
+          </div>}
           {panels.length ? panels.map(({ panel, label }, index) => <details className="rw-label" key={index}><summary><span><Leaf size={15} /> <strong>{text(panel.name)}</strong></span><span>{text(panel.blend_total)} <ChevronDown size={15} /></span></summary>
             <div className="rw-label-body"><p>Serving size: {text(panel.serving_size)} · {panel.proprietary_blend === true ? "Proprietary blend" : panel.proprietary_blend === false ? "Not a proprietary blend" : "Blend status not reported"}</p>
               <p>{records(panel.ingredients).map((ingredient) => text(ingredient.name)).join(", ") || "Ingredients not reported."}</p>
               {[panel.source_image_url, ...(Array.isArray(label.image_urls) ? label.image_urls : [])].filter((value, i, all) => all.indexOf(value) === i).map((value, i) => { const url = sourceUrl(value); return url ? <a href={url} target="_blank" rel="noreferrer" key={url}>Label image {i + 1} <ArrowUpRight size={13} /></a> : null; })}</div></details>)
-            : <div className="rw-empty"><Leaf size={18} /> Label panels are unavailable in this dossier.</div>}</section>
+            : !nutrition && <div className="rw-empty"><Leaf size={18} /> Label panels are unavailable in this dossier.</div>}</section>
         <SubstantiationPanel attachments={data.item.substantiation_attachments ?? []} tools={substantiation} status={data.item.status} busy={busy} />
         {!pathA && <details className="rw-technical rw-reference"><summary>Original Package Context (Path A Assessment &amp; Studies — Reference Only) <ChevronDown size={15} /></summary>
           <div className="rw-reference-body"><p className="rw-disclaimer">Path C routine claims do not rely on clinical studies. This Path A material is shown for context only.</p>
