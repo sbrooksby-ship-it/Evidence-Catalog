@@ -3,8 +3,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { Session, SupabaseClient } from "@supabase/supabase-js";
 import { formCompatibilityLabel, groupLabelConnections, matchedTrialDoses, summarizeEvidenceChain } from "./evidence-chain-summary";
-import { claimFacts, type DualTrack } from "./dossier-utils";
-import { hasProductIdentity, prohibitedCopyTerms } from "../../compliance-policy";
+import { claimFacts, marketingPathCOptions, type DualTrack } from "./dossier-utils";
 import { isConventionalFood, productCategory } from "../../product-registry";
 import { classifyClaimOption } from "../../claim-classification";
 import { nutrientsFromLabelExtractions, type LabelNutrient } from "../../supplement-nutrients";
@@ -58,6 +57,15 @@ function details(properties: Record<string, unknown>): string {
     .map(([name, value]) => `${name.replaceAll("_", " ")}: ${String(value)}`).join(" · ");
 }
 
+function OptionFooter({ copy, label, selected, onToggle }: {
+  copy: string; label: string; selected: boolean; onToggle: (copy: string) => void;
+}) {
+  return <div className="gp-copy-footer">
+    <span>{selected ? "✓ Staged in Send Submission Form" : "Ready to stage for submission"}</span>
+    <SubmissionClaimButton copy={copy} optionLabel={label} selected={selected} onToggle={onToggle} />
+  </div>;
+}
+
 export function DualTrackOptions({ track, graph, product = null, selectedSubmissionClaims = [], onToggleSubmissionClaim }: {
   track: DualTrack; graph: GraphResult | null; product?: string | null;
   selectedSubmissionClaims?: string[]; onToggleSubmissionClaim?: (copy: string) => void;
@@ -75,15 +83,7 @@ export function DualTrackOptions({ track, graph, product = null, selectedSubmiss
   const labelVerified = nutrientClaim && originalLabelClaim && track.conventional_nutrition?.source_kind === "manual" && ingredients.length > 0
     && (!addedSugarClaim || (nutrition?.variety === "Bananas" && ingredients.length === 1 && /^bananas?$/i.test(ingredients[0])));
   const doses = graph && targeted.claim_type === "Structure/Function Claim" ? matchedTrialDoses(graph.nodes, graph.edges) : [];
-  const allowedCopy = (copy: string) => classify({ copy }).path !== "C"
-    || (!prohibitedCopyTerms(copy, product).length && hasProductIdentity(copy, product));
-  const alternatives = track.path_c_alternatives?.filter((item) => allowedCopy(item.copy)) ?? [];
-  const withheld = (allowedCopy(track.path_c.copy) ? 0 : 1) + (track.path_c_alternatives?.length ?? 0) - alternatives.length;
-  const primaryAvailable = track.path_c_status !== "copy_unavailable"
-    && !(track.path_c_status === "label_unavailable" && /^Product label facts could not be verified/.test(track.path_c.copy))
-    && allowedCopy(track.path_c.copy);
-  const showAlternatives = track.path_c_status !== "copy_unavailable"
-    && !(track.path_c_status === "label_unavailable" && /^Product label facts could not be verified/.test(track.path_c.copy));
+  const { allowedCopy, alternatives, withheld, primaryAvailable, showAlternatives } = marketingPathCOptions(track, product);
   const isSelected = (copy: string) => selectedSubmissionClaims.includes(copy.trim());
   const labelAvailable = graph?.edges.some((edge) => edge.relation_type === "HAS_LABEL_INGREDIENT" && edge.review_status !== "rejected"
     && graph.nodes.some((node) => node.id === edge.source_id && node.node_type === "Product" && node.review_status !== "rejected")
@@ -103,7 +103,6 @@ export function DualTrackOptions({ track, graph, product = null, selectedSubmiss
       <div className="gp-copy-header">
         <span className="gp-copy-badges"><span className="gp-copy-kicker">Option 1A · Path {general.path}</span>
           {primaryAvailable && <span className="gp-copy-type">{general.claim_type}</span>}</span>
-        {primaryAvailable && onToggleSubmissionClaim && <SubmissionClaimButton copy={track.path_c.copy} selected={isSelected(track.path_c.copy)} onToggle={onToggleSubmissionClaim} />}
       </div>
       <h4>{general.path === "A" ? "Needs R&D review" : generalReady ? "Ready to advance to review" : "Evidence review needed"}</h4>
       {track.path_c_status === "copy_unavailable"
@@ -118,6 +117,7 @@ export function DualTrackOptions({ track, graph, product = null, selectedSubmiss
       {track.path_c_status === "label_unavailable" && !/^Product label facts could not be verified/.test(track.path_c.copy) && <p className="gp-copy-availability">Label facts could not be read, so confirm any figures against the official label.</p>}
       {!conventional && !labelAvailable && track.path_c_status !== "label_unavailable" && <p className="gp-copy-availability">Label evidence is unavailable in the graph.</p>}
       {conventional && track.conventional_nutrition && <p className="gp-copy-availability">Stored Nutrition Facts {track.conventional_nutrition.source_kind === "manual" ? "were entered manually" : "are AI-extracted"}; Compliance must verify the label, applicable FDA conditions and disclosures.</p>}
+      {primaryAvailable && onToggleSubmissionClaim && <OptionFooter copy={track.path_c.copy} label="Option 1A" selected={isSelected(track.path_c.copy)} onToggle={onToggleSubmissionClaim} />}
     </article>
     {showAlternatives && alternatives.length > 0 && <details className="gp-alternatives">
       <summary>Show {alternatives.length} more Path C {alternatives.length === 1 ? "option" : "options"}</summary>
@@ -128,10 +128,10 @@ export function DualTrackOptions({ track, graph, product = null, selectedSubmiss
             <div className="gp-copy-header">
               <span className="gp-copy-badges"><span className="gp-copy-kicker">Option 1{String.fromCharCode(66 + index)} · Path {classification.path}</span>
                 <span className="gp-copy-type">{classification.claim_type}</span></span>
-              {onToggleSubmissionClaim && <SubmissionClaimButton copy={alt.copy} selected={isSelected(alt.copy)} onToggle={onToggleSubmissionClaim} />}
             </div>
             <p className="gp-copy-headline">{alt.copy}</p>
             <p className="gp-copy-explanation"><strong>Why this works:</strong> {alt.why}</p>
+            {onToggleSubmissionClaim && <OptionFooter copy={alt.copy} label={`Option 1${String.fromCharCode(66 + index)}`} selected={isSelected(alt.copy)} onToggle={onToggleSubmissionClaim} />}
           </article>;
         })}
       </div>
@@ -140,7 +140,6 @@ export function DualTrackOptions({ track, graph, product = null, selectedSubmiss
       <div className="gp-copy-header">
         <span className="gp-copy-badges"><span className="gp-copy-kicker">Option 2 · Path {targeted.path}</span>
           <span className="gp-copy-type">{targeted.claim_type}</span></span>
-        {onToggleSubmissionClaim && <SubmissionClaimButton copy={track.path_a.copy} selected={isSelected(track.path_a.copy)} onToggle={onToggleSubmissionClaim} />}
       </div>
       <h4>{nutrientClaim ? labelVerified ? "Label-verified" : "Label review needed" : originalLabelClaim ? "Ready for review" : "Needs R&D review"}</h4>
       <p className="gp-copy-headline">{track.path_a.copy}</p>
@@ -156,6 +155,7 @@ export function DualTrackOptions({ track, graph, product = null, selectedSubmiss
       </> : <p className="gp-copy-availability">No ingredient-matched human trials found.</p>
         : <p className="gp-copy-availability">Trial matches are unavailable until the graph is loaded.</p>}
       <p className="gp-copy-explanation">R&amp;D must compare the private formulation and ingredient forms with each trial dose.</p></>}
+      {onToggleSubmissionClaim && <OptionFooter copy={track.path_a.copy} label="Option 2" selected={isSelected(track.path_a.copy)} onToggle={onToggleSubmissionClaim} />}
     </article>
   </div>;
 }
@@ -294,6 +294,7 @@ export default function EvidenceChainPanel({ supabase, submissionId, claimStatus
         <h3 id="gp-summary-heading">Marketing Summary</h3>
         {summary && !nutrientClaim && <span className={`gp-summary-badge ${summary.status === "Needs R&D Study Match" ? "is-needs-match" : "is-ready"}`}>{summary.status}</span>}
       </div>
+      {dualTrack && <p className="gp-summary-helper">Select one or more claim options below to add them to the Send Submission Form on the right.</p>}
       {graph?.nodes.filter((node) => node.node_type === "Product" && node.review_status !== "rejected")
         .flatMap((node) => Array.isArray(node.properties.label_warnings) ? node.properties.label_warnings.filter((warning): warning is string => typeof warning === "string" && Boolean(warning.trim())) : [])
         .filter((warning, index, warnings) => warnings.indexOf(warning) === index)

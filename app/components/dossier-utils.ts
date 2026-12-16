@@ -2,7 +2,8 @@ import { isHumanRct } from "./study-design";
 import { parseNutritionFacts, type NutritionFacts } from "../../conventional-food";
 import { classifyClaimOption, type ClaimFacts, type ClaimType } from "../../claim-classification";
 import { parseNutrients, type LabelNutrient } from "../../supplement-nutrients";
-import type { ProductCategory } from "../../product-registry";
+import { productCategory, type ProductCategory } from "../../product-registry";
+import { hasProductIdentity, prohibitedCopyTerms } from "../../compliance-policy";
 
 export type DiscussionVariation = { path: "A" | "C"; copy: string; claim_type: ClaimType };
 
@@ -121,6 +122,32 @@ export function parseDualTrack(value: unknown): DualTrack | null {
 
 export function claimFacts(track: DualTrack | null): ClaimFacts | null {
   return track?.conventional_nutrition?.facts ?? (track?.supplement_nutrients?.length ? { nutrients: track.supplement_nutrients } : null);
+}
+
+export function marketingPathCOptions(track: DualTrack, product: string | null) {
+  const allowedCopy = (copy: string) => classifyClaimOption({
+    claimText: copy, productCategory: productCategory(product), storedNutritionFacts: claimFacts(track),
+  }).path !== "C" || (!prohibitedCopyTerms(copy, product).length && hasProductIdentity(copy, product));
+  const alternatives = track.path_c_alternatives?.filter((item) => allowedCopy(item.copy)) ?? [];
+  const unavailable = track.path_c_status === "copy_unavailable"
+    || (track.path_c_status === "label_unavailable" && /^Product label facts could not be verified/.test(track.path_c.copy));
+  return {
+    allowedCopy, alternatives, primaryAvailable: !unavailable && allowedCopy(track.path_c.copy),
+    showAlternatives: !unavailable,
+    withheld: (allowedCopy(track.path_c.copy) ? 0 : 1) + (track.path_c_alternatives?.length ?? 0) - alternatives.length,
+  };
+}
+
+export function marketingOptionLabels(track: DualTrack | null, product: string | null): Map<string, string> {
+  const labels = new Map<string, string>();
+  if (!track) return labels;
+  const { alternatives, primaryAvailable, showAlternatives } = marketingPathCOptions(track, product);
+  if (primaryAvailable) labels.set(track.path_c.copy.trim(), "Option 1A");
+  if (showAlternatives) alternatives.forEach((option, index) => {
+    if (!labels.has(option.copy.trim())) labels.set(option.copy.trim(), `Option 1${String.fromCharCode(66 + index)}`);
+  });
+  if (!labels.has(track.path_a.copy.trim())) labels.set(track.path_a.copy.trim(), "Option 2");
+  return labels;
 }
 
 export function reportField(report: string, labels: string[]): string {

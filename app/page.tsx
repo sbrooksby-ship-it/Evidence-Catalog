@@ -4,12 +4,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ClaimImport from "./components/claim-import";
 import GuiltlessLabelEditor from "./components/guiltless-label-editor";
 import { grassOverlapClip } from "./components/grass-overlap";
+import IvyPrompt from "./components/ivy-prompt";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import {
   Activity,
   AlertCircle,
   ArrowLeft,
-  ArrowUp,
   Beaker,
   CheckCircle2,
   Clock,
@@ -326,6 +326,8 @@ export default function MarketingWorkspace() {
   const workspaceTabRef = useRef<WorkspaceTab>("workshop");
   const pipelineOpenRef = useRef(false);
   const workspaceTabsRef = useRef<HTMLDivElement>(null);
+  const ivyPanelRef = useRef<HTMLDivElement>(null);
+  const ivyPromptButtonRef = useRef<HTMLButtonElement>(null);
   const workshopCardRef = useRef<HTMLElement>(null);
   const draftedClaimsCardRef = useRef<HTMLElement>(null);
   const workshopGrassRef = useRef<HTMLDivElement>(null);
@@ -368,6 +370,14 @@ export default function MarketingWorkspace() {
   useEffect(() => {
     pipelineOpenRef.current = pipelineOpen;
   }, [pipelineOpen]);
+
+  useEffect(() => {
+    if (!ivyExpanded) return;
+    const panel = ivyPanelRef.current;
+    if (!panel) return;
+    panel.scrollIntoView({ block: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    panel.querySelector("textarea")?.focus({ preventScroll: true });
+  }, [ivyExpanded]);
 
   function resetRdStudyForm() {
     setRdStudyTitle("");
@@ -1416,49 +1426,10 @@ export default function MarketingWorkspace() {
                 {selectedClaimRisk !== "Not specified in audit report" && <p><strong>Regulatory risk:</strong> {selectedClaimRisk}</p>}
                 {selectedClaimWarnings.map((warning) => <p key={warning}>{warning}</p>)}
               </section>}
-              <EvidenceChainPanel key={selectedClaim.id} supabase={supabase} submissionId={selectedClaim.id} claimStatus={selectedClaim.status} dualTrack={selectedClaim.dual_track} product={selectedClaim.product} showTechnical={reviewAccess} onLabelNutrients={receiveLabelNutrients} selectedSubmissionClaims={selectedSubmissionClaims} onToggleSubmissionClaim={toggleCartClaim} headerAction={<div className="fd-ivy-panel">
-                {ivyExpanded && <div className="fd-dossier-chat fd-dossier-chat-is-expanded">
-                  <div className="fd-dossier-chat-heading"><h4><MessageSquare aria-hidden="true" /> Refine with Ivy</h4><div className="fd-dossier-chat-actions"><span className="fd-chat-count">{threadMessages.length} {threadMessages.length === 1 ? "message" : "messages"}</span><button type="button" className="fd-chat-minimize" aria-label="Minimize Refine with Ivy" onClick={() => setIvyExpanded(false)}><ChevronDown aria-hidden="true" /></button></div></div>
-                  <div className="fd-dossier-chat-log" role="log" aria-live="polite" aria-label="Claim audit discussion">
-                    {threadMessages.length === 0 && <p className="fd-thread-empty">Ask the Claims Researcher to clarify a finding or suggest a revision.</p>}
-                    {threadMessages.map((message) => {
-                      const parsed = message.role === "assistant" ? parseDiscussionVariations(message.content, productCategory(selectedClaim.product), selectedFacts) : null;
-                      return <div key={message.id} className={`fd-dossier-message${message.role === "user" ? " is-user" : ""}`}><span>{message.role === "user" ? "You" : "Claims Researcher"}</span><p>{parsed?.text ?? message.content}</p>
-                        {parsed?.variations.map((option, index) => <div className="fd-variation-card" key={index}>
-                          <p>{option.copy}</p><span>Path {option.path} · {option.claim_type}</span>
-                          <SubmissionClaimButton copy={option.copy} selected={selectedSubmissionClaims.includes(option.copy.trim())} onToggle={toggleCartClaim} />
-                        </div>)}
-                      </div>;
-                    })}
-                    {threadSending && <p className="fd-thread-empty" role="status">Preparing a reply…</p>}
-                  </div>
-                  <form className="fd-thread-compose" onSubmit={sendThreadMessage}>
-                    <label className="fd-sr-only" htmlFor="claim-thread-input">Message Claims Researcher</label>
-                    <textarea id="claim-thread-input" value={threadInput} onChange={(event) => setThreadInput(event.target.value)} maxLength={3000} placeholder="Suggest a revision or ask whether the studies support it…" required />
-                    <button type="submit" disabled={threadSending || !threadInput.trim() || !supabase} aria-label="Send discussion message"><Send aria-hidden="true" /></button>
-                  </form>
-                  <div className="fd-prompt-chips">
-                    {[
-                      ["Suggest 3 Path C options", "Please suggest three distinct Path C options for this dossier, following the Path C wording rules and using only known product facts."],
-                      ["Make copy more conversational", "Please make the current copy more conversational while keeping it compliant and supported by the dossier."],
-                    ].map(([label, prompt]) => <button className="fd-path-c-request" type="button" key={label} disabled={threadSending || !supabase || selectedClaim.status !== "completed"} onClick={() => void sendThreadTurn(prompt)}>{label}</button>)}
-                  </div>
-                </div>}
-                {!ivyExpanded && <form className="fd-ivy-floating-pill" onClick={(event) => {
-                  const target = event.target as HTMLElement;
-                  if (!target.closest("input") && !target.closest("button")) setIvyExpanded(true);
-                }} onSubmit={async (event) => {
-                  event.preventDefault();
-                  const prompt = threadInput.trim();
-                  setIvyExpanded(true);
-                  if (prompt) await sendThreadTurn(prompt, true);
-                }}>
-                  <Sparkles className="fd-ivy-floating-icon" aria-hidden="true" />
-                  <label className="fd-sr-only" htmlFor="ivy-floating-input">Ask Ivy to refine a claim</label>
-                  <input id="ivy-floating-input" value={threadInput} onChange={(event) => setThreadInput(event.target.value)} maxLength={3000} placeholder="Ask Ivy to refine any of these claims or explore more ideas..." disabled={threadSending || !supabase || selectedClaim.status !== "completed"} />
-                  {threadMessages.length > 0 && <span className="fd-ivy-message-count">{threadMessages.length} {threadMessages.length === 1 ? "message" : "messages"}</span>}
-                  <button type="submit" aria-label="Send message to Ivy" disabled={threadSending || !supabase || selectedClaim.status !== "completed"}><ArrowUp aria-hidden="true" /></button>
-                </form>}
+              <EvidenceChainPanel key={selectedClaim.id} supabase={supabase} submissionId={selectedClaim.id} claimStatus={selectedClaim.status} dualTrack={selectedClaim.dual_track} product={selectedClaim.product} showTechnical={reviewAccess} onLabelNutrients={receiveLabelNutrients} selectedSubmissionClaims={selectedSubmissionClaims} onToggleSubmissionClaim={toggleCartClaim} headerAction={!ivyExpanded && <div className="fd-ivy-panel">
+                <IvyPrompt value={threadInput} onChange={setThreadInput} onOpen={() => setIvyExpanded(true)}
+                  onSend={(prompt) => sendThreadTurn(prompt, true)} disabled={threadSending || !supabase || selectedClaim.status !== "completed"}
+                  messageCount={threadMessages.length} buttonRef={ivyPromptButtonRef} />
               </div>} />
               <details className="fd-dossier-details">
                 <summary>Study and dossier details</summary>
@@ -1512,6 +1483,35 @@ export default function MarketingWorkspace() {
               {selectedClaim.status === "completed"
                 ? <ReviewPackageForm key={selectedClaim.id} defaultName={signedInName} defaultDepartment={teams.find((team) => team !== "Admin") ?? ""} submissionId={selectedClaim.id} track={selectedClaim.dual_track} product={selectedClaim.product} storedFacts={selectedFacts} headers={authenticatedHeaders} selectedSubmissionClaims={selectedSubmissionClaims} onRemoveClaim={(copy) => removeCartClaims([copy])} onAddClaims={addCartClaims} onRemoveClaims={removeCartClaims} />
                 : <div className="fd-review-package"><h4>Send Submission Form</h4><p>{selectedClaim.status === "failed" ? "The dossier could not be completed. Retry the study search before sending it for review." : "The dossier is still being prepared. Review options will appear here when the results are ready."}</p></div>}
+              <div ref={ivyPanelRef} id="ivy-refinement-panel" className="fd-ivy-expanded" hidden={!ivyExpanded}>
+                {ivyExpanded && <div className="fd-dossier-chat fd-dossier-chat-is-expanded">
+                  <div className="fd-dossier-chat-heading"><h4><MessageSquare aria-hidden="true" /> Refine with Ivy</h4><div className="fd-dossier-chat-actions"><span className="fd-chat-count">{threadMessages.length} {threadMessages.length === 1 ? "message" : "messages"}</span><button type="button" className="fd-chat-minimize" aria-label="Minimize Refine with Ivy" onClick={() => { setIvyExpanded(false); requestAnimationFrame(() => ivyPromptButtonRef.current?.focus()); }}><ChevronDown aria-hidden="true" /></button></div></div>
+                  <div className="fd-dossier-chat-log" role="log" aria-live="polite" aria-label="Claim audit discussion">
+                    {threadMessages.length === 0 && <p className="fd-thread-empty">Ask the Claims Researcher to clarify a finding or suggest a revision.</p>}
+                    {threadMessages.map((message) => {
+                      const parsed = message.role === "assistant" ? parseDiscussionVariations(message.content, productCategory(selectedClaim.product), selectedFacts) : null;
+                      return <div key={message.id} className={`fd-dossier-message${message.role === "user" ? " is-user" : ""}`}><span>{message.role === "user" ? "You" : "Claims Researcher"}</span><p>{parsed?.text ?? message.content}</p>
+                        {parsed?.variations.map((option, index) => <div className="fd-variation-card" key={index}>
+                          <p>{option.copy}</p><span>Path {option.path} · {option.claim_type}</span>
+                          <SubmissionClaimButton copy={option.copy} selected={selectedSubmissionClaims.includes(option.copy.trim())} onToggle={toggleCartClaim} />
+                        </div>)}
+                      </div>;
+                    })}
+                    {threadSending && <p className="fd-thread-empty" role="status">Preparing a reply…</p>}
+                  </div>
+                  <form className="fd-thread-compose" onSubmit={sendThreadMessage}>
+                    <label className="fd-sr-only" htmlFor="claim-thread-input">Message Claims Researcher</label>
+                    <textarea id="claim-thread-input" value={threadInput} onChange={(event) => setThreadInput(event.target.value)} maxLength={3000} placeholder="Suggest a revision or ask whether the studies support it…" required />
+                    <button type="submit" disabled={threadSending || !threadInput.trim() || !supabase} aria-label="Send discussion message"><Send aria-hidden="true" /></button>
+                  </form>
+                  <div className="fd-prompt-chips">
+                    {[
+                      ["Suggest 3 Path C options", "Please suggest three distinct Path C options for this dossier, following the Path C wording rules and using only known product facts."],
+                      ["Make copy more conversational", "Please make the current copy more conversational while keeping it compliant and supported by the dossier."],
+                    ].map(([label, prompt]) => <button className="fd-path-c-request" type="button" key={label} disabled={threadSending || !supabase || selectedClaim.status !== "completed"} onClick={() => void sendThreadTurn(prompt)}>{label}</button>)}
+                  </div>
+                </div>}
+              </div>
             </div>
           </div>
         </section>}

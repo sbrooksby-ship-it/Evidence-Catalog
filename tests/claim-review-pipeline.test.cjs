@@ -18,6 +18,7 @@ const ReviewWorkspace = require("../app/components/review-workspace.tsx").defaul
 const RecentClaimsSidebar = require("../app/components/recent-claims-sidebar.tsx").default;
 const { default: SubmittedClaimsSidebar, claimProgress } = require("../app/components/submitted-claims-sidebar.tsx");
 const { WorkspaceNavigation, ClaimsGuide } = require("../app/components/workspace-navigation.tsx");
+const IvyPrompt = require("../app/components/ivy-prompt.tsx").default;
 const GlassEvidenceFolder = require("../app/components/glass-evidence-folder.tsx").default;
 const { grassOverlapClip } = require("../app/components/grass-overlap.ts");
 const React = require("react");
@@ -98,6 +99,25 @@ test("claim education explains routing and label and supplement safeguards", () 
     "DSHEA disclaimer", "proprietary blends", "Guiltless Snacks", "21 CFR Part 101"]) {
     assert.ok(html.includes(text), text);
   }
+});
+
+test("Ivy prompt opens without sending an empty message and sends typed text on submit", async () => {
+  const calls = [];
+  const props = { value: "", onChange() {}, onOpen: () => calls.push("open"),
+    onSend: async (prompt) => calls.push(prompt), disabled: false, messageCount: 2, buttonRef: { current: null } };
+  const html = renderToStaticMarkup(React.createElement(IvyPrompt, props));
+  assert.match(html, /aria-label="Open Refine with Ivy"/);
+  assert.match(html, /lucide-arrow-down/);
+  assert.match(html, /2 messages/);
+  await IvyPrompt(props).props.onSubmit({ preventDefault() {} });
+  assert.deepEqual(calls, ["open"]);
+  const typed = { ...props, value: "  Refine this claim  " };
+  await IvyPrompt(typed).props.onSubmit({ preventDefault() {} });
+  assert.deepEqual(calls, ["open", "open", "Refine this claim"]);
+  const click = IvyPrompt(props).props.onClick;
+  click({ target: { closest: () => null } });
+  click({ target: { closest: (selector) => selector === "input" } });
+  assert.deepEqual(calls, ["open", "open", "Refine this claim", "open"]);
 });
 
 test("claim folders open without a quick-add button", () => {

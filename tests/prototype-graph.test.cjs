@@ -178,36 +178,36 @@ test("submission selections synchronize across summary buttons and cart, includi
   const form = () => renderToStaticMarkup(React.createElement(ReviewPackageForm, {
     ...cartProps, selectedSubmissionClaims: selected, submissionId: "id", track, headers: async () => ({}),
   }));
-  const headers = () => [...summary().matchAll(/<div class="gp-copy-header">([\s\S]*?)<\/div>/g)].map((match) => match[1]);
-  assert.equal(headers().length, 4);
-  assert.match(headers()[0], /Option 1A · Path C.*General Wellness \/ Puffery.*Add A simple daily ritual to submission/);
-  assert.match(headers()[1], /Option 1B · Path C.*General Wellness \/ Puffery.*Add An easy adventure to submission/);
-  assert.match(headers()[2], /Option 1C · Path C.*General Wellness \/ Puffery.*Add A simple moment to submission/);
-  assert.match(headers()[3], /Option 2 · Path A.*Structure\/Function Claim.*Add Supports digestion to submission/);
   const cards = () => [...summary().matchAll(/<article class="gp-copy-card([^"]*)">([\s\S]*?)<\/article>/g)];
   assert.equal(cards().length, 4);
   assert.deepEqual(cards().map((card) => card[1]), ["", "", "", ""]);
+  assert.match(cards()[0][2], /Option 1A · Path C.*A simple daily ritual.*Ready to stage for submission.*\+ Add Option 1A →/);
+  assert.match(cards()[1][2], /Option 1B · Path C.*An easy adventure.*\+ Add Option 1B →/);
+  assert.match(cards()[2][2], /Option 1C · Path C.*A simple moment.*\+ Add Option 1C →/);
+  assert.match(cards()[3][2], /Option 2 · Path A.*Supports digestion.*\+ Add Option 2 →/);
   assert.match(cards()[1][2], /An easy adventure.*Convenience\./);
   assert.match(cards()[2][2], /A simple moment.*Occasion\./);
   assert.match(cards()[3][2], /Supports digestion.*Check dose\./);
-  SubmissionClaimButton({ copy: track.path_c.copy, selected: false, onToggle: toggle }).props.onClick();
+  SubmissionClaimButton({ copy: track.path_c.copy, optionLabel: "Option 1A", selected: false, onToggle: toggle }).props.onClick();
   selected = addSubmissionClaims(selected, parsePastedSubmissionClaims("Supports digestion\r\n Supports digestion \n"));
   assert.equal(selected.length, 2);
   assert.equal(parsePastedSubmissionClaims("x".repeat(501)), null);
   assert.equal(parsePastedSubmissionClaims("\n  "), null);
-  assert.match(summary(), /✓ Added/);
-  assert.match(headers()[0], /aria-pressed="true".*✓ Added/);
-  assert.match(headers()[1], /aria-pressed="false".*\+ Add to Submission/);
+  assert.match(cards()[0][2], /✓ Staged in Send Submission Form.*aria-pressed="true".*✓ Added to Form · Remove/);
+  assert.match(cards()[1][2], /aria-pressed="false".*\+ Add Option 1B →/);
   assert.deepEqual(cards().map((card) => card[1]), [" is-selected", "", "", " is-selected"]);
   assert.match(form(), /2 selected/);
+  assert.match(form(), /OPTION 1A/i);
+  assert.match(form(), /OPTION 2/i);
   assert.match(form(), /Path A · Structure\/Function Claim/);
   assert.match(form(), /Remove Supports digestion from submission/);
-  selected = selected.filter((copy) => copy !== track.path_c.copy);
+  SubmissionClaimButton({ copy: track.path_c.copy, optionLabel: "Option 1A", selected: true, onToggle: toggle }).props.onClick();
   assert.equal((summary().match(/✓ Added/g) || []).length, 1);
-  assert.match(summary(), /Add A simple daily ritual to submission/);
+  assert.match(summary(), /Add Option 1A: A simple daily ritual to submission/);
   assert.match(form(), /1 selected/);
-  toggle("An easy adventure");
+  SubmissionClaimButton({ copy: "An easy adventure", optionLabel: "Option 1B", selected: false, onToggle: toggle }).props.onClick();
   assert.deepEqual(cards().map((card) => card[1]), ["", " is-selected", "", " is-selected"]);
+  assert.match(form(), /Option 1B<\/span><strong>An easy adventure/);
   toggle("An easy adventure");
   toggle("Supports digestion");
   assert.match(form(), /0 selected/);
@@ -226,9 +226,28 @@ test("unavailable and withheld marketing copy has no submission button", () => {
     { ...track, path_c_status: "copy_unavailable" },
     { ...track, path_c_status: "available", path_c: { copy: "Vibrant fruit capsules", why: "Old copy." } },
   ]) {
-    const firstHeader = render(value).match(/<div class="gp-copy-header">([\s\S]*?)<\/div>/)[1];
-    assert.doesNotMatch(firstHeader, /fd-add-submission/);
+    const firstCard = render(value).match(/<article class="gp-copy-card[^"]*">([\s\S]*?)<\/article>/)[1];
+    assert.doesNotMatch(firstCard, /fd-add-submission/);
   }
+});
+
+test("cart badges match displayed options after a withheld alternative", () => {
+  const track = { path_c: { copy: "Fruit-powder supplements fit busy routines.", why: "Routine." },
+    path_c_alternatives: [{ copy: "Vibrant fruit capsules", why: "Withheld." },
+      { copy: "Fruit-powder supplements fit busy afternoons.", why: "Routine." }],
+    path_a: { copy: "Supports digestion", why: "Check dose." }, general_sources: [], general_search_status: "completed" };
+  const options = renderToStaticMarkup(React.createElement(DualTrackOptions, {
+    track, graph: null, product: "Fruits", onToggleSubmissionClaim() {},
+  }));
+  assert.match(options, /Option 1B · Path C.*Fruit-powder supplements fit busy afternoons/);
+  assert.doesNotMatch(options, /Vibrant fruit capsules/);
+  const cart = renderToStaticMarkup(React.createElement(ReviewPackageForm, {
+    ...cartProps, selectedSubmissionClaims: [track.path_c_alternatives[1].copy, "A pasted option"],
+    submissionId: "id", track, product: "Fruits", headers: async () => ({}),
+  }));
+  assert.match(cart, /Option 1B<\/span><strong>Fruit-powder supplements fit busy afternoons/);
+  assert.doesNotMatch(cart, /Option 1C/);
+  assert.match(cart, /<strong>A pasted option<\/strong>/);
 });
 
 test("marketing options classify each claim and route against the matching label", () => {
@@ -844,6 +863,7 @@ test("marketing options show sourced trial doses and honest missing-evidence sta
   assert.doesNotMatch(html, /Why this works/);
   const panel = renderToStaticMarkup(React.createElement(EvidenceChainPanel, { supabase: null, submissionId: "test", claimStatus: "completed", dualTrack: track,
     headerAction: React.createElement("button", null, "Ask Ivy") }));
+  assert.match(panel, /Select one or more claim options below to add them to the Send Submission Form on the right\./);
   assert.match(panel, /<div class="gp-embedded-header"><h4 id="evidence-chain-heading">Evidence chain<\/h4><button>Ask Ivy<\/button><\/div>/);
   assert.equal((panel.match(/AI-generated summary/g) || []).length, 1);
   for (const step of ["Label check", "R&amp;D dose &amp; form check", "Legal sign-off"]) assert.ok(panel.includes(step));

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { claimFacts, parsePastedSubmissionClaims, type DualTrack } from "./dossier-utils";
+import { claimFacts, marketingOptionLabels, parsePastedSubmissionClaims, type DualTrack } from "./dossier-utils";
 import { REVIEW_CHANNELS, hasProductIdentity, prohibitedCopyTerms } from "../../compliance-policy";
 import { isConventionalFood, productCategory } from "../../product-registry";
 import { classifyClaimOption, type ClaimFacts } from "../../claim-classification";
@@ -36,6 +36,18 @@ function parseScreening(value: unknown): Screening[] {
 export default function ReviewPackageForm({ submissionId, track, product = null, selectedSubmissionClaims, onRemoveClaim, onAddClaims, onRemoveClaims, storedFacts, headers, defaultName = "", defaultDepartment = "" }: Props) {
   const classify = (copy: string) => ({ copy, ...classifyClaimOption({ claimText: copy, productCategory: productCategory(product), storedNutritionFacts: storedFacts ?? claimFacts(track) }) });
   const variations = selectedSubmissionClaims.map(classify);
+  const optionLabels = marketingOptionLabels(track, product);
+  const previousClaims = useRef(new Set(selectedSubmissionClaims));
+  const listRef = useRef<HTMLUListElement>(null);
+  const [handoff, setHandoff] = useState<{ sequence: number; copies: string[] } | null>(null);
+  useEffect(() => {
+    const added = selectedSubmissionClaims.filter((copy) => !previousClaims.current.has(copy));
+    previousClaims.current = new Set(selectedSubmissionClaims);
+    if (added.length) setHandoff((previous) => ({ sequence: (previous?.sequence ?? 0) + 1, copies: added }));
+  }, [selectedSubmissionClaims]);
+  useEffect(() => {
+    if (handoff && listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
+  }, [handoff]);
   const [name, setName] = useState(defaultName);
   const [department, setDepartment] = useState(defaultDepartment);
   const [channels, setChannels] = useState<string[]>([]);
@@ -104,21 +116,24 @@ export default function ReviewPackageForm({ submissionId, track, product = null,
   }
 
   return <form className="fd-review-package" onSubmit={submit}>
-    <h4>Send Submission Form <span className="fd-submission-count" aria-live="polite">{variations.length} selected</span></h4>
+    <h4>Send Submission Form <span aria-live="polite"><span key={handoff?.sequence ?? 0} className={`fd-submission-count${handoff ? " is-handoff" : ""}`}>{variations.length} selected</span></span></h4>
     <p>Choose the potential claim you want reviewed. Automated categories and routing are drafts, not regulatory approval; reviewers must verify the copy and label.</p>
     {isConventionalFood(product) && <p>At submission, Ivy assigns each claim to Path C for identity or label-threshold content, or Path A for physiological or unverified nutrient claims. An admin routes the resulting drafts.</p>}
     {track?.path_c_status === "label_unavailable" && <p role="status">Label facts could not be verified. Confirm the current label before using any copy.</p>}
     <fieldset disabled={busy}>
       <legend>Selected claims</legend>
+      <div key={handoff?.sequence ?? 0} className={`fd-submission-cart${handoff ? " is-handoff" : ""}`}>
       {variations.length === 0 ? <p className="fd-submission-empty">Add claims from Marketing Summary, Ivy, or pasted variations.</p>
-        : <ul className="fd-submission-list">{variations.map((option) => {
+        : <ul ref={listRef} className="fd-submission-list">{variations.map((option) => {
           const needsRevision = option.path === "C" && (prohibitedCopyTerms(option.copy, product).length > 0 || !hasProductIdentity(option.copy, product));
-          return <li className="fd-submission-item" key={option.copy}>
-            <div><strong>{option.copy}</strong><span>Path {option.path} · {option.claim_type}</span>
+          const label = optionLabels.get(option.copy.trim());
+          return <li className={`fd-submission-item${handoff?.copies.includes(option.copy) ? " is-new" : ""}`} key={option.copy}>
+            <div>{label && <span className="fd-submission-option">{label}</span>}<strong>{option.copy}</strong><span>Path {option.path} · {option.claim_type}</span>
               {needsRevision && <span className="fd-submission-warning">Path C wording or product identity needs revision before submission.</span>}</div>
             <button type="button" onClick={() => onRemoveClaim(option.copy)} aria-label={`Remove ${option.copy} from submission`}>× Remove</button>
           </li>;
         })}</ul>}
+      </div>
       <details className="fd-review-extra">
         <summary>Paste additional variations</summary>
         <label className="fd-field"><span className="fd-field-label">Additional variations — one per line</span>
