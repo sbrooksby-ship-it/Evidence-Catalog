@@ -1270,7 +1270,7 @@ h1 { font-family: var(--font-newsreader), Georgia, serif; font-size: clamp(36px,
 .fd-workspace .fd-topline { min-height: 0; margin-bottom: 12px; }
 .fd-workspace .fd-breadcrumb { color: #536b46; font-family: var(--font-jetbrains-mono), monospace; }
 .fd-workspace .fd-stats { min-height: 0; background: rgba(246, 248, 248, .85); backdrop-filter: blur(12px); }
-.fd-workspace .fd-stat { padding: 14px 20px; }
+.fd-workspace .fd-stat { padding: 14px; }
 .fd-workspace .fd-metric-label, .fd-workspace .fd-results, .fd-workspace .fd-field-label { font-family: var(--font-jetbrains-mono), monospace; }
 .fd-workspace .fd-metric-value { font-size: 36px; }
 .fd-workspace .fd-featured-line { margin-top: 6px; font-size: 32px; }
@@ -1279,7 +1279,7 @@ h1 { font-family: var(--font-newsreader), Georgia, serif; font-size: clamp(36px,
 .fd-workspace .fd-panel { background: rgba(246, 248, 248, .85); backdrop-filter: blur(12px); }
 .fd-workspace .fd-section-head h2 { letter-spacing: -.05em; }
 .fd-workspace .fd-chat-log { min-height: 150px; }
-.fd-workspace .fd-folder-grid { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); max-width: 550px; margin-inline: auto; }
+.fd-workspace .fd-folder-grid { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); max-width: 550px; margin-inline: auto; }
 .fd-workspace .fd-footer { color: #465f4a; }
 @media (max-width: 900px) {
   .stage-nav { grid-template-columns: 1fr auto; min-height: 100px; gap: 5px; padding: 8px 4px; }
@@ -1530,14 +1530,13 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .fd-workspace .fd-main { max-width: none; }
 .fd-workspace .fd-content-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: stretch; margin-top: 16px; opacity: 0; filter: blur(10px); transform: translateY(16px); transition: opacity 850ms cubic-bezier(.22, 1, .36, 1) 150ms, filter 850ms cubic-bezier(.22, 1, .36, 1) 150ms, transform 850ms cubic-bezier(.22, 1, .36, 1) 150ms; }
 .fd-workspace.is-started .fd-content-grid { opacity: 1; filter: blur(0); transform: translateY(0); }
-.fd-workspace .fd-draft { order: 1; overflow: hidden; border: 1.5px solid rgba(207, 192, 172, .5); border-radius: 34px; background: var(--surface); backdrop-filter: none; box-shadow: none; }
+.fd-workspace .fd-draft { order: 1; display: flex; flex-direction: column; overflow: hidden; border: 1.5px solid rgba(207, 192, 172, .5); border-radius: 34px; background: var(--surface); backdrop-filter: none; box-shadow: none; }
 .fd-draft .fd-section-head { margin: -22px -23px 20px; padding: 22px 23px 18px; border-bottom: 1.5px solid var(--line-soft); }
 .fd-chat-message.is-assistant { border-color: var(--oatmeal); color: var(--ink); background: var(--cream); }
 .fd-chat-message.is-assistant svg, .fd-recommended-claim > span { color: var(--plum); }
 .fd-chat-message.is-user { background: var(--charcoal); }
-.scenic-catalog { --scenic-bottom: 70px; --scenic-foreground-height: clamp(140px, 26vw, 240px); position: relative; order: 2; min-width: 0; overflow: hidden; padding: 32px 32px var(--scenic-bottom); border-radius: 38px; background: url('/hero-rock.jpg') center / cover no-repeat; isolation: isolate; }
-.scenic-catalog::after { position: absolute; z-index: 2; right: 0; bottom: -1px; left: 0; height: var(--scenic-foreground-height); background: url('/hero-rock-fg.png') center bottom / 100% auto no-repeat; content: ""; pointer-events: none; }
-.fd-workspace .scenic-catalog .fd-library { position: relative; z-index: 1; min-height: 100%; padding: 24px 24px calc(var(--scenic-foreground-height) - var(--scenic-bottom) + 24px); border: 1.5px solid rgba(255,255,255,.7); border-radius: 24px; background: var(--glass); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); box-shadow: 0 20px 50px -30px rgba(30,50,70,.35); transform: translateY(24px); transition: transform 850ms cubic-bezier(.22, 1, .36, 1) 150ms; }
+.scenic-catalog { position: relative; order: 2; min-width: 0; overflow: hidden; padding: 26px 8.5% clamp(120px, 17vw, 180px); border-radius: 24px; background: url('/hero-rock.jpg') center bottom / cover no-repeat; }
+.fd-workspace .scenic-catalog .fd-library { position: relative; min-height: 0; margin: 0 auto; padding: 24px; border: 1px solid rgba(255,255,255,.8); border-radius: 20px; background: rgba(244,243,241,.78); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); box-shadow: 0 20px 50px -20px rgba(30,50,70,.28); transform: translateY(24px); transition: transform 850ms cubic-bezier(.22, 1, .36, 1) 150ms; }
 .fd-workspace.is-started .scenic-catalog .fd-library { transform: translateY(0); }
 .gf-root[data-category="Fruits & Veggies"] { --gf-accent: var(--sage); --gf-glass: rgba(141,150,126,.38); }
 .gf-root[data-category="Fiber & Spice"] { --gf-accent: var(--plum); --gf-glass: rgba(104,73,81,.32); }
@@ -1549,8 +1548,13 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .gf-root[data-category="Fiber & Spice"] .gf-art { background-image: linear-gradient(132deg, var(--plum), var(--oatmeal)); }
 .gf-root[data-category="Guiltless Snacks"] .gf-art { background-image: linear-gradient(132deg, var(--oatmeal), var(--cream)); }
 .gf-root[data-category="Whole Health System"] .gf-art { background-image: linear-gradient(132deg, var(--sky), var(--line-soft)); }
-.fd-workspace .fd-stats { margin-top: 20px; background: var(--glass); }
-.fd-workspace .fd-stat-featured, .rq-stat.is-main { border-color: var(--plum); color: #fff; background: var(--plum); }
+.fd-stats-area { margin-top: auto; padding-top: 20px; }
+.fd-workspace .fd-stats { gap: 12px; margin-top: 0; overflow: visible; border: 0; background: transparent; backdrop-filter: none; box-shadow: none; }
+.fd-workspace .fd-stat { border: 1px solid var(--line); border-radius: 14px; background: var(--glass); }
+.fd-workspace .fd-stat-featured { border-color: #747f66; color: #fff; background: linear-gradient(to bottom right, #8d967e, #747f66); }
+.fd-stat-featured .fd-activity-bars i { border-radius: 3px; background: rgba(239,225,204,.3); }
+.fd-stat-featured .fd-activity-bars i:last-child { background: #efe1cc; box-shadow: 0 0 12px rgba(239,225,204,.45); }
+.rq-stat.is-main { border-color: var(--plum); color: #fff; background: var(--plum); }
 .fd-metric-track i, .cp-stage-approved h3 i, .cp-stage-compliance_review h3 i { background: var(--sage); }
 .cp-stage-rd_review h3 i, .cp-stage-ia_review h3 i { background: var(--sky); }
 .cp-stage-revisions_requested h3 i { background: var(--plum); }
@@ -1580,8 +1584,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .stage-preview strong { font-size: 24px; }
   .stage-preview span { display: none; }
   .stage-compact { top: 65%; }
-  .scenic-catalog { --scenic-bottom: 60px; padding: 18px 18px var(--scenic-bottom); }
-  .fd-workspace .scenic-catalog .fd-library { padding: 18px 14px calc(var(--scenic-foreground-height) - var(--scenic-bottom) + 24px); }
+  .scenic-catalog { padding: 18px 14px 120px; }
+  .fd-workspace .scenic-catalog .fd-library { padding: 18px 14px; }
+  .fd-workspace .fd-stats { gap: 6px; }
   .fd-draft .fd-section-head { margin: -16px -14px 18px; padding: 16px 14px; }
 }
 @media (max-height: 620px) {

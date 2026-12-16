@@ -1168,6 +1168,7 @@ export default function MarketingWorkspace() {
                 <GlassEvidenceFolder
                   category={category}
                   itemLabel="claim"
+                  width={220}
                   files={files}
                   selectedId={selectedClaimId}
                   onSelect={(id) => selectThread(id)}
@@ -1248,6 +1249,7 @@ export default function MarketingWorkspace() {
                 {claimStudySearching ? <LoaderCircle aria-hidden="true" /> : <Search aria-hidden="true" />}
               </button>
             </div>}
+            <div className="fd-stats-area">
             <section className="fd-stats" aria-label="Workspace overview">
               <div className="fd-stat">
                 <div className="fd-metric-label">Claim audits <FileCheck2 aria-hidden="true" /></div>
@@ -1268,6 +1270,7 @@ export default function MarketingWorkspace() {
                 <p className="fd-metric-caption">Keep brainstorming while audits run</p>
               </div>
             </section>
+            </div>
           </section>
         </div>
         {selectedClaim && <section className="fd-panel fd-dossier" aria-labelledby="dossier-heading">
