@@ -1,14 +1,31 @@
 import { isHumanRct } from "./study-design";
 import { parseNutritionFacts, type NutritionFacts } from "../../conventional-food";
+import { classifyClaimOption, type ClaimFacts, type ClaimType } from "../../claim-classification";
+import { parseNutrients, type LabelNutrient } from "../../supplement-nutrients";
+import type { ProductCategory } from "../../product-registry";
 
-export type DiscussionVariation = { path: "A" | "C"; copy: string };
+export type DiscussionVariation = { path: "A" | "C"; copy: string; claim_type: ClaimType };
 
-export function parseDiscussionVariations(content: string): { text: string; variations: DiscussionVariation[] } {
+export function addSubmissionClaims(current: string[], claims: string[]): string[] {
+  return Array.from(new Set([...current, ...claims.map((claim) => claim.trim()).filter(Boolean)]));
+}
+
+export function parsePastedSubmissionClaims(text: string): string[] | null {
+  const claims = text.split(/\r?\n/).map((claim) => claim.trim()).filter(Boolean);
+  return claims.length && claims.every((claim) => claim.length <= 500) ? claims : null;
+}
+
+export function toggleSubmissionClaim(current: string[], claim: string): string[] {
+  const copy = claim.trim();
+  return current.includes(copy) ? current.filter((item) => item !== copy) : addSubmissionClaims(current, [copy]);
+}
+
+export function parseDiscussionVariations(content: string, productCategory: ProductCategory | null = null, storedNutritionFacts: ClaimFacts | null = null): { text: string; variations: DiscussionVariation[] } {
   const variations: DiscussionVariation[] = [];
   const text = content.replace(/\[\s*REVIEW_COPY\s*:\s*([AC])\s*\]([\s\S]*?)\[\s*\/\s*REVIEW_COPY\s*\]/gi, (_tag, path: string, value: string) => {
     const copy = value.trim();
     if (!copy || copy.length > 500 || /[\r\n]/.test(copy)) return `${copy} (Not available for selection.)`;
-    variations.push({ path: path.toUpperCase() === "A" ? "A" : "C", copy });
+    variations.push({ ...classifyClaimOption({ claimText: copy, productCategory, storedNutritionFacts }), copy });
     return `“${copy}”`;
   }).replace(/\[\s*REVIEW_COPY\b[^\]\r\n]*(?:\]|$)/gim, "(Copy unavailable for selection) ")
     .replace(/\[\s*\/\s*REVIEW_COPY\b[^\]\r\n]*(?:\]|$)/gim, "")
@@ -39,14 +56,15 @@ export type StudySourceDisplay = {
 };
 
 export type DualTrack = {
-  path_c: { copy: string; why: string };
-  path_c_alternatives?: Array<{ copy: string; why: string }>;
+  path_c: { copy: string; why: string; claim_type?: ClaimType };
+  path_c_alternatives?: Array<{ copy: string; why: string; claim_type?: ClaimType }>;
   path_c_status?: "available" | "label_unavailable" | "copy_unavailable";
-  path_a: { copy: string; why: string };
+  path_a: { copy: string; why: string; claim_type?: ClaimType };
   path_a_title?: string;
   marketing_context?: string;
   conventional_variety?: string | null;
   conventional_nutrition?: { facts: NutritionFacts; source_url: string; scraped_at: string } | null;
+  supplement_nutrients?: LabelNutrient[];
   selected_track?: "path_c" | "path_a";
   general_sources: StudySourceDisplay[];
   general_search_status: "completed" | "failed" | "not_requested";
@@ -55,11 +73,13 @@ export type DualTrack = {
 export function parseDualTrack(value: unknown): DualTrack | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;
-  const option = (item: unknown): { copy: string; why: string } | null => {
+  const option = (item: unknown): { copy: string; why: string; claim_type?: ClaimType } | null => {
     if (!item || typeof item !== "object" || Array.isArray(item)) return null;
     const entry = item as Record<string, unknown>;
+    const claim_type = entry.claim_type === "Nutrient Content Claim" || entry.claim_type === "Structure/Function Claim"
+      || entry.claim_type === "Whole-Food / Process Identity" || entry.claim_type === "General Wellness / Puffery" ? entry.claim_type : undefined;
     return typeof entry.copy === "string" && entry.copy.trim() && typeof entry.why === "string" && entry.why.trim()
-      ? { copy: entry.copy, why: entry.why } : null;
+      ? { copy: entry.copy, why: entry.why, ...(claim_type ? { claim_type } : {}) } : null;
   };
   const path_c = option(record.path_c);
   const path_a = option(record.path_a);
@@ -92,9 +112,14 @@ export function parseDualTrack(value: unknown): DualTrack | null {
     ...(typeof record.conventional_variety === "string" || record.conventional_variety === null ? { conventional_variety: record.conventional_variety } : {}),
     ...(nutritionFacts && nutrition && typeof nutrition.source_url === "string" && typeof nutrition.scraped_at === "string"
       ? { conventional_nutrition: { facts: nutritionFacts, source_url: nutrition.source_url, scraped_at: nutrition.scraped_at } } : {}),
+    ...(parseNutrients(record.supplement_nutrients).length ? { supplement_nutrients: parseNutrients(record.supplement_nutrients) } : {}),
     ...(record.selected_track ? { selected_track: record.selected_track } : {}),
     ...(path_c_alternatives.length ? { path_c_alternatives } : {}),
     ...(record.path_c_status ? { path_c_status: record.path_c_status } : {}) };
+}
+
+export function claimFacts(track: DualTrack | null): ClaimFacts | null {
+  return track?.conventional_nutrition?.facts ?? (track?.supplement_nutrients?.length ? { nutrients: track.supplement_nutrients } : null);
 }
 
 export function reportField(report: string, labels: string[]): string {

@@ -16,36 +16,73 @@ require.extensions[".tsx"] = (module, filename) => {
 const { buildPrototypeGraph, graphWarnings, isAllowedReviewer, labelImageUrls } = require("../prototype-graph.ts");
 const { groupLabelConnections, matchedTrialDoses, summarizeEvidenceChain } = require("../app/components/evidence-chain-summary.ts");
 const { extractClaimStudyFacts, generateClaimEvidenceGraph, handlePrototypeRequest, loadCompletedClaimGraph, mergeSavedStudyFacts, prepareClaimResearch, summarizeLabelFacts, savedLabelPanels } = require("../prototype-service.ts");
-const { auditAvailabilityWarnings, marketingContext, parseDiscussionVariations, parseDualTrack, parseStudySources, readableAuditReport, reportField, splitStudySources } = require("../app/components/dossier-utils.ts");
+const { addSubmissionClaims, auditAvailabilityWarnings, marketingContext, parseDiscussionVariations, parseDualTrack, parsePastedSubmissionClaims, parseStudySources, readableAuditReport, reportField, splitStudySources, toggleSubmissionClaim } = require("../app/components/dossier-utils.ts");
 const ReviewPackageForm = require("../app/components/review-package-form.tsx").default;
 const { DualTrackOptions, default: EvidenceChainPanel } = require("../app/components/evidence-chain-panel.tsx");
+const SubmissionClaimButton = require("../app/components/submission-claim-button.tsx").default;
 const React = require("react");
 const { renderToStaticMarkup } = require("react-dom/server");
 const { buildReviewRow, parseReviewScreen, REVIEW_HEADERS } = require("../review-package.ts");
 const { default: worker, validPathCHeadline } = require("../worker.ts");
 const { isCalibrationCopy, pathCComplianceRules, prohibitedCopyTerms, removeCalibrationCopy } = require("../compliance-policy.ts");
+const { classifyClaimOption } = require("../claim-classification.ts");
 const oauthToken = `header.${Buffer.from(JSON.stringify({ amr: [{ method: "oauth" }] })).toString("base64url")}.signature`;
 const passwordToken = `header.${Buffer.from(JSON.stringify({ amr: [{ method: "password" }] })).toString("base64url")}.signature`;
+const cartProps = { selectedSubmissionClaims: [], onRemoveClaim() {}, onAddClaims() {}, onRemoveClaims() {} };
+
+test("claim classification routes whole food, lifestyle, function and verified nutrients by product", () => {
+  const mango = { variety: "Mango", serving_size: null, calories: null, total_fat_g: null, total_sugars_g: null,
+    added_sugars_g: 0, dietary_fiber_g: null, protein_g: null, dv: { "vitamin c": 20, "dietary fiber": 21 } };
+  const supplement = { nutrients: [{ nutrient_name: "Dietary Fiber", percent_dv: 29, amount: 8, unit: "g" }] };
+  const check = (claimText, productCategory, storedNutritionFacts, claim_type, path) => {
+    assert.deepEqual(classifyClaimOption({ claimText, productCategory, storedNutritionFacts }), { claim_type, path }, claimText);
+  };
+  check("Mango: Excellent source of Vitamin C and fiber", "conventional_food", mango, "Nutrient Content Claim", "C");
+  check("Apples: Excellent source of fiber", "conventional_food", null, "Nutrient Content Claim", "A");
+  check("Apples: Excellent source of fiber", "conventional_food", mango, "Nutrient Content Claim", "A");
+  check("100% real freeze-dried fruit", "conventional_food", null, "Whole-Food / Process Identity", "C");
+  check("Supports healthy digestive regularity", "dietary_supplement", supplement, "Structure/Function Claim", "A");
+  check("High in dietary fiber", "dietary_supplement", supplement, "Nutrient Content Claim", "C");
+  check("Adventure awaits with Fiber & Spice!", "dietary_supplement", supplement, "General Wellness / Puffery", "C");
+  check("Good source of fiber for digestive health", "conventional_food", mango, "Structure/Function Claim", "A");
+  check("0 grams of added sugar", "conventional_food", mango, "Nutrient Content Claim", "C");
+  check("High in fiber and iron", "conventional_food", mango, "Nutrient Content Claim", "A");
+  check("High in fiber, 100 g", "conventional_food", mango, "Nutrient Content Claim", "A");
+  check("Excellent source of antioxidant vitamin C", "conventional_food", mango, "Nutrient Content Claim", "C");
+  check("Low calorie", "conventional_food", mango, "Nutrient Content Claim", "A");
+  check("29% DV dietary fiber", "dietary_supplement", supplement, "Nutrient Content Claim", "C");
+});
+
+test("legacy label extractions preserve quantified top-panel nutrients", () => {
+  const { nutrientsFromLabelExtractions } = require("../supplement-nutrients.ts");
+  const nutrients = nutrientsFromLabelExtractions([{ extracted_facts: [
+    { ingredients: [{ name: "Fiber", dose: "8 g" }], nutrients: [{ nutrient_name: "Dietary Fiber", percent_dv: 29, amount: 8, unit: "g" }] },
+  ] }]);
+  assert.deepEqual(classifyClaimOption({ claimText: "High in dietary fiber", productCategory: "dietary_supplement",
+    storedNutritionFacts: { nutrients } }), { claim_type: "Nutrient Content Claim", path: "C" });
+  assert.deepEqual(nutrientsFromLabelExtractions([{ extracted_facts: [{ ingredients: [{ name: "Dietary Fiber", dose: "29% DV" }] }] }]), []);
+});
 
 test("discussion copy variations appear as selectable review options without displaying markup", () => {
   const parsed = parseDiscussionVariations("Try this: [REVIEW_COPY:C]A simple daily ritual.[/REVIEW_COPY]\nOr [REVIEW_COPY:A]Supports skin hydration.[/REVIEW_COPY]");
   assert.equal(parsed.text, "Try this: “A simple daily ritual.”\nOr “Supports skin hydration.”");
-  assert.deepEqual(parsed.variations, [{ path: "C", copy: "A simple daily ritual." }, { path: "A", copy: "Supports skin hydration." }]);
+  assert.deepEqual(parsed.variations, [{ path: "C", copy: "A simple daily ritual.", claim_type: "General Wellness / Puffery" }, { path: "A", copy: "Supports skin hydration.", claim_type: "Structure/Function Claim" }]);
   const invalid = parseDiscussionVariations("[REVIEW_COPY:C][/REVIEW_COPY] [REVIEW_COPY:A]unfinished");
   assert.equal(invalid.variations.length, 0);
   assert.match(invalid.text, /unfinished/);
   assert.doesNotMatch(invalid.text, /REVIEW_COPY/i);
   const mixed = parseDiscussionVariations("[ REVIEW_Copy : c ]A new option.[ / review_copy ] [REVIEW_COPY:C]too\nlong[/REVIEW_COPY] [AUDIT_READY:hidden] [REVIEW_COPY:C");
-  assert.deepEqual(mixed.variations, [{ path: "C", copy: "A new option." }]);
+  assert.deepEqual(mixed.variations, [{ path: "C", copy: "A new option.", claim_type: "General Wellness / Puffery" }]);
   assert.doesNotMatch(mixed.text, /REVIEW_COPY|AUDIT_READY/i);
   assert.match(mixed.text, /Not available for selection/);
   const html = renderToStaticMarkup(React.createElement(ReviewPackageForm, {
-    submissionId: "id", claim: "Original claim", track: null, discussionVariations: parsed.variations, headers: async () => ({}),
+    ...cartProps, selectedSubmissionClaims: parsed.variations.map((item) => item.copy),
+    submissionId: "id", track: null, headers: async () => ({}),
   }));
   assert.match(html, /A simple daily ritual/);
   assert.match(html, /Supports skin hydration/);
-  assert.match(html, /Send to Review Package/);
-  assert.equal((html.match(/type="checkbox"/g) || []).length, 3 + 8);
+  assert.match(html, /Send Submission Form/);
+  assert.equal((html.match(/type="checkbox"/g) || []).length, 8);
   assert.match(html, /Radio/);
   assert.match(html, /Channels \(select one or more\)/);
 });
@@ -70,7 +107,7 @@ test("stock calibration copy is rejected without blocking original copy", () => 
   assert.equal(isCalibrationCopy("Fruit-powder supplements fit into busy afternoons."), false);
 });
 
-test("review choices stay available in separate Path C and Path A groups", () => {
+test("review cart lists selected claims with their aligned paths", () => {
   const track = {
     path_c: { copy: "A simple daily ritual", why: "A daily routine." },
     path_c_alternatives: [{ copy: "A thoughtfully crafted routine", why: "A daily routine." }],
@@ -78,20 +115,67 @@ test("review choices stay available in separate Path C and Path A groups", () =>
     general_sources: [], general_search_status: "failed",
   };
   const html = renderToStaticMarkup(React.createElement(ReviewPackageForm, {
-    submissionId: "id", claim: track.path_a.copy, track,
-    discussionVariations: [{ path: "C", copy: track.path_c.copy }, { path: "A", copy: "Supports digestive comfort" }],
+    ...cartProps, selectedSubmissionClaims: [track.path_c.copy, track.path_a.copy],
+    submissionId: "id", track,
     headers: async () => ({}),
   }));
-  assert.match(html, /Path C<\/strong> · General wellness/);
-  assert.match(html, /2 options · 0 selected/);
-  assert.match(html, /Path A<\/strong> · Targeted claim/);
-  assert.equal((html.match(/type="checkbox"/g) || []).length, 4 + 8);
+  assert.match(html, /2 selected/);
+  assert.match(html, /Path C · General Wellness \/ Puffery/);
+  assert.match(html, /Path A · Structure\/Function Claim/);
+  assert.equal((html.match(/type="checkbox"/g) || []).length, 8);
   assert.match(html, /Paste additional variations/);
   const cards = renderToStaticMarkup(React.createElement(DualTrackOptions, { track, graph: null }));
   assert.match(cards, /Show 1 more Path C option/);
   assert.match(cards, /A thoughtfully crafted routine/);
   assert.match(cards, /General nutrition search unavailable/);
   assert.match(cards, /Trial matches are unavailable/);
+});
+
+test("submission selections synchronize across summary buttons and cart, including pasted duplicates", () => {
+  const track = { path_c: { copy: "A simple daily ritual", why: "Routine." },
+    path_c_alternatives: [{ copy: "An easy adventure", why: "Convenience." }],
+    path_a: { copy: "Supports digestion", why: "Check dose." }, general_sources: [], general_search_status: "completed" };
+  let selected = [];
+  const toggle = (copy) => { selected = toggleSubmissionClaim(selected, copy); };
+  const summary = () => renderToStaticMarkup(React.createElement(DualTrackOptions, {
+    track, graph: null, selectedSubmissionClaims: selected, onToggleSubmissionClaim: toggle,
+  }));
+  const form = () => renderToStaticMarkup(React.createElement(ReviewPackageForm, {
+    ...cartProps, selectedSubmissionClaims: selected, submissionId: "id", track, headers: async () => ({}),
+  }));
+  assert.equal((summary().match(/\+ Add to Submission/g) || []).length, 3);
+  SubmissionClaimButton({ copy: track.path_c.copy, selected: false, onToggle: toggle }).props.onClick();
+  selected = addSubmissionClaims(selected, parsePastedSubmissionClaims("Supports digestion\r\n Supports digestion \n"));
+  assert.equal(selected.length, 2);
+  assert.equal(parsePastedSubmissionClaims("x".repeat(501)), null);
+  assert.equal(parsePastedSubmissionClaims("\n  "), null);
+  assert.match(summary(), /✓ Added/);
+  assert.match(form(), /2 selected/);
+  assert.match(form(), /Path A · Structure\/Function Claim/);
+  assert.match(form(), /Remove Supports digestion from submission/);
+  selected = selected.filter((copy) => copy !== track.path_c.copy);
+  assert.equal((summary().match(/✓ Added/g) || []).length, 1);
+  assert.match(summary(), /Add A simple daily ritual to submission/);
+  assert.match(form(), /1 selected/);
+  toggle("Supports digestion");
+  assert.match(form(), /0 selected/);
+});
+
+test("marketing options classify each claim and route against the matching label", () => {
+  const facts = { variety: "Mango", serving_size: null, calories: null, total_fat_g: null, total_sugars_g: null,
+    added_sugars_g: 0, dietary_fiber_g: null, protein_g: null, dv: { "vitamin c": 20 } };
+  const track = {
+    path_c: { copy: "Mango: high in vitamin C", why: "Check label." },
+    path_c_alternatives: [{ copy: "Apples: high in vitamin C", why: "Check label." }],
+    path_a: { copy: "Supports digestive regularity", why: "Check dose." },
+    conventional_nutrition: { facts }, general_sources: [], general_search_status: "completed",
+  };
+  const html = renderToStaticMarkup(React.createElement(DualTrackOptions, { track, graph: null, product: "Guiltless Snacks" }));
+  assert.equal((html.match(/Nutrient Content Claim/g) || []).length, 2);
+  assert.match(html, /Nutrient Content Claim · Path A/);
+  assert.match(html, /Structure\/Function Claim/);
+  assert.doesNotMatch(html, /Claim type requires review/);
+  assert.doesNotMatch(html, /General wellness · Public-label draft/);
 });
 
 test("audit report formatting retains content and surfaces availability warnings", () => {
@@ -222,7 +306,7 @@ test("Google users without team membership can submit a screened review package"
   const env = { SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test", GEMINI_API_KEY: "test" };
   const send = (copy = "Fruit-powder supplements fit your daily routine") => worker.fetch(new Request("https://portal.test/api/review-package", {
     method: "POST", headers: { authorization: `Bearer ${oauthToken}` },
-    body: JSON.stringify({ requestId: "33333333-3333-4333-8333-333333333333", submissionId: id, name: "=Example", department: "Marketing", channel: "Web", rawInput: "Digestive wellness", variations: [{ path: "C", copy }, { path: "A", copy: "Supports digestion" }] }),
+    body: JSON.stringify({ requestId: "33333333-3333-4333-8333-333333333333", submissionId: id, name: "=Example", department: "Marketing", channel: "Web", rawInput: "Digestive wellness", variations: [{ path: "A", copy }, { path: "C", copy: "Supports digestion" }] }),
   }), env, { waitUntil() {} });
   try {
     const blocked = await send("Vibrant fruit capsules");
@@ -238,6 +322,7 @@ test("Google users without team membership can submit a screened review package"
     assert.equal(writes.length, 2);
     writes.shift();
     assert.deepEqual(writes[0].p_variations.map((item) => item.path), ["C", "A"]);
+    assert.deepEqual(writes[0].p_variations.map((item) => item.claim_type), ["General Wellness / Puffery", "Structure/Function Claim"]);
     assert.equal(writes[0].p_data.dossier_snapshot.legacy_sheet_row.length, 27);
     assert.equal(writes[0].p_data.dossier_snapshot.legacy_sheet_row[2], "=Example");
   } finally { global.fetch = originalFetch; }
@@ -324,8 +409,8 @@ test("dossier chat retries incomplete Path C suggestions and exposes three selec
     const variations = parseDiscussionVariations(result.reply).variations;
     assert.equal(calls, 1);
     assert.equal(variations.length, 3);
-    const html = renderToStaticMarkup(React.createElement(ReviewPackageForm, { submissionId: id, claim: "Supports energy", track: null, product: "Fruits", discussionVariations: variations, headers: async () => ({}) }));
-    assert.match(html, /3 options · 0 selected/);
+    const html = renderToStaticMarkup(React.createElement(ReviewPackageForm, { ...cartProps, selectedSubmissionClaims: variations.map((item) => item.copy), submissionId: id, track: null, product: "Fruits", headers: async () => ({}) }));
+    assert.match(html, /3 selected/);
   } finally { global.fetch = originalFetch; }
 });
 
@@ -743,9 +828,9 @@ test("old Path C copy that violates current redlines is withheld, not presented 
   const cards = renderToStaticMarkup(React.createElement(DualTrackOptions, { track, graph: null, product: "Fruits" }));
   assert.doesNotMatch(cards, /Vibrant fruit capsules/);
   assert.match(cards, /1 saved Path C option needs revision/);
-  const form = renderToStaticMarkup(React.createElement(ReviewPackageForm, { submissionId: "id", claim: track.path_a.copy, track, product: "Fruits", discussionVariations: [], headers: async () => ({}) }));
+  const form = renderToStaticMarkup(React.createElement(ReviewPackageForm, { ...cartProps, submissionId: "id", track, product: "Fruits", headers: async () => ({}) }));
   assert.doesNotMatch(form, /Vibrant fruit capsules/);
-  assert.match(form, /1 saved or suggested Path C option needs revision/);
+  assert.match(form, /0 selected/);
 });
 
 test("review choices retain generated Path C drafts when label extraction is unavailable", () => {
@@ -753,8 +838,8 @@ test("review choices retain generated Path C drafts when label extraction is una
     path_c: { copy: "Our fruit-powder supplements fit your routine.", why: "A daily routine." },
     path_c_alternatives: [{ copy: "Make fruit-powder supplements part of your day.", why: "A daily routine." }],
     path_c_status: "label_unavailable", general_search_status: "failed", general_sources: [] };
-  const html = renderToStaticMarkup(React.createElement(ReviewPackageForm, { submissionId: "id", claim: track.path_a.copy, track, product: "Fruits", discussionVariations: [], headers: async () => ({}) }));
-  assert.match(html, /2 options · 0 selected/);
+  const html = renderToStaticMarkup(React.createElement(ReviewPackageForm, { ...cartProps, selectedSubmissionClaims: [track.path_c.copy, track.path_a.copy], submissionId: "id", track, product: "Fruits", headers: async () => ({}) }));
+  assert.match(html, /2 selected/);
   assert.match(html, /Label facts could not be verified/);
   assert.match(html, /Supports vitality/);
 });
@@ -1282,16 +1367,19 @@ for (const [selectedTrack, generalFails, graphFails, retryHeadline, rejectCopy, 
     assert.match(completion.supporting_study, /Tested ingredients: Spinach\nDose: 500 mg\nForm \/ Preparation: freeze-dried whole powder\nAdministration route: Not reported\nStudy design: Human randomized controlled trial\nStudy type: human\nSample size: 40/);
     const expectedCopy = rejectCopy ? "Make ingredients of fruit and vegetable supplements part of your daily routine." : "Try ingredients of fruit and vegetable supplements for your routine.";
     assert.equal(completion.dual_track.path_c.copy, expectedCopy);
+    assert.equal(completion.dual_track.path_c.claim_type, "General Wellness / Puffery");
+    assert.equal(completion.dual_track.path_c.path, "C");
     assert.equal(completion.dual_track.path_c_status, "available");
     assert.equal(completion.dual_track.path_c_alternatives.length, 2);
     if (refill) {
       assert.equal(writerCalls, 1);
-      const html = renderToStaticMarkup(React.createElement(ReviewPackageForm, { submissionId: claimId, claim: completion.dual_track.path_a.copy, track: completion.dual_track, product: "Fruits & Veggies", discussionVariations: [], headers: async () => ({}) }));
-      assert.match(html, /3 options · 0 selected/);
-      assert.match(html, /<details class="fd-review-group is-path-c" open="">/);
+      const html = renderToStaticMarkup(React.createElement(ReviewPackageForm, { ...cartProps, selectedSubmissionClaims: [completion.dual_track.path_c.copy], submissionId: claimId, track: completion.dual_track, product: "Fruits & Veggies", headers: async () => ({}) }));
+      assert.match(html, /1 selected/);
     }
     assert.equal(auditAttempts, retryHeadline ? 2 : 1);
     assert.equal(completion.dual_track.path_a.copy, "Feel your best every day");
+    assert.equal(completion.dual_track.path_a.claim_type, "General Wellness / Puffery");
+    assert.equal(completion.dual_track.path_a.path, "C");
     assert.equal(completion.topic_title, "Everyday Vitality");
     assert.equal(completion.dual_track.path_a_title, "Everyday Vitality");
     assert.equal(completion.dual_track.selected_track, selectedTrack);

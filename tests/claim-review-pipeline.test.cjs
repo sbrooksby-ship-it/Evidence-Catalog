@@ -686,6 +686,7 @@ test("stored food label rows produce threshold candidates and conservative route
   assert.deepEqual(candidates[1].claims, ["Good source of fiber"]);
   assert.equal(candidates[0].amount, "18 mg");
   assert.equal(conventionalClaimPath("Mango: high in vitamin C", "nutrient", facts), "C");
+  assert.equal(conventionalClaimPath("Apples: high in vitamin C", "nutrient", facts), "A");
   assert.equal(conventionalClaimPath("Good source of vitamin C", "nutrient", facts), "A");
   assert.equal(conventionalClaimPath("Good source of fiber", "nutrient", facts), "C");
   assert.equal(conventionalClaimPath("0g added sugar", "nutrient", facts), "C");
@@ -758,7 +759,7 @@ test("conventional review submission assigns paths from each variety and saves l
     const target = String(url);
     if (target.includes("/auth/v1/user")) return Response.json({ email: "alex@example.test", email_confirmed_at: stage, app_metadata: { providers: ["google"] } });
     if (target.includes("/review_team_memberships?")) return Response.json([{ team: "Marketing" }]);
-    if (target.includes("/claim_submissions?")) return Response.json([{ proposed_claim: "Mango good source of fiber", product: "Guiltless Snacks", status: "completed", dual_track: { conventional_variety: "Mango" } }]);
+    if (target.includes("/claim_submissions?")) return Response.json([{ proposed_claim: "Mango good source of fiber", product: "Guiltless Snacks", status: "completed", dual_track: { conventional_variety: "Mango", conventional_nutrition: { facts, source_url: "https://example.test/mango", scraped_at: stage } } }]);
     if (target.includes("/prototype_claim_graphs?")) return Response.json([]);
     if (target.includes("/guiltless_nutrition_facts?")) {
       return Response.json(target.includes("Mango") ? [{ facts, source_url: "https://example.test/mango", scraped_at: stage }] : []);

@@ -40,7 +40,17 @@ export function mergeNutrients(...lists: Array<LabelNutrient[] | undefined>): La
     const key = nutrient.nutrient_name.trim().toLowerCase();
     if (!merged.has(key)) merged.set(key, nutrient);
   }
+
   return Array.from(merged.values());
+}
+
+export function nutrientsFromLabelExtractions(labels: unknown): LabelNutrient[] {
+  if (!Array.isArray(labels)) return [];
+  return mergeNutrients(...labels.flatMap((label: unknown) => {
+    if (typeof label !== "object" || label === null || !("extracted_facts" in label) || !Array.isArray(label.extracted_facts)) return [];
+    return label.extracted_facts.flatMap((panel: unknown) =>
+      typeof panel === "object" && panel !== null && "nutrients" in panel ? [parseNutrients(panel.nutrients)] : []);
+  }));
 }
 
 // FDA nutrient content claim tier from %DV: >= 20% "High in / Excellent source of", >= 10% "Good source of".

@@ -1,5 +1,6 @@
 import { parseDualTrack, parseStudySources, reportField, splitStudySources } from "./app/components/dossier-utils";
 import { formCompatibilityLabel, matchedTrialDoses, type SummaryEdge, type SummaryNode } from "./app/components/evidence-chain-summary";
+import type { ClaimType } from "./claim-classification";
 
 export const REVIEW_HEADERS = [
   "Claim_ID", "Submission_Date", "Submitter_Name", "Department", "Product_SKU", "Public_Label_Facts", "Channel",
@@ -9,8 +10,8 @@ export const REVIEW_HEADERS = [
   "Study_2_Ingredient", "Study_2_Dose", "Study_2_Form", "Study_2_Form_Badge",
 ] as const;
 
-export type ReviewVariation = { path: "C" | "A"; copy: string };
-export type ReviewScreen = { path: "C" | "A"; copy: string; verdict: "related" | "new_search"; explanation: string };
+export type ReviewVariation = { path: "C" | "A"; copy: string; claim_type?: ClaimType };
+export type ReviewScreen = ReviewVariation & { verdict: "related" | "new_search"; explanation: string };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

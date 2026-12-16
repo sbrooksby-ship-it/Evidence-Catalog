@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ClaimImport from "./components/claim-import";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import {
@@ -27,12 +27,14 @@ import { toast } from "sonner";
 import GlassEvidenceFolder from "./components/glass-evidence-folder";
 import EvidenceChainPanel from "./components/evidence-chain-panel";
 import ReviewPackageForm from "./components/review-package-form";
-import { PRODUCT_REGISTRY } from "../product-registry";
+import { PRODUCT_REGISTRY, productCategory } from "../product-registry";
 import { parseAuditReady } from "./components/audit-ready";
 import ClaimPipeline from "./components/claim-pipeline";
 import RecentClaimsSidebar from "./components/recent-claims-sidebar";
+import SubmissionClaimButton from "./components/submission-claim-button";
 import { ClaimsGuide, WorkspaceNavigation, type WorkspaceTab } from "./components/workspace-navigation";
-import { auditAvailabilityWarnings, marketingContext, parseDiscussionVariations, parseDualTrack, parseStudySources, readableAuditReport, reportField, splitStudySources, type DualTrack, type StudySourceDisplay } from "./components/dossier-utils";
+import { addSubmissionClaims, auditAvailabilityWarnings, claimFacts, marketingContext, parseDiscussionVariations, parseDualTrack, parseStudySources, readableAuditReport, reportField, splitStudySources, toggleSubmissionClaim, type DualTrack, type StudySourceDisplay } from "./components/dossier-utils";
+import type { LabelNutrient } from "../supplement-nutrients";
 
 type ChatMessage = {
   role: "user" | "assistant" | "system";
@@ -278,6 +280,9 @@ export default function MarketingWorkspace() {
   const alertsAccess = teams.some((team) => team === "Admin" || team === "R&D" || team === "Compliance");
   const rdAccess = teams.some((team) => team === "Admin" || team === "R&D");
   const [selectedClaimId, setSelectedClaimId] = useState("");
+  const [submissionCarts, setSubmissionCarts] = useState<Record<string, string[]>>({});
+  const [labelNutrients, setLabelNutrients] = useState<{ submissionId: string; nutrients: LabelNutrient[] } | null>(null);
+  const receiveLabelNutrients = useCallback((submissionId: string, nutrients: LabelNutrient[]) => setLabelNutrients({ submissionId, nutrients }), []);
   const [unreadThreadIds, setUnreadThreadIds] = useState<Set<string>>(new Set());
   const [threadMessages, setThreadMessages] = useState<ClaimChatMessage[]>([]);
   const [threadInput, setThreadInput] = useState("");
@@ -728,7 +733,23 @@ export default function MarketingWorkspace() {
   const recentThreads = recentThreadIds
     .map((id) => claimThreads.find((thread) => thread.id === id))
     .filter((thread): thread is ClaimThread => thread !== undefined);
-  const selectedClaim = claimThreads.find((thread) => thread.id === selectedClaimId);
+  const savedSelectedClaim = claimThreads.find((thread) => thread.id === selectedClaimId);
+  const selectedClaim = savedSelectedClaim?.dual_track && !savedSelectedClaim.dual_track.supplement_nutrients?.length
+    && labelNutrients?.submissionId === savedSelectedClaim.id && labelNutrients.nutrients.length
+    ? { ...savedSelectedClaim, dual_track: { ...savedSelectedClaim.dual_track, supplement_nutrients: labelNutrients.nutrients } }
+    : savedSelectedClaim;
+  const selectedFacts = claimFacts(selectedClaim?.dual_track ?? null)
+    ?? (labelNutrients && labelNutrients.submissionId === selectedClaim?.id && labelNutrients.nutrients.length ? { nutrients: labelNutrients.nutrients } : null);
+  const selectedSubmissionClaims = submissionCarts[selectedClaimId] ?? [];
+  const toggleCartClaim = (copy: string) => setSubmissionCarts((current) => ({
+    ...current, [selectedClaimId]: toggleSubmissionClaim(current[selectedClaimId] ?? [], copy),
+  }));
+  const addCartClaims = (copies: string[]) => setSubmissionCarts((current) => ({
+    ...current, [selectedClaimId]: addSubmissionClaims(current[selectedClaimId] ?? [], copies),
+  }));
+  const removeCartClaims = (copies: string[]) => setSubmissionCarts((current) => ({
+    ...current, [selectedClaimId]: (current[selectedClaimId] ?? []).filter((copy) => !copies.includes(copy)),
+  }));
   const selectedPathA = selectedClaim?.dual_track?.path_a.copy;
   const selectedPathATitle = selectedClaim?.dual_track?.path_a_title;
   useEffect(() => {
@@ -1140,13 +1161,15 @@ export default function MarketingWorkspace() {
           </div>
         </div>
 
-        <div hidden={workspaceTab !== "workshop"}>
-        <div className={`fd-content-grid${recentSidebarOpen ? "" : " is-recent-collapsed"}`}>
+        <div className={`fd-shared-grid${recentSidebarOpen ? "" : " is-recent-collapsed"}`} hidden={workspaceTab === "guide"}>
           <RecentClaimsSidebar claims={recentThreads} loading={threadsLoading} maxClaims={MAX_RECENT_THREADS}
             selectedId={activeThreadId} unreadIds={unreadThreadIds} isOpen={recentSidebarOpen}
             onToggle={() => setRecentSidebarOpen((open) => !open)} onSelect={selectThread}
             onRemove={(id) => setRecentThreadIds((current) => current.filter((threadId) => threadId !== id))} />
 
+        <div className="fd-shared-content">
+        <div hidden={workspaceTab !== "workshop"}>
+        <div className="fd-content-grid">
           <section className="fd-panel fd-draft" aria-labelledby="draft-heading">
             <div className="fd-section-head"><div><h2 id="draft-heading">Workshop a claim</h2><p>Talk through your idea, then prepare a claim for review.</p></div></div>
             <label className="fd-field fd-claim-field">
@@ -1297,7 +1320,35 @@ export default function MarketingWorkspace() {
                 {selectedClaimRisk !== "Not specified in audit report" && <p><strong>Regulatory risk:</strong> {selectedClaimRisk}</p>}
                 {selectedClaimWarnings.map((warning) => <p key={warning}>{warning}</p>)}
               </section>}
-              <EvidenceChainPanel supabase={supabase} submissionId={selectedClaim.id} claimStatus={selectedClaim.status} dualTrack={selectedClaim.dual_track} product={selectedClaim.product} showTechnical={reviewAccess} />
+              <EvidenceChainPanel key={selectedClaim.id} supabase={supabase} submissionId={selectedClaim.id} claimStatus={selectedClaim.status} dualTrack={selectedClaim.dual_track} product={selectedClaim.product} showTechnical={reviewAccess} onLabelNutrients={receiveLabelNutrients} selectedSubmissionClaims={selectedSubmissionClaims} onToggleSubmissionClaim={toggleCartClaim} />
+              <div className="fd-dossier-chat">
+                <div className="fd-dossier-chat-heading"><h4><MessageSquare aria-hidden="true" /> Refine with Ivy</h4><span className="fd-chat-count">{threadMessages.length} {threadMessages.length === 1 ? "message" : "messages"}</span></div>
+                <div className="fd-dossier-chat-log" role="log" aria-live="polite" aria-label="Claim audit discussion">
+                  {threadMessages.length === 0 && <p className="fd-thread-empty">Ask the Claims Researcher to clarify a finding or suggest a revision.</p>}
+                  {threadMessages.map((message) => {
+                    const parsed = message.role === "assistant" ? parseDiscussionVariations(message.content, productCategory(selectedClaim.product), selectedFacts) : null;
+                    return <div key={message.id} className={`fd-dossier-message${message.role === "user" ? " is-user" : ""}`}><span>{message.role === "user" ? "You" : "Claims Researcher"}</span><p>{parsed?.text ?? message.content}</p>
+                      {parsed?.variations.map((option, index) => <div className="fd-variation-card" key={index}>
+                        <p>{option.copy}</p><span>Path {option.path} · {option.claim_type}</span>
+                        <SubmissionClaimButton copy={option.copy} selected={selectedSubmissionClaims.includes(option.copy.trim())} onToggle={toggleCartClaim} />
+                      </div>)}
+                    </div>;
+                  })}
+                  {threadSending && <p className="fd-thread-empty" role="status">Preparing a reply…</p>}
+                </div>
+                <form className="fd-thread-compose" onSubmit={sendThreadMessage}>
+                  <label className="fd-sr-only" htmlFor="claim-thread-input">Message Claims Researcher</label>
+                  <textarea id="claim-thread-input" value={threadInput} onChange={(event) => setThreadInput(event.target.value)} maxLength={3000} placeholder="Suggest a revision or ask whether the studies support it…" required />
+                  <button type="submit" disabled={threadSending || !threadInput.trim() || !supabase} aria-label="Send discussion message"><Send aria-hidden="true" /></button>
+                </form>
+                <div className="fd-prompt-chips">
+                  {[
+                    ["Suggest 3 Path C options", "Please suggest three distinct Path C options for this dossier, following the Path C wording rules and using only known product facts."],
+                    ["Make copy more conversational", "Please make the current copy more conversational while keeping it compliant and supported by the dossier."],
+                    ["Check capsule label fit", "Please check whether this copy fits the capsule label and known product facts, and flag anything that does not."],
+                  ].map(([label, prompt]) => <button className="fd-path-c-request" type="button" key={label} disabled={threadSending || !supabase || selectedClaim.status !== "completed"} onClick={() => void sendThreadTurn(prompt)}>{label}</button>)}
+                </div>
+              </div>
               <details className="fd-dossier-details">
                 <summary>Study and dossier details</summary>
                 <dl className="fd-dossier-properties">
@@ -1347,32 +1398,14 @@ export default function MarketingWorkspace() {
               </details>}
             </div>
             <div className="fd-dossier-actions">
-              <div className="fd-dossier-chat">
-                <div className="fd-dossier-chat-heading"><h4><MessageSquare aria-hidden="true" /> Refine with Ivy</h4><span className="fd-chat-count">{threadMessages.length} {threadMessages.length === 1 ? "message" : "messages"}</span></div>
-                <div className="fd-dossier-chat-log" role="log" aria-live="polite" aria-label="Claim audit discussion">
-                  {threadMessages.length === 0 && <p className="fd-thread-empty">Ask the Claims Researcher to clarify a finding or suggest a revision.</p>}
-                  {threadMessages.map((message) => <div key={message.id} className={`fd-dossier-message${message.role === "user" ? " is-user" : ""}`}><span>{message.role === "user" ? "You" : "Claims Researcher"}</span><p>{message.role === "assistant" ? parseDiscussionVariations(message.content).text : message.content}</p></div>)}
-                  {threadSending && <p className="fd-thread-empty" role="status">Preparing a reply…</p>}
-                </div>
-                <form className="fd-thread-compose" onSubmit={sendThreadMessage}>
-                  <label className="fd-sr-only" htmlFor="claim-thread-input">Message Claims Researcher</label>
-                  <textarea id="claim-thread-input" value={threadInput} onChange={(event) => setThreadInput(event.target.value)} maxLength={3000} placeholder="Suggest a revision or ask whether the studies support it…" required />
-                  <button type="submit" disabled={threadSending || !threadInput.trim() || !supabase} aria-label="Send discussion message"><Send aria-hidden="true" /></button>
-                </form>
-                <div className="fd-prompt-chips">
-                  {[
-                    ["Suggest 3 Path C options", "Please suggest three distinct Path C options for this dossier, following the Path C wording rules and using only known product facts."],
-                    ["Make copy more conversational", "Please make the current copy more conversational while keeping it compliant and supported by the dossier."],
-                    ["Check capsule label fit", "Please check whether this copy fits the capsule label and known product facts, and flag anything that does not."],
-                  ].map(([label, prompt]) => <button className="fd-path-c-request" type="button" key={label} disabled={threadSending || !supabase || selectedClaim.status !== "completed"} onClick={() => void sendThreadTurn(prompt)}>{label}</button>)}
-                </div>
-              </div>
               {selectedClaim.status === "completed"
-                ? <ReviewPackageForm key={selectedClaim.id} defaultName={signedInName} defaultDepartment={teams.find((team) => team !== "Admin") ?? ""} submissionId={selectedClaim.id} claim={selectedClaim.proposed_claim} track={selectedClaim.dual_track} product={selectedClaim.product} headers={authenticatedHeaders} discussionVariations={threadMessages.filter((message) => message.role === "assistant").flatMap((message) => parseDiscussionVariations(message.content).variations)} />
-                : <div className="fd-review-package"><h4>Send to Review Package</h4><p>{selectedClaim.status === "failed" ? "The dossier could not be completed. Retry the study search before sending it for review." : "The dossier is still being prepared. Review options will appear here when the results are ready."}</p></div>}
+                ? <ReviewPackageForm key={selectedClaim.id} defaultName={signedInName} defaultDepartment={teams.find((team) => team !== "Admin") ?? ""} submissionId={selectedClaim.id} track={selectedClaim.dual_track} product={selectedClaim.product} storedFacts={selectedFacts} headers={authenticatedHeaders} selectedSubmissionClaims={selectedSubmissionClaims} onRemoveClaim={(copy) => removeCartClaims([copy])} onAddClaims={addCartClaims} onRemoveClaims={removeCartClaims} />
+                : <div className="fd-review-package"><h4>Send Submission Form</h4><p>{selectedClaim.status === "failed" ? "The dossier could not be completed. Retry the study search before sending it for review." : "The dossier is still being prepared. Review options will appear here when the results are ready."}</p></div>}
             </div>
           </div>
         </section>}
+        </div>
+        </div>
         </div>
         <div hidden={workspaceTab !== "guide"}><ClaimsGuide /></div>
         <footer className="fd-footer"><span>Claims Portal · Ivy Evergreen</span><span>Research informed · Copy ready</span></footer>

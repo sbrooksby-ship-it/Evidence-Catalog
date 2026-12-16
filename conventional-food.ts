@@ -118,7 +118,9 @@ export function nutritionClaimCandidates(facts: NutritionFacts | null): Nutritio
 }
 
 export function labelSupportsNutrientClaim(copy: string, facts: NutritionFacts | null): boolean {
-  if (!facts || PHYSIOLOGICAL_CLAIM.test(copy) || DISEASE_CLAIM.test(copy) || screenConventionalClaim(copy, facts).length
+  const varieties = detectVarieties(copy);
+  if (!facts || varieties.length > 1 || (varieties.length === 1 && varieties[0] !== facts.variety)
+    || PHYSIOLOGICAL_CLAIM.test(copy) || DISEASE_CLAIM.test(copy) || screenConventionalClaim(copy, facts).length
     || /\b(?:sugar[-\s]*free|fat[-\s]*free|low[-\s]+calorie|more|extra)\b/i.test(copy)) return false;
   const withoutKnownAmounts = copy.replace(/\b100\s*%\s+real\b/gi, "real").replace(ADDED_SUGAR_CLAIM, "");
   if (/\b\d+(?:\.\d+)?\s*(?:%|(?:g(?:rams?)?|mg|mcg)\b)/i.test(withoutKnownAmounts)) return false;
