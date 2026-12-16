@@ -1753,6 +1753,14 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .stage-sky, .workspace-stage.is-started .stage-sky { position: fixed; inset: 0; z-index: -2; transform: scale(1.035); }
 .stage-grass { position: fixed; z-index: -1; height: 32%; opacity: 1; transform: none; transition: transform 700ms cubic-bezier(.22, 1, .36, 1); }
 .workspace-stage.is-started .stage-grass { opacity: 1; transform: translateY(16px); }
+.stage-grass-fringe {
+  position: fixed; z-index: 3; right: 0; bottom: -1px; left: 0; height: 32%; pointer-events: none; opacity: 0;
+  background: url('/hero-grass.png') center bottom / 100% 100% no-repeat; filter: url('#stage-grass-fringe');
+  clip-path: inset(100%);
+  transition: transform 700ms cubic-bezier(.22, 1, .36, 1), opacity 700ms;
+}
+.workspace-stage.is-started .stage-grass-fringe { transform: translateY(16px); }
+.stage-grass-fringe.is-visible { opacity: 1; }
 .stage-nav { position: fixed; z-index: 30; min-height: 76px; }
 .stage-brand { padding: 0; border: 0; background: transparent; text-align: left; }
 .stage-brand > span:first-child { width: 35px; height: 35px; display: grid; place-items: center; border-radius: 11px; background: #3b5243; color: white; }
@@ -1787,14 +1795,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .fd-workspace .scenic-catalog { transition-delay: 60ms; }
 .fd-workspace.is-started .fd-draft, .fd-workspace.is-started .scenic-catalog { opacity: 1; transform: translateY(0); }
 .fd-workspace .fd-draft, .fd-workspace .scenic-catalog .fd-library {
-  position: relative; border: 1px solid rgba(255,255,255,.75); border-radius: 32px; background: rgba(244,243,241,.4);
-  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+  border: 1px solid rgba(255,255,255,.75); border-radius: 32px; background: rgba(244,243,241,.22);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
   box-shadow: 0 24px 60px -15px rgba(30,45,35,.18);
-}
-.fd-workspace .fd-draft::after, .fd-workspace .scenic-catalog .fd-library::after {
-  content: ""; position: absolute; z-index: 4; right: 0; bottom: -3px; left: 0; height: 20px; pointer-events: none;
-  background: url('/hero-grass.png') center calc(100% + 17px) / 100% 32vh no-repeat fixed;
-  -webkit-mask-image: linear-gradient(transparent, #000 65%); mask-image: linear-gradient(transparent, #000 65%);
 }
 .fd-workspace .fd-draft { overflow: visible; }
 .fd-draft .fd-section-head { margin: 18px 0 16px; padding: 0 0 16px; border-bottom: 1px solid var(--line-soft); }
@@ -1831,6 +1834,6 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .fd-workspace .fd-folder-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .stage-grass, .stage-intro-content, .stage-intro h1, .stage-badge, .stage-start, .stage-preview,
+  .stage-grass, .stage-grass-fringe, .stage-intro-content, .stage-intro h1, .stage-badge, .stage-start, .stage-preview,
   .stage-workspace, .fd-workspace .fd-draft, .fd-workspace .scenic-catalog { transition: none; }
 }

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ClaimImport from "./components/claim-import";
 import GuiltlessLabelEditor from "./components/guiltless-label-editor";
+import { grassOverlapClip } from "./components/grass-overlap";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import {
   Activity,
@@ -325,9 +326,44 @@ export default function MarketingWorkspace() {
   const workspaceTabRef = useRef<WorkspaceTab>("workshop");
   const pipelineOpenRef = useRef(false);
   const workspaceTabsRef = useRef<HTMLDivElement>(null);
+  const workshopCardRef = useRef<HTMLElement>(null);
+  const draftedClaimsCardRef = useRef<HTMLElement>(null);
+  const workshopGrassRef = useRef<HTMLDivElement>(null);
+  const draftedClaimsGrassRef = useRef<HTMLDivElement>(null);
   const titleAttemptedRef = useRef("");
   const unreadThreadIdsRef = useRef(new Set<string>());
   const rdFileInputRef = useRef<HTMLInputElement>(null);
+
+  // Clip the viewport-fixed meadow fringe to each card's lower edge as it scrolls.
+  useEffect(() => {
+    if (!started || pipelineOpen || workspaceTab !== "workshop" || !signedInEmail) return;
+    const pairs = [
+      [workshopCardRef.current, workshopGrassRef.current],
+      [draftedClaimsCardRef.current, draftedClaimsGrassRef.current],
+    ] as const;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      for (const [card, grass] of pairs) {
+        if (!card || !grass) continue;
+        grass.style.clipPath = grassOverlapClip(card.getBoundingClientRect(), grass.getBoundingClientRect());
+      }
+    };
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(update); };
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
+    for (const [card] of pairs) if (card) observer?.observe(card);
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule);
+    document.addEventListener("transitionend", schedule);
+    schedule();
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+      document.removeEventListener("transitionend", schedule);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [started, pipelineOpen, workspaceTab, signedInEmail]);
 
   useEffect(() => {
     pipelineOpenRef.current = pipelineOpen;
@@ -1156,6 +1192,15 @@ export default function MarketingWorkspace() {
       <div className={`workspace-stage${started ? " is-started" : ""}`}>
         <div className="stage-sky" aria-hidden="true" />
         <div className="stage-grass" aria-hidden="true" />
+        <svg width="0" height="0" aria-hidden="true" focusable="false">
+          <filter id="stage-grass-fringe" x="0" y="0" width="100%" height="100%" colorInterpolationFilters="sRGB">
+            <feMorphology in="SourceAlpha" operator="erode" radius="6" result="interior" />
+            <feComposite in="SourceAlpha" in2="interior" operator="out" result="fringe" />
+            <feComposite in="SourceGraphic" in2="fringe" operator="in" />
+          </filter>
+        </svg>
+        <div ref={workshopGrassRef} className={`stage-grass-fringe${started && !pipelineOpen && workspaceTab === "workshop" ? " is-visible" : ""}`} aria-hidden="true" />
+        <div ref={draftedClaimsGrassRef} className={`stage-grass-fringe${started && !pipelineOpen && workspaceTab === "workshop" ? " is-visible" : ""}`} aria-hidden="true" />
       <header className="stage-nav">
         <button type="button" className="stage-brand" onClick={() => { setStarted(false); window.scrollTo({ top: 0, behavior: "auto" }); }} aria-label="Return to Claims Portal home"><span><Leaf aria-hidden="true" /></span><span className="stage-brand-text"><strong>Claims Portal</strong><small>Ivy Evergreen</small></span></button>
         <nav className="stage-switcher" aria-label="Workspace navigation">
@@ -1170,11 +1215,10 @@ export default function MarketingWorkspace() {
 
         <section className="stage-intro" aria-labelledby="stage-heading">
           <div className="stage-intro-content">
-            <span className="stage-badge" aria-hidden={started}><Sparkles aria-hidden="true" /> Powered by Ivy Compliance AI</span>
+            <span className="stage-badge" aria-hidden={started}><Sparkles aria-hidden="true" /> Powered by Ivy AI</span>
             <h1 id="stage-heading">
               <span>Good claims start</span>
               <span>with good evidence.</span>
-              <span>Draft and verify, live.</span>
             </h1>
             <button type="button" className="stage-start" inert={started} aria-hidden={started} onClick={() => { setPipelineOpen(false); changeWorkspaceTab("workshop"); setStarted(true); }}>Start working <span aria-hidden="true">↗</span></button>
           </div>
@@ -1212,7 +1256,7 @@ export default function MarketingWorkspace() {
         <div className="fd-shared-content">
         <div hidden={workspaceTab !== "workshop"}>
         <div className="fd-content-grid">
-          <section className="fd-panel fd-draft" aria-labelledby="draft-heading">
+          <section ref={workshopCardRef} className="fd-panel fd-draft" aria-labelledby="draft-heading">
             {workspaceTab === "workshop" && <div ref={workspaceTabsRef} className="fd-workspace-tabs-slot">
               <WorkspaceNavigation active={workspaceTab} onChange={changeWorkspaceTab} />
             </div>}
@@ -1314,8 +1358,8 @@ export default function MarketingWorkspace() {
             </div>
           </section>
           <div className="scenic-catalog">
-          <section className="fd-panel fd-library" aria-labelledby="library-heading">
-            <div className="fd-section-head"><div><h2 id="library-heading">Claim catalog</h2><p>Drafted claims grouped by product line, with live status updates.</p></div><span className="fd-results">{visibleClaims.length} {visibleClaims.length === 1 ? "claim" : "claims"}</span></div>
+          <section ref={draftedClaimsCardRef} className="fd-panel fd-library" aria-labelledby="library-heading">
+            <div className="fd-section-head"><div><h2 id="library-heading">Drafted Claims</h2><p>Drafted claims grouped by product line, with live status updates.</p></div><span className="fd-results">{visibleClaims.length} {visibleClaims.length === 1 ? "claim" : "claims"}</span></div>
             <label className="fd-search"><Search aria-hidden="true" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search claims, studies, and reports..." aria-label="Search claims, supporting studies, and reports" /></label>
             <div className="fd-filters" role="group" aria-label="Filter claims by product">
               {claimFilterOptions.map((category) => <button className={claimFilter === category ? "selected" : ""} type="button" key={category} onClick={() => setClaimFilter(category)} aria-pressed={claimFilter === category}>{category}</button>)}
@@ -1356,7 +1400,7 @@ export default function MarketingWorkspace() {
         <div hidden={workspaceTab !== "dossier"}>
         {!selectedClaim && <section className="fd-panel fd-dossier-empty">
           <h2>No claim selected</h2>
-          <p>Choose a claim from the catalog or start a study search to open its dossier.</p>
+          <p>Choose a claim from your drafts or start a study search to open its dossier.</p>
           <button type="button" onClick={() => changeWorkspaceTab("workshop")}>Back to Workshop</button>
         </section>}
         {selectedClaim && <section className="fd-panel fd-dossier" aria-labelledby="dossier-heading">

@@ -19,6 +19,7 @@ const RecentClaimsSidebar = require("../app/components/recent-claims-sidebar.tsx
 const { default: SubmittedClaimsSidebar, claimProgress } = require("../app/components/submitted-claims-sidebar.tsx");
 const { WorkspaceNavigation, ClaimsGuide } = require("../app/components/workspace-navigation.tsx");
 const GlassEvidenceFolder = require("../app/components/glass-evidence-folder.tsx").default;
+const { grassOverlapClip } = require("../app/components/grass-overlap.ts");
 const React = require("react");
 const { renderToStaticMarkup } = require("react-dom/server");
 const reviewTemplateHeaders = [
@@ -108,6 +109,14 @@ test("claim folders open without a quick-add button", () => {
   assert.doesNotMatch(claims, /gf-key-add/);
   const studies = renderToStaticMarkup(React.createElement(GlassEvidenceFolder, props));
   assert.match(studies, /gf-key-add/);
+});
+
+test("grass overlap follows the card edge and disappears outside the meadow", () => {
+  const layer = { left: 0, top: 680, width: 1000, height: 320 };
+  assert.equal(grassOverlapClip({ left: 100, right: 700, bottom: 700 }, layer), "inset(6px 300px 296px 100px)");
+  assert.equal(grassOverlapClip({ left: 100, right: 700, bottom: 500 }, layer), "inset(100%)");
+  assert.equal(grassOverlapClip({ left: -20, right: 1100, bottom: 1000 }, layer), "inset(306px 0px 0px 0px)");
+  assert.equal(grassOverlapClip({ left: 100, right: 700, bottom: 1100 }, layer), "inset(100%)");
 });
 
 test("recent claims sidebar shows claim details, selected or available paths, and statuses", () => {
