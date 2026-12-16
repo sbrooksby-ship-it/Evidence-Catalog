@@ -1142,44 +1142,10 @@ export default function MarketingWorkspace() {
 
         <div hidden={workspaceTab !== "workshop"}>
         <div className={`fd-content-grid${recentSidebarOpen ? "" : " is-recent-collapsed"}`}>
-          <div className="scenic-catalog">
-          <section className="fd-panel fd-library" aria-labelledby="library-heading">
-            <div className="fd-section-head"><div><h2 id="library-heading">Claim catalog</h2><p>Audits grouped by product line, with live status updates.</p></div><span className="fd-results">{visibleClaims.length} {visibleClaims.length === 1 ? "claim" : "claims"}</span></div>
-            <label className="fd-search"><Search aria-hidden="true" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search claims, studies, and reports..." aria-label="Search claims, supporting studies, and reports" /></label>
-            <div className="fd-filters" role="group" aria-label="Filter claims by product">
-              {claimFilterOptions.map((category) => <button className={claimFilter === category ? "selected" : ""} type="button" key={category} onClick={() => setClaimFilter(category)} aria-pressed={claimFilter === category}>{category}</button>)}
-              <span className="fd-path-toggle" role="group" aria-label="Filter by path">{(["all", "A", "C"] as const).map((value) => <button className={pathFilter === value ? "selected" : ""} type="button" key={value} onClick={() => setPathFilter(value)} aria-pressed={pathFilter === value}>{value === "all" ? "Any path" : `Path ${value}`}</button>)}</span>
-            </div>
-            <div className="fd-folder-grid">
-              {threadsLoading && <div className="fd-message">Loading claim audits…</div>}
-              {!threadsLoading && claimThreads.length === 0 && <div className="fd-message">Your dispatched claim audits will appear here.</div>}
-              {!threadsLoading && claimThreads.length > 0 && visibleClaims.length === 0 && <div className="fd-message">No claim audits match this search.</div>}
-              {!threadsLoading && groupedClaims.filter(([category, categoryClaims]) =>
-                (claimFilter === "All claims" || claimFilter === category) && ((!search.trim() && pathFilter === "all") || categoryClaims.length > 0)
-              ).map(([category, categoryClaims]) => {
-                const isOpen = openFolder === category;
-                const files = categoryClaims.map((thread) => ({
-                  id: thread.id,
-                  title: thread.topic_title || thread.proposed_claim,
-                  meta: `${thread.status} · ${thread.target_tier || "No tier"}`,
-                  fitScore: thread.status === "completed" ? 1 : 0,
-                }));
-                return <div className="fd-folder-cell" data-open={isOpen || undefined} key={category}>
-                <GlassEvidenceFolder
-                  category={category}
-                  itemLabel="claim"
-                  width={220}
-                  files={files}
-                  selectedId={selectedClaimId}
-                  onSelect={(id) => selectThread(id)}
-                  open={isOpen}
-                  onOpenChange={(next) => setOpenFolder(next ? category : "")}
-                />
-              </div>;
-              })}
-            </div>
-          </section>
-          </div>
+          <RecentClaimsSidebar claims={recentThreads} loading={threadsLoading} maxClaims={MAX_RECENT_THREADS}
+            selectedId={activeThreadId} unreadIds={unreadThreadIds} isOpen={recentSidebarOpen}
+            onToggle={() => setRecentSidebarOpen((open) => !open)} onSelect={selectThread}
+            onRemove={(id) => setRecentThreadIds((current) => current.filter((threadId) => threadId !== id))} />
 
           <section className="fd-panel fd-draft" aria-labelledby="draft-heading">
             <div className="fd-section-head"><div><h2 id="draft-heading">Workshop a claim</h2><p>Talk through your idea, then prepare a claim for review.</p></div></div>
@@ -1272,10 +1238,44 @@ export default function MarketingWorkspace() {
             </section>
             </div>
           </section>
-          <RecentClaimsSidebar claims={recentThreads} loading={threadsLoading} maxClaims={MAX_RECENT_THREADS}
-            selectedId={activeThreadId} unreadIds={unreadThreadIds} isOpen={recentSidebarOpen}
-            onToggle={() => setRecentSidebarOpen((open) => !open)} onSelect={selectThread}
-            onRemove={(id) => setRecentThreadIds((current) => current.filter((threadId) => threadId !== id))} />
+          <div className="scenic-catalog">
+          <section className="fd-panel fd-library" aria-labelledby="library-heading">
+            <div className="fd-section-head"><div><h2 id="library-heading">Claim catalog</h2><p>Audits grouped by product line, with live status updates.</p></div><span className="fd-results">{visibleClaims.length} {visibleClaims.length === 1 ? "claim" : "claims"}</span></div>
+            <label className="fd-search"><Search aria-hidden="true" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search claims, studies, and reports..." aria-label="Search claims, supporting studies, and reports" /></label>
+            <div className="fd-filters" role="group" aria-label="Filter claims by product">
+              {claimFilterOptions.map((category) => <button className={claimFilter === category ? "selected" : ""} type="button" key={category} onClick={() => setClaimFilter(category)} aria-pressed={claimFilter === category}>{category}</button>)}
+              <span className="fd-path-toggle" role="group" aria-label="Filter by path">{(["all", "A", "C"] as const).map((value) => <button className={pathFilter === value ? "selected" : ""} type="button" key={value} onClick={() => setPathFilter(value)} aria-pressed={pathFilter === value}>{value === "all" ? "Any path" : `Path ${value}`}</button>)}</span>
+            </div>
+            <div className="fd-folder-grid">
+              {threadsLoading && <div className="fd-message">Loading claim audits…</div>}
+              {!threadsLoading && claimThreads.length === 0 && <div className="fd-message">Your dispatched claim audits will appear here.</div>}
+              {!threadsLoading && claimThreads.length > 0 && visibleClaims.length === 0 && <div className="fd-message">No claim audits match this search.</div>}
+              {!threadsLoading && groupedClaims.filter(([category, categoryClaims]) =>
+                (claimFilter === "All claims" || claimFilter === category) && ((!search.trim() && pathFilter === "all") || categoryClaims.length > 0)
+              ).map(([category, categoryClaims]) => {
+                const isOpen = openFolder === category;
+                const files = categoryClaims.map((thread) => ({
+                  id: thread.id,
+                  title: thread.topic_title || thread.proposed_claim,
+                  meta: `${thread.status} · ${thread.target_tier || "No tier"}`,
+                  fitScore: thread.status === "completed" ? 1 : 0,
+                }));
+                return <div className="fd-folder-cell" data-open={isOpen || undefined} key={category}>
+                <GlassEvidenceFolder
+                  category={category}
+                  itemLabel="claim"
+                  width={220}
+                  files={files}
+                  selectedId={selectedClaimId}
+                  onSelect={(id) => selectThread(id)}
+                  open={isOpen}
+                  onOpenChange={(next) => setOpenFolder(next ? category : "")}
+                />
+              </div>;
+              })}
+            </div>
+          </section>
+          </div>
         </div>
         </div>
         <div hidden={workspaceTab !== "dossier"}>

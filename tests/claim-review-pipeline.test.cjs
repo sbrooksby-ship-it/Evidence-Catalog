@@ -75,8 +75,10 @@ test("recent claims sidebar shows claim details, selected or available paths, an
     assert.ok(html.includes(text), text);
   }
   assert.ok(!html.slice(html.indexOf("A fruit claim"), html.indexOf("Another claim")).includes("Path A"));
+  assert.match(html, /aria-label="Collapse recent claims"[^>]*>.*?«/);
   const closed = renderToStaticMarkup(React.createElement(RecentClaimsSidebar, { ...props, isOpen: false }));
   assert.ok(closed.includes('aria-expanded="false"') && closed.includes("Expand recent claims") && closed.includes("hidden"));
+  assert.match(closed, /aria-label="Expand recent claims"[^>]*>.*?»/);
   const empty = renderToStaticMarkup(React.createElement(RecentClaimsSidebar, { ...props, claims: [] }));
   assert.ok(empty.includes("0/10") && empty.includes("No recent claims."));
   const loading = renderToStaticMarkup(React.createElement(RecentClaimsSidebar, { ...props, claims: [], loading: true }));

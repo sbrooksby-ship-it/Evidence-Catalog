@@ -30,7 +30,7 @@ export default function RecentClaimsSidebar({ claims, loading, maxClaims, select
       {isOpen && <div className="fd-recent-title"><h2>Recent claims</h2><span className="fd-recent-count">{loading ? "—" : `${claims.length}/${maxClaims}`}</span></div>}
       <button className="fd-recent-toggle" type="button" onClick={onToggle} aria-expanded={isOpen} aria-controls="recent-claims-list"
         aria-label={isOpen ? "Collapse recent claims" : "Expand recent claims"} title={isOpen ? "Collapse recent claims" : "Expand recent claims"}>
-        <span aria-hidden="true">{isOpen ? "»" : "«"}</span>
+        <span aria-hidden="true">{isOpen ? "«" : "»"}</span>
       </button>
     </div>
     <div id="recent-claims-list" className="fd-recent-list" hidden={!isOpen}>
