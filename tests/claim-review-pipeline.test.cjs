@@ -19,6 +19,8 @@ const RecentClaimsSidebar = require("../app/components/recent-claims-sidebar.tsx
 const { default: SubmittedClaimsSidebar, claimProgress } = require("../app/components/submitted-claims-sidebar.tsx");
 const { WorkspaceNavigation, ClaimsGuide } = require("../app/components/workspace-navigation.tsx");
 const IvyPrompt = require("../app/components/ivy-prompt.tsx").default;
+const ClaimProductSelect = require("../app/components/claim-product-select.tsx").default;
+const { default: WorkshopClaimReview, IvyRecommendedClaim } = require("../app/components/workshop-claim-review.tsx");
 const GlassEvidenceFolder = require("../app/components/glass-evidence-folder.tsx").default;
 const { grassOverlapClip } = require("../app/components/grass-overlap.ts");
 const React = require("react");
@@ -98,6 +100,59 @@ test("claim education explains routing and label and supplement safeguards", () 
     "0 g added sugars", "101.60(c)(2)", "Structure/function", "Disease claims", "not exhaustive",
     "DSHEA disclaimer", "proprietary blends", "Guiltless Snacks", "21 CFR Part 101"]) {
     assert.ok(html.includes(text), text);
+  }
+});
+
+test("workshop product dropdown restores the previous order and keeps individual bottles selectable", () => {
+  const changes = [];
+  const props = { value: "Fruits & Veggies", disabled: false, onChange: (product) => changes.push(product) };
+  const html = renderToStaticMarkup(React.createElement(ClaimProductSelect, props));
+  assert.match(html, /Fruits &amp; Veggies \(Set\)/);
+  assert.deepEqual([...html.matchAll(/<option value="([^"]+)"/g)].map((match) => match[1]), [
+    "Whole Health System", "Fruits &amp; Veggies", "Fiber &amp; Spice", "Guiltless Snacks", "Fruits", "Veggies",
+  ]);
+  const select = React.Children.toArray(ClaimProductSelect(props).props.children).find((child) => child.type === "select");
+  select.props.onChange({ target: { value: "Fruits" } });
+  select.props.onChange({ target: { value: "Guiltless Snacks" } });
+  assert.deepEqual(changes, ["Fruits", "Guiltless Snacks"]);
+  assert.match(renderToStaticMarkup(React.createElement(ClaimProductSelect, { ...props, disabled: true })), /<select[^>]*disabled/);
+});
+
+test("Ivy recommendation identifies its handoff and passes the chosen claim", () => {
+  const chosen = [];
+  const props = { claim: "A fruit claim", selected: false, onUse: (claim) => chosen.push(claim) };
+  assert.match(renderToStaticMarkup(React.createElement(IvyRecommendedClaim, props)), /Use this claim ↓/);
+  const button = React.Children.toArray(IvyRecommendedClaim(props).props.children).find((child) => child.type === "button");
+  button.props.onClick();
+  assert.deepEqual(chosen, ["A fruit claim"]);
+  const selected = renderToStaticMarkup(React.createElement(IvyRecommendedClaim, { ...props, selected: true }));
+  assert.match(selected, /aria-pressed="true"/);
+  assert.match(selected, /✓ Loaded below — Click Find Studies ↓/);
+});
+
+test("workshop claim review signals an Ivy draft and gates study search", () => {
+  const changes = [];
+  const props = { claim: "A fruit claim", ivyLoaded: true, searching: false, productSelected: true, pulse: 1,
+    containerRef: null, onChange: (claim) => changes.push(claim), onBlur() {}, onFindStudies: () => changes.push("search") };
+  const html = renderToStaticMarkup(React.createElement(WorkshopClaimReview, props));
+  assert.match(html, /✓ Loaded from Ivy · Next step: hit Find Studies below ↓/);
+  assert.match(html, /class="is-ivy-loaded"/);
+  assert.equal((html.match(/class="fd-handoff-pulse"/g) || []).length, 2);
+  assert.match(html, /Find Studies &amp; File Claim →/);
+  assert.match(html, /Step 2: Checks label &amp; study evidence and adds this claim to Recent claims/);
+  const form = WorkshopClaimReview(props);
+  const [label, step] = React.Children.toArray(form.props.children);
+  const field = React.Children.toArray(label.props.children).find((child) => child.props.className === "fd-handoff-field");
+  const textarea = React.Children.toArray(field.props.children).find((child) => child.type === "textarea");
+  textarea.props.onChange({ target: { value: "Edited claim" } });
+  const buttonWrap = React.Children.toArray(step.props.children).find((child) => child.props.className === "fd-handoff-button");
+  React.Children.toArray(buttonWrap.props.children).find((child) => child.type === "button").props.onClick();
+  assert.deepEqual(changes, ["Edited claim", "search"]);
+  const edited = renderToStaticMarkup(React.createElement(WorkshopClaimReview, { ...props, claim: "Edited claim", ivyLoaded: false }));
+  assert.doesNotMatch(edited, /Loaded from Ivy|is-ivy-loaded/);
+  assert.equal((edited.match(/class="fd-handoff-pulse"/g) || []).length, 1);
+  for (const overrides of [{ claim: " " }, { productSelected: false }, { searching: true }]) {
+    assert.match(renderToStaticMarkup(React.createElement(WorkshopClaimReview, { ...props, ...overrides })), /<button[^>]*disabled/);
   }
 });
 
@@ -217,6 +272,8 @@ test("review workspace renders saved evidence, label facts, screening and role-g
   };
   const props = { data: detail, onBack() {}, onSibling() {} };
   const readonly = renderToStaticMarkup(React.createElement(ReviewWorkspace, props));
+  assert.match(readonly, /<dt>Division<\/dt><dd>Marketing<\/dd>/);
+  assert.doesNotMatch(readonly, /<dt>Department<\/dt>/);
   for (const value of ["Apple trial", "100 mg", "Human RCT", "Maintain Blend", "731 mg", "Check dose.", "Flag", "draft → rd review", "No action is available"]) assert.ok(readonly.includes(value), value);
   assert.ok(!readonly.includes("Approve &amp; Send"));
   const reviewer = renderToStaticMarkup(React.createElement(ReviewWorkspace, { ...props, onDecision() {} }));

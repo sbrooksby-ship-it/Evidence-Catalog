@@ -5,6 +5,8 @@ import ClaimImport from "./components/claim-import";
 import GuiltlessLabelEditor from "./components/guiltless-label-editor";
 import { grassOverlapClip } from "./components/grass-overlap";
 import IvyPrompt from "./components/ivy-prompt";
+import ClaimProductSelect, { CLAIM_PRODUCTS } from "./components/claim-product-select";
+import WorkshopClaimReview, { IvyRecommendedClaim } from "./components/workshop-claim-review";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import {
   Activity,
@@ -93,7 +95,6 @@ type RdCatalogSyncResult = {
 
 const CLAIM_THREAD_COLUMNS = "id, user_id, topic_title, proposed_claim, product, dual_track, target_tier, supporting_study, work_email, created_by_email, status, ai_evaluation, created_at";
 const CLAIM_CATEGORIES = ["Whole Health System", "Fruits & Veggies", "Fiber & Spice", "Guiltless Snacks"] as const;
-const CLAIM_PRODUCTS = ["Whole Health System", "Fruits & Veggies", "Fiber & Spice", "Guiltless Snacks", "Fruits", "Veggies"] as const;
 const RD_EVIDENCE_TYPES: RdEvidenceType[] = ["Clinical Study", "Ingredient Research", "Product & Lab Testing"];
 const RD_DEFAULT_AUTHOR_SOURCE = "Academic Studies / Internal Research Team";
 const RECENT_THREAD_STORAGE_KEY = "claims-portal:recent-chats";
@@ -262,6 +263,9 @@ export default function MarketingWorkspace() {
   const [openFolder, setOpenFolder] = useState("");
   const [pathFilter, setPathFilter] = useState<"all" | "A" | "C">("all");
   const [claim, setClaim] = useState("");
+  const [ivyLoadedClaim, setIvyLoadedClaim] = useState<string | null>(null);
+  const [claimHandoffPulse, setClaimHandoffPulse] = useState(0);
+  const [claimHandoffScroll, setClaimHandoffScroll] = useState(0);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([INITIAL_CHAT_MESSAGE]);
   const [firstMarketingMessage, setFirstMarketingMessage] = useState("");
   const [chatInput, setChatInput] = useState("");
@@ -329,12 +333,21 @@ export default function MarketingWorkspace() {
   const ivyPanelRef = useRef<HTMLDivElement>(null);
   const ivyPromptButtonRef = useRef<HTMLButtonElement>(null);
   const workshopCardRef = useRef<HTMLElement>(null);
+  const claimReviewRef = useRef<HTMLDivElement>(null);
   const draftedClaimsCardRef = useRef<HTMLElement>(null);
   const workshopGrassRef = useRef<HTMLDivElement>(null);
   const draftedClaimsGrassRef = useRef<HTMLDivElement>(null);
   const titleAttemptedRef = useRef("");
   const unreadThreadIdsRef = useRef(new Set<string>());
   const rdFileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!claimHandoffScroll) return;
+    claimReviewRef.current?.scrollIntoView({
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+      block: "center",
+    });
+  }, [claimHandoffScroll]);
 
   // Clip the viewport-fixed meadow fringe to each card's lower edge as it scrolls.
   useEffect(() => {
@@ -996,7 +1009,11 @@ export default function MarketingWorkspace() {
         ...(replyWorkshoppedClaim ? { workshoppedClaim: replyWorkshoppedClaim } : {}),
         ...(studySources.length > 0 ? { studySources } : {}),
       };
-      if (replyWorkshoppedClaim) setClaim(replyWorkshoppedClaim);
+      if (replyWorkshoppedClaim) {
+        setClaim(replyWorkshoppedClaim);
+        setIvyLoadedClaim(replyWorkshoppedClaim);
+        setClaimHandoffPulse((pulse) => pulse + 1);
+      }
       setFirstMarketingMessage((first) => first || content);
       setChatMessages([...conversation, assistantMessage].slice(-20));
     } catch (error) {
@@ -1058,6 +1075,7 @@ export default function MarketingWorkspace() {
         return;
       }
 
+      setIvyLoadedClaim((loaded) => loaded === claim ? null : loaded);
       const newThread = parseClaimThread(data);
       if (!newThread) {
         toast.error("The study search was submitted, but its status could not be read. Refresh the workspace.");
@@ -1271,23 +1289,10 @@ export default function MarketingWorkspace() {
               <WorkspaceNavigation active={workspaceTab} onChange={changeWorkspaceTab} />
             </div>}
             <div className="fd-section-head"><div><h2 id="draft-heading">Workshop a claim</h2><p>Talk through your idea, then prepare a claim for review.</p></div></div>
-            <div className="fd-field fd-claim-field">
-              <span className="fd-field-label">Product</span>
-              <div className="fd-product-pills" role="group" aria-label="Product">
-                {["Guiltless Snacks", "Fruits & Veggies", "Fiber & Spice", "Whole Health System"].map((product) => <button key={product} type="button"
-                  aria-pressed={claimProduct === product || (product === "Fruits & Veggies" && (claimProduct === "Fruits" || claimProduct === "Veggies"))}
-                  disabled={chatLoading || claimStudySearching}
-                  onClick={() => { if (claimProduct !== product) { setClaimProduct(product); setMissingGuiltlessLabel(null); setClaim(""); setFirstMarketingMessage(""); setChatMessages([INITIAL_CHAT_MESSAGE]); } }}>
-                  {product === "Whole Health System" ? "Whole Health" : product}
-                </button>)}
-              </div>
-              {(claimProduct === "Fruits & Veggies" || claimProduct === "Fruits" || claimProduct === "Veggies") && <label className="fd-product-detail">
-                <span>Fruits &amp; Veggies product</span>
-                <select value={claimProduct} onChange={(event) => { setClaimProduct(event.target.value); setClaim(""); setFirstMarketingMessage(""); setChatMessages([INITIAL_CHAT_MESSAGE]); }} disabled={chatLoading || claimStudySearching}>
-                  <option value="Fruits & Veggies">Fruits &amp; Veggies (Set)</option><option value="Fruits">Fruits</option><option value="Veggies">Veggies</option>
-                </select>
-              </label>}
-            </div>
+            <ClaimProductSelect value={claimProduct} disabled={chatLoading || claimStudySearching} onChange={(product) => {
+              setClaimProduct(product); setMissingGuiltlessLabel(null); setLabelEditorOpen(false);
+              setClaim(""); setIvyLoadedClaim(null); setFirstMarketingMessage(""); setChatMessages([INITIAL_CHAT_MESSAGE]);
+            }} />
             {claimProduct === "Guiltless Snacks" && rdAccess && missingGuiltlessLabel && <button className="gl-open" type="button" onClick={() => setLabelEditorOpen(true)}>Add / Edit {missingGuiltlessLabel} Label Fallback</button>}
             {labelEditorOpen && missingGuiltlessLabel && <GuiltlessLabelEditor initialVariety={missingGuiltlessLabel} headers={authenticatedHeaders} onClose={() => setLabelEditorOpen(false)} />}
             <div className="fd-chat">
@@ -1296,15 +1301,14 @@ export default function MarketingWorkspace() {
                   const parsed = message.role === "assistant" ? parseAuditReady(message.content) : null;
                   const cardClaim = message.role === "assistant" ? message.workshoppedClaim ?? parsed?.claim : undefined;
                   const body = parsed ? parsed.body : message.content;
-                  const isCurrent = Boolean(cardClaim) && claim.trim() === cardClaim?.trim();
+                  const isCurrent = Boolean(cardClaim) && ivyLoadedClaim === claim && claim.trim() === cardClaim?.trim();
                   return <div className={`fd-chat-message ${message.role === "user" ? "is-user" : "is-assistant"}`} key={`${index}-${message.role}`}>
                   {message.role === "assistant" && <Sparkles aria-hidden="true" />}
                   <p>{body}</p>
-                  {cardClaim && <div className={`fd-recommended-claim${isCurrent ? " is-active" : ""}`}>
-                    <span>Ivy&apos;s recommended claim</span>
-                    <blockquote>{cardClaim}</blockquote>
-                    <button type="button" aria-pressed={isCurrent} onClick={() => setClaim(cardClaim)}>{isCurrent ? "Using this claim ✓" : "Use this claim"}</button>
-                  </div>}
+                  {cardClaim && <IvyRecommendedClaim claim={cardClaim} selected={isCurrent} onUse={(selectedClaim) => {
+                      setClaim(selectedClaim); setIvyLoadedClaim(selectedClaim);
+                      setClaimHandoffPulse((pulse) => pulse + 1); setClaimHandoffScroll((scroll) => scroll + 1);
+                    }} />}
                   {message.studySources?.map((source) => <a
                     className="fd-chat-source"
                     href={source.url}
@@ -1335,21 +1339,14 @@ export default function MarketingWorkspace() {
                   {match.status === "approved" && <button type="button" className="is-secondary" onClick={() => setCatalogDismissed(`${claimProduct}|${catalogQuery}`)}>Generate New Variant Anyway</button>}</div>
               </div>)}
             </div>}
-            {(claim || (!chatLoading && chatMessages.some((message) => message.role === "user"))) && <div className="fd-form fd-claim-review">
-              <label className="fd-field fd-claim-field">
-                <span className="fd-field-head"><span className="fd-field-label">Proposed claim</span><span className="fd-field-meta">{claim.length} / 180</span></span>
-                <textarea value={claim} onBlur={() => setCatalogQuery(catalogText)} onChange={(event) => setClaim(event.target.value)} maxLength={180} placeholder="Type a claim, or let Ivy suggest one above..." required />
-              </label>
-              <button
-                className="fd-find-studies"
-                type="button"
-                disabled={claimStudySearching || !claim.trim() || !claimProduct}
-                onClick={() => void findStudiesForClaim()}
-              >
-                {claimStudySearching ? "Starting study search..." : "Find Studies"}
-                {claimStudySearching ? <LoaderCircle aria-hidden="true" /> : <Search aria-hidden="true" />}
-              </button>
-            </div>}
+            {(claim || (!chatLoading && chatMessages.some((message) => message.role === "user"))) && <WorkshopClaimReview
+              claim={claim} ivyLoaded={ivyLoadedClaim !== null && ivyLoadedClaim === claim} searching={claimStudySearching}
+              productSelected={Boolean(claimProduct)} pulse={claimHandoffPulse} containerRef={claimReviewRef}
+              onChange={(value) => {
+                if (!claim.trim() && value.trim()) setClaimHandoffPulse((pulse) => pulse + 1);
+                setClaim(value); setIvyLoadedClaim(null);
+              }}
+              onBlur={() => setCatalogQuery(catalogText)} onFindStudies={() => void findStudiesForClaim()} />}
             <div className="fd-stats-area">
             <section className="fd-stats" aria-label="Workspace overview">
               <div className="fd-stat">
@@ -1492,7 +1489,7 @@ export default function MarketingWorkspace() {
                       const parsed = message.role === "assistant" ? parseDiscussionVariations(message.content, productCategory(selectedClaim.product), selectedFacts) : null;
                       return <div key={message.id} className={`fd-dossier-message${message.role === "user" ? " is-user" : ""}`}><span>{message.role === "user" ? "You" : "Claims Researcher"}</span><p>{parsed?.text ?? message.content}</p>
                         {parsed?.variations.map((option, index) => <div className="fd-variation-card" key={index}>
-                          <p>{option.copy}</p><span>Path {option.path} · {option.claim_type}</span>
+                          <p>{option.copy}</p><span className="fd-claim-path" data-path={option.path}>Path {option.path} · {option.claim_type}</span>
                           <SubmissionClaimButton copy={option.copy} selected={selectedSubmissionClaims.includes(option.copy.trim())} onToggle={toggleCartClaim} />
                         </div>)}
                       </div>;

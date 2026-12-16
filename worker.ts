@@ -3186,7 +3186,7 @@ async function handleReviewPackage(request: Request, env: WorkerEnvironment): Pr
     || typeof body.channel !== "string" || !parseChannels(body.channel)
     || typeof body.rawInput !== "string" || body.rawInput.length > 3000
     || !Array.isArray(body.variations) || body.variations.length < 1 || body.variations.length > 10) {
-    return jsonResponse({ error: "Provide a claim, name, department, channel and 1–10 claim variations." }, 400);
+    return jsonResponse({ error: "Provide a claim, name, division, channel and 1–10 claim variations." }, 400);
   }
   const variations: ReviewVariation[] = [];
   for (const item of body.variations) {

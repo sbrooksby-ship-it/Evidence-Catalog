@@ -710,6 +710,12 @@ h1 { font-family: var(--font-newsreader), Georgia, serif; font-size: clamp(36px,
 .gp-embedded .gp-copy-footer .fd-add-submission { margin: 0 0 0 auto; }
 .gp-embedded .gp-copy-card h4 { margin: 10px 0 0; color: #253b2d; font: 700 15px var(--font-inter), sans-serif; }
 .gp-copy-card .gp-copy-type { display: inline-block; margin: 0; padding: 4px 8px; border-radius: 999px; color: #3b5243; background: #edf2ee; font-size: 10px; }
+.gp-copy-card[data-path="A"] { border-left: 4px solid #a76b2c; }
+.gp-copy-card[data-path="C"] { border-left: 4px solid #56816a; }
+.gp-copy-card[data-path="A"] .gp-copy-header .gp-copy-kicker, .gp-copy-card[data-path="A"] .gp-copy-type,
+.fd-submission-item .fd-claim-path[data-path="A"], .fd-variation-card > .fd-claim-path[data-path="A"] { color: #704316; background: #f9e6c9; }
+.gp-copy-card[data-path="C"] .gp-copy-header .gp-copy-kicker, .gp-copy-card[data-path="C"] .gp-copy-type,
+.fd-submission-item .fd-claim-path[data-path="C"], .fd-variation-card > .fd-claim-path[data-path="C"] { color: #2e5944; background: #e2eee6; }
 .gp-copy-card .gp-copy-headline { margin: 14px 0 10px; color: #26342b; font: 500 18px/1.35 var(--font-newsreader), Georgia, serif; overflow-wrap: anywhere; }
 .gp-alternatives { color: #315d49; font-size: 12px; }
 .gp-alternatives > summary { cursor: pointer; font-weight: 700; }
@@ -1815,15 +1821,25 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 }
 .fd-workspace .fd-draft { overflow: visible; }
 .fd-draft .fd-section-head { margin: 18px 0 16px; padding: 0 0 16px; border-bottom: 1px solid var(--line-soft); }
-.fd-product-pills { display: flex; flex-wrap: wrap; gap: 6px; }
-.fd-product-pills button { padding: 7px 10px; border: 1px solid #d6d1c7; border-radius: 999px; color: #3b5243; background: rgba(255,255,255,.6); font-size: 11px; }
-.fd-product-pills button[aria-pressed="true"] { border-color: #8d967e; background: #e4e9e0; font-weight: 600; }
-.fd-product-pills button:disabled { opacity: .6; }
-.fd-product-detail { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; color: #68766d; font-size: 11px; }
-.fd-claim-field .fd-product-detail select { width: auto; min-height: 30px; padding: 4px 24px 4px 8px; font-size: 11px; }
 .fd-workspace .fd-chat-log { min-height: 120px; max-height: 220px; }
 .scenic-catalog { display: flex; overflow: visible; padding: 0; border-radius: 0; background: none; }
 .fd-workspace .scenic-catalog .fd-library, .fd-workspace.is-started .scenic-catalog .fd-library { flex: 1; width: 100%; max-width: none; margin: 0; padding: 24px; transform: none; transition: none; }
+
+.fd-claim-review { scroll-margin-block: 20px; }
+.fd-claim-review-head { flex-wrap: wrap; justify-content: flex-start; }
+.fd-claim-review-head .fd-field-meta { margin-left: auto; }
+.fd-ivy-loaded { padding: 4px 8px; border: 1px solid #9aafa0; border-radius: 999px; color: #3b5243; background: #edf2ee; font: 600 10px/1.35 var(--font-inter), sans-serif; }
+.fd-claim-field textarea.is-ivy-loaded { border: 1.5px solid #3b5243; }
+.fd-handoff-field, .fd-handoff-button { position: relative; display: block; border-radius: 12px; }
+.fd-handoff-field textarea { display: block; }
+.fd-handoff-pulse { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; animation: fd-ivy-handoff 1.5s ease-out; }
+.fd-find-studies.is-ready { background: #3b5243; }
+.fd-find-studies.is-ready:hover:not(:disabled) { background: #2e4135; }
+.fd-find-studies-step p { margin: 7px 0 0; color: #68766d; font: 10px/1.4 var(--font-inter), sans-serif; }
+@keyframes fd-ivy-handoff { 20%, 55% { box-shadow: 0 0 0 4px rgba(59, 82, 67, .3); } 100% { box-shadow: 0 0 0 0 transparent; } }
+@media (prefers-reduced-motion: reduce) {
+  .fd-handoff-pulse { animation: none; }
+}
 .fd-workspace .fd-folder-grid { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); max-width: 470px; gap: 14px; overflow: visible; }
 @media (max-width: 1200px) {
   .fd-shared-grid:not(.is-recent-collapsed) .fd-content-grid { grid-template-columns: minmax(0, 1fr); }

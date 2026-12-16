@@ -99,7 +99,7 @@ export function DualTrackOptions({ track, graph, product = null, selectedSubmiss
     <span className="gp-dose-source">{sourceLink(study.sourceUrl, study.title) || study.title}</span>
   </li>)}</ul>;
   return <div className="gp-copy-options">
-    <article className={`gp-copy-card${primaryAvailable && isSelected(track.path_c.copy) ? " is-selected" : ""}`}>
+    <article className={`gp-copy-card${primaryAvailable && isSelected(track.path_c.copy) ? " is-selected" : ""}`} data-path={general.path}>
       <div className="gp-copy-header">
         <span className="gp-copy-badges"><span className="gp-copy-kicker">Option 1A · Path {general.path}</span>
           {primaryAvailable && <span className="gp-copy-type">{general.claim_type}</span>}</span>
@@ -124,7 +124,7 @@ export function DualTrackOptions({ track, graph, product = null, selectedSubmiss
       <div className="gp-alternatives-list">
         {alternatives.map((alt, index) => {
           const classification = classify(alt);
-          return <article className={`gp-copy-card${isSelected(alt.copy) ? " is-selected" : ""}`} key={alt.copy}>
+          return <article className={`gp-copy-card${isSelected(alt.copy) ? " is-selected" : ""}`} data-path={classification.path} key={alt.copy}>
             <div className="gp-copy-header">
               <span className="gp-copy-badges"><span className="gp-copy-kicker">Option 1{String.fromCharCode(66 + index)} · Path {classification.path}</span>
                 <span className="gp-copy-type">{classification.claim_type}</span></span>
@@ -136,7 +136,7 @@ export function DualTrackOptions({ track, graph, product = null, selectedSubmiss
         })}
       </div>
     </details>}
-    <article className={`gp-copy-card${isSelected(track.path_a.copy) ? " is-selected" : ""}`}>
+    <article className={`gp-copy-card${isSelected(track.path_a.copy) ? " is-selected" : ""}`} data-path={targeted.path}>
       <div className="gp-copy-header">
         <span className="gp-copy-badges"><span className="gp-copy-kicker">Option 2 · Path {targeted.path}</span>
           <span className="gp-copy-type">{targeted.claim_type}</span></span>

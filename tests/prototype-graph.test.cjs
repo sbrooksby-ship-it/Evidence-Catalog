@@ -17,7 +17,7 @@ const { buildPrototypeGraph, graphWarnings, isAllowedReviewer, labelImageUrls } 
 const { groupLabelConnections, matchedTrialDoses, summarizeEvidenceChain } = require("../app/components/evidence-chain-summary.ts");
 const { extractClaimStudyFacts, generateClaimEvidenceGraph, handlePrototypeRequest, loadCompletedClaimGraph, mergeSavedStudyFacts, prepareClaimResearch, summarizeLabelFacts, savedLabelPanels, verifyClaimAccess } = require("../prototype-service.ts");
 const { addSubmissionClaims, auditAvailabilityWarnings, marketingContext, parseDiscussionVariations, parseDualTrack, parsePastedSubmissionClaims, parseStudySources, readableAuditReport, reportField, splitStudySources, toggleSubmissionClaim } = require("../app/components/dossier-utils.ts");
-const ReviewPackageForm = require("../app/components/review-package-form.tsx").default;
+const { default: ReviewPackageForm, SubmissionFeedback } = require("../app/components/review-package-form.tsx");
 const { DualTrackOptions, default: EvidenceChainPanel } = require("../app/components/evidence-chain-panel.tsx");
 const SubmissionClaimButton = require("../app/components/submission-claim-button.tsx").default;
 const React = require("react");
@@ -34,6 +34,23 @@ const claimAccessRow = (target) => {
   return url.pathname === "/rest/v1/claim_submissions" && url.searchParams.get("select") === "id"
     ? Response.json([{ id: url.searchParams.get("id").slice(3) }]) : null;
 };
+
+test("successful submissions show only the requested confirmation while failures retain screening details", () => {
+  let reset = 0;
+  const props = { submitted: true, message: "", screening: [{ path: "A", copy: "Supports digestion", verdict: "new_search", explanation: "Check studies." }],
+    classify: () => ({ path: "A", claim_type: "Structure/Function Claim" }), onStartAnother: () => { reset += 1; } };
+  const success = renderToStaticMarkup(React.createElement(SubmissionFeedback, props));
+  assert.match(success, /Created as a draft, admin routing is pending\./);
+  assert.match(success, /Start another package/);
+  assert.doesNotMatch(success, /Supports digestion|Check studies|sheet synchronization/i);
+  const button = React.Children.toArray(SubmissionFeedback(props).props.children).find((child) => child.type === "button");
+  button.props.onClick();
+  assert.equal(reset, 1);
+  const failure = renderToStaticMarkup(React.createElement(SubmissionFeedback, { ...props, submitted: false, message: "Submission failed." }));
+  assert.match(failure, /Submission failed\./);
+  assert.match(failure, /Supports digestion.*Check studies\./);
+  assert.doesNotMatch(failure, /Start another package|Created as a draft/);
+});
 
 test("claim classification routes whole food, lifestyle, function and verified nutrients by product", () => {
   const mango = { variety: "Mango", serving_size: null, calories: null, total_fat_g: null, total_sugars_g: null,
@@ -157,6 +174,10 @@ test("review cart lists selected claims with their aligned paths", () => {
   assert.match(html, /2 selected/);
   assert.match(html, /Path C · General Wellness \/ Puffery/);
   assert.match(html, /Path A · Structure\/Function Claim/);
+  assert.match(html, /class="fd-claim-path" data-path="C">Path C/);
+  assert.match(html, /class="fd-claim-path" data-path="A">Path A/);
+  assert.match(html, /<span class="fd-field-label">Division<\/span>/);
+  assert.doesNotMatch(html, />Department</);
   assert.equal((html.match(/type="checkbox"/g) || []).length, 8);
   assert.match(html, /Paste additional variations/);
   const cards = renderToStaticMarkup(React.createElement(DualTrackOptions, { track, graph: null }));
@@ -178,7 +199,7 @@ test("submission selections synchronize across summary buttons and cart, includi
   const form = () => renderToStaticMarkup(React.createElement(ReviewPackageForm, {
     ...cartProps, selectedSubmissionClaims: selected, submissionId: "id", track, headers: async () => ({}),
   }));
-  const cards = () => [...summary().matchAll(/<article class="gp-copy-card([^"]*)">([\s\S]*?)<\/article>/g)];
+  const cards = () => [...summary().matchAll(/<article class="gp-copy-card([^"]*)" data-path="[AC]">([\s\S]*?)<\/article>/g)];
   assert.equal(cards().length, 4);
   assert.deepEqual(cards().map((card) => card[1]), ["", "", "", ""]);
   assert.match(cards()[0][2], /Option 1A · Path C.*A simple daily ritual.*Ready to stage for submission.*\+ Add Option 1A →/);
@@ -226,7 +247,7 @@ test("unavailable and withheld marketing copy has no submission button", () => {
     { ...track, path_c_status: "copy_unavailable" },
     { ...track, path_c_status: "available", path_c: { copy: "Vibrant fruit capsules", why: "Old copy." } },
   ]) {
-    const firstCard = render(value).match(/<article class="gp-copy-card[^"]*">([\s\S]*?)<\/article>/)[1];
+    const firstCard = render(value).match(/<article class="gp-copy-card[^"]*" data-path="[AC]">([\s\S]*?)<\/article>/)[1];
     assert.doesNotMatch(firstCard, /fd-add-submission/);
   }
 });
@@ -260,6 +281,8 @@ test("marketing options classify each claim and route against the matching label
     conventional_nutrition: { facts }, general_sources: [], general_search_status: "completed",
   };
   const html = renderToStaticMarkup(React.createElement(DualTrackOptions, { track, graph: null, product: "Guiltless Snacks" }));
+  const paths = [...html.matchAll(/<article class="gp-copy-card[^"]*" data-path="([AC])">/g)].map((match) => match[1]);
+  assert.deepEqual(paths, ["C", "A", "A"]);
   assert.equal((html.match(/Nutrient Content Claim/g) || []).length, 2);
   assert.match(html, /Option 1B · Path A.*Nutrient Content Claim/);
   assert.match(html, /Structure\/Function Claim/);

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { claimFacts, marketingOptionLabels, parsePastedSubmissionClaims, type DualTrack } from "./dossier-utils";
 import { REVIEW_CHANNELS, hasProductIdentity, prohibitedCopyTerms } from "../../compliance-policy";
 import { isConventionalFood, productCategory } from "../../product-registry";
-import { classifyClaimOption, type ClaimFacts } from "../../claim-classification";
+import { classifyClaimOption, type ClaimClassification, type ClaimFacts } from "../../claim-classification";
 
 type Props = {
   submissionId: string;
@@ -21,6 +21,23 @@ type Props = {
 };
 
 type Screening = { path: "A" | "C"; copy: string; verdict: "related" | "new_search"; explanation: string };
+
+export function SubmissionFeedback({ submitted, message, screening, classify, onStartAnother }: {
+  submitted: boolean;
+  message: string;
+  screening: Screening[];
+  classify: (copy: string) => ClaimClassification;
+  onStartAnother: () => void;
+}) {
+  if (submitted) return <>
+    <p role="status">Created as a draft, admin routing is pending.</p>
+    <button type="button" onClick={onStartAnother}>Start another package</button>
+  </>;
+  return <>
+    {message && <p role="status">{message}</p>}
+    {screening.length > 0 && <ul>{screening.map((item, index) => <li key={index}><strong>Path {item.path}: {item.copy}</strong> · {classify(item.copy).claim_type} — {item.verdict === "new_search" ? "Flagged for reviewers: new search or different path may be needed. " : "Within dossier scope; review required. "}{item.explanation}</li>)}</ul>}
+  </>;
+}
 
 function parseScreening(value: unknown): Screening[] {
   if (!Array.isArray(value)) return [];
@@ -101,12 +118,11 @@ export default function ReviewPackageForm({ submissionId, track, product = null,
       let payload: unknown;
       try { payload = await response.json(); } catch { throw new Error("Unreadable response. Check the sheet before retrying to avoid duplicates."); }
       if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error("Unreadable response. Check the sheet before retrying.");
-      const result = payload as { error?: unknown; screening?: unknown; packageCode?: unknown };
+      const result = payload as { error?: unknown; screening?: unknown };
       setScreening(parseScreening(result.screening));
       if (!response.ok) throw new Error(typeof result.error === "string" ? result.error : "Submission failed. Check the sheet before retrying.");
       onRemoveClaims(variations.map((variation) => variation.copy));
       setSubmitted(true);
-      setMessage(`${typeof result.packageCode === "string" ? result.packageCode : "Review package"} created as a draft. Sheet synchronization and admin routing are pending.`);
     } catch (error) {
       setMessage(error instanceof TypeError && sent ? "Connection lost. Check the sheet before retrying to avoid duplicates."
         : error instanceof Error ? error.message : "Could not send the review package.");
@@ -128,7 +144,7 @@ export default function ReviewPackageForm({ submissionId, track, product = null,
           const needsRevision = option.path === "C" && (prohibitedCopyTerms(option.copy, product).length > 0 || !hasProductIdentity(option.copy, product));
           const label = optionLabels.get(option.copy.trim());
           return <li className={`fd-submission-item${handoff?.copies.includes(option.copy) ? " is-new" : ""}`} key={option.copy}>
-            <div>{label && <span className="fd-submission-option">{label}</span>}<strong>{option.copy}</strong><span>Path {option.path} · {option.claim_type}</span>
+            <div>{label && <span className="fd-submission-option">{label}</span>}<strong>{option.copy}</strong><span className="fd-claim-path" data-path={option.path}>Path {option.path} · {option.claim_type}</span>
               {needsRevision && <span className="fd-submission-warning">Path C wording or product identity needs revision before submission.</span>}</div>
             <button type="button" onClick={() => onRemoveClaim(option.copy)} aria-label={`Remove ${option.copy} from submission`}>× Remove</button>
           </li>;
@@ -143,7 +159,7 @@ export default function ReviewPackageForm({ submissionId, track, product = null,
       </details>
       <div className="fd-review-fields">
         <label className="fd-field"><span className="fd-field-label">Submitter name</span><input value={name} onChange={(event) => setName(event.target.value)} maxLength={150} required /></label>
-        <label className="fd-field"><span className="fd-field-label">Department</span><input value={department} onChange={(event) => setDepartment(event.target.value)} maxLength={150} required /></label>
+        <label className="fd-field"><span className="fd-field-label">Division</span><input value={department} onChange={(event) => setDepartment(event.target.value)} maxLength={150} required /></label>
         <fieldset className="fd-field fd-channel-group"><legend className="fd-field-label">Channels (select one or more)</legend>
           <div className="fd-channel-pills">{REVIEW_CHANNELS.map((item) => <label key={item} className={channels.includes(item) ? "is-on" : ""}>
             <input type="checkbox" checked={channels.includes(item)} onChange={(event) => setChannels((previous) => event.target.checked ? [...previous, item] : previous.filter((value) => value !== item))} />{item}
@@ -153,8 +169,7 @@ export default function ReviewPackageForm({ submissionId, track, product = null,
         <textarea value={rawInput} onChange={(event) => setRawInput(event.target.value)} maxLength={3000} placeholder="The original idea is not saved with this dossier; add it here if available." /></label>
       <button className="fd-find-studies" type="submit" disabled={submitted}>{busy ? "Checking and sending…" : "Send Submission Form"}</button>
     </fieldset>
-    {message && <p role="status">{message}</p>}
-    {screening.length > 0 && <ul>{screening.map((item, index) => <li key={index}><strong>Path {item.path}: {item.copy}</strong> · {classify(item.copy).claim_type} — {item.verdict === "new_search" ? "Flagged for reviewers: new search or different path may be needed. " : "Within dossier scope; review required. "}{item.explanation}</li>)}</ul>}
-    {submitted && <button type="button" onClick={() => { requestId.current = null; setSubmitted(false); setAdditional(""); setScreening([]); setMessage(""); }}>Start another package</button>}
+    <SubmissionFeedback submitted={submitted} message={message} screening={screening} classify={classify}
+      onStartAnother={() => { requestId.current = null; setSubmitted(false); setAdditional(""); setScreening([]); setMessage(""); }} />
   </form>;
 }
