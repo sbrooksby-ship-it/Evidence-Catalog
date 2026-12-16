@@ -2,15 +2,23 @@
 
 export type WorkspaceTab = "workshop" | "dossier" | "guide";
 
-export function WorkspaceNavigation({ active, onChange }: { active: WorkspaceTab; onChange: (tab: WorkspaceTab) => void }) {
+export function WorkspaceNavigation({ active, onChange, recent }: {
+  active: WorkspaceTab;
+  onChange: (tab: WorkspaceTab) => void;
+  recent?: { count: number; max: number; open: boolean; onToggle: () => void };
+}) {
   const tabs: { id: WorkspaceTab; label: string }[] = [
     { id: "workshop", label: "Workshop" },
     { id: "dossier", label: "Claim Dossier" },
     { id: "guide", label: "Claims Guide" },
   ];
   return <nav className="fd-workspace-tabs" aria-label="Workspace sections">
-    {tabs.map((tab) => <button key={tab.id} type="button" className={active === tab.id ? "is-active" : ""}
-      aria-current={active === tab.id ? "page" : undefined} onClick={() => onChange(tab.id)}>{tab.label}</button>)}
+    {tabs.flatMap((tab) => [
+      <button key={tab.id} type="button" className={active === tab.id ? "is-active" : ""}
+        aria-current={active === tab.id ? "page" : undefined} onClick={() => onChange(tab.id)}>{tab.label}</button>,
+      ...(tab.id === "dossier" && recent ? [<button key="recent" type="button" aria-expanded={recent.open}
+        onClick={recent.onToggle}>Recent Claims ({recent.count}/{recent.max})</button>] : []),
+    ])}
   </nav>;
 }
 

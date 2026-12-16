@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { Session, SupabaseClient } from "@supabase/supabase-js";
 import { formCompatibilityLabel, groupLabelConnections, matchedTrialDoses, summarizeEvidenceChain } from "./evidence-chain-summary";
 import { claimFacts, type DualTrack } from "./dossier-utils";
@@ -68,7 +68,13 @@ export function DualTrackOptions({ track, graph, product = null, selectedSubmiss
   const general = classify(track.path_c);
   const targeted = classify(track.path_a);
   const originalLabelClaim = targeted.path === "C";
-  const doses = graph ? matchedTrialDoses(graph.nodes, graph.edges) : [];
+  const nutrientClaim = targeted.claim_type === "Nutrient Content Claim";
+  const nutrition = track.conventional_nutrition?.facts;
+  const ingredients = nutrition?.ingredients ?? [];
+  const addedSugarClaim = /\b(?:no|zero|0\s*g(?:rams?)?(?:\s+of)?)\s+added\s+sugars?\b/i.test(track.path_a.copy);
+  const labelVerified = nutrientClaim && originalLabelClaim && track.conventional_nutrition?.source_kind === "manual" && ingredients.length > 0
+    && (!addedSugarClaim || (nutrition?.variety === "Bananas" && ingredients.length === 1 && /^bananas?$/i.test(ingredients[0])));
+  const doses = graph && targeted.claim_type === "Structure/Function Claim" ? matchedTrialDoses(graph.nodes, graph.edges) : [];
   const allowedCopy = (copy: string) => classify({ copy }).path !== "C"
     || (!prohibitedCopyTerms(copy, product).length && hasProductIdentity(copy, product));
   const alternatives = track.path_c_alternatives?.filter((item) => allowedCopy(item.copy)) ?? [];
@@ -76,6 +82,9 @@ export function DualTrackOptions({ track, graph, product = null, selectedSubmiss
   const primaryAvailable = track.path_c_status !== "copy_unavailable"
     && !(track.path_c_status === "label_unavailable" && /^Product label facts could not be verified/.test(track.path_c.copy))
     && allowedCopy(track.path_c.copy);
+  const showAlternatives = track.path_c_status !== "copy_unavailable"
+    && !(track.path_c_status === "label_unavailable" && /^Product label facts could not be verified/.test(track.path_c.copy));
+  const isSelected = (copy: string) => selectedSubmissionClaims.includes(copy.trim());
   const labelAvailable = graph?.edges.some((edge) => edge.relation_type === "HAS_LABEL_INGREDIENT" && edge.review_status !== "rejected"
     && graph.nodes.some((node) => node.id === edge.source_id && node.node_type === "Product" && node.review_status !== "rejected")
     && graph.nodes.some((node) => node.id === edge.target_id && node.node_type === "Ingredient" && node.review_status !== "rejected"));
@@ -90,46 +99,58 @@ export function DualTrackOptions({ track, graph, product = null, selectedSubmiss
     <span className="gp-dose-source">{sourceLink(study.sourceUrl, study.title) || study.title}</span>
   </li>)}</ul>;
   return <div className="gp-copy-options">
-    <article className="gp-copy-card gp-copy-general">
+    <article className={`gp-copy-card${primaryAvailable && isSelected(track.path_c.copy) ? " is-selected" : ""}`}>
       <div className="gp-copy-header">
-        <p className="gp-copy-kicker">Option 1 · Path {general.path}</p>
-        {primaryAvailable && onToggleSubmissionClaim && <SubmissionClaimButton copy={track.path_c.copy} selected={selectedSubmissionClaims.includes(track.path_c.copy.trim())} onToggle={onToggleSubmissionClaim} />}
+        <span className="gp-copy-badges"><span className="gp-copy-kicker">Option 1A · Path {general.path}</span>
+          {primaryAvailable && <span className="gp-copy-type">{general.claim_type}</span>}</span>
+        {primaryAvailable && onToggleSubmissionClaim && <SubmissionClaimButton copy={track.path_c.copy} selected={isSelected(track.path_c.copy)} onToggle={onToggleSubmissionClaim} />}
       </div>
       <h4>{general.path === "A" ? "Needs R&D review" : generalReady ? "Ready to advance to review" : "Evidence review needed"}</h4>
-      {allowedCopy(track.path_c.copy) && <p className="gp-copy-type">{general.claim_type}</p>}
       {track.path_c_status === "copy_unavailable"
         ? <p className="gp-copy-availability">Marketing copy could not be generated or pass compliance screening. Retry the audit or ask Ivy for a revised draft.</p>
         : track.path_c_status === "label_unavailable" && /^Product label facts could not be verified/.test(track.path_c.copy)
         ? <p className="gp-copy-availability">Headline unavailable until label facts can be checked.</p>
         : <>{allowedCopy(track.path_c.copy) && <><p className="gp-copy-headline">{track.path_c.copy}</p>
           <p className="gp-copy-explanation"><strong>Why this works:</strong> {track.path_c.why}</p></>}
-          {withheld > 0 && <p className="gp-copy-availability">{withheld} saved Path C {withheld === 1 ? "option needs" : "options need"} revision under the current compliance wording rules. Ask Ivy for a revised option.</p>}
-          {!!alternatives.length && <details className="gp-alternatives">
-            <summary>Show {alternatives.length} more Path C {alternatives.length === 1 ? "option" : "options"}</summary>
-            {alternatives.map((alt) => <div className="gp-copy-alt" key={alt.copy}>
-              <div className="gp-copy-header">
-                <p className="gp-copy-type">{classify(alt).claim_type} · Path {classify(alt).path}</p>
-                {onToggleSubmissionClaim && <SubmissionClaimButton copy={alt.copy} selected={selectedSubmissionClaims.includes(alt.copy.trim())} onToggle={onToggleSubmissionClaim} />}
-              </div>
-              <p className="gp-copy-headline gp-copy-headline-alt">{alt.copy}</p>
-              <p className="gp-copy-explanation"><strong>Why this works:</strong> {alt.why}</p>
-            </div>)}
-          </details>}</>}
-      {!conventional && track.general_search_status !== "completed" && <p className="gp-copy-availability">General nutrition search unavailable.</p>}
+          {withheld > 0 && <p className="gp-copy-availability">{withheld} saved Path C {withheld === 1 ? "option needs" : "options need"} revision under the current compliance wording rules. Ask Ivy for a revised option.</p>}</>}
+      {!conventional && track.general_search_status === "failed" && <p className="gp-copy-availability">General nutrition search unavailable.</p>}
       {!conventional && track.general_search_status === "completed" && track.general_sources.length === 0 && <p className="gp-copy-availability">No general nutrition sources were found.</p>}
       {track.path_c_status === "label_unavailable" && !/^Product label facts could not be verified/.test(track.path_c.copy) && <p className="gp-copy-availability">Label facts could not be read, so confirm any figures against the official label.</p>}
       {!conventional && !labelAvailable && track.path_c_status !== "label_unavailable" && <p className="gp-copy-availability">Label evidence is unavailable in the graph.</p>}
-      {conventional && track.conventional_nutrition && <p className="gp-copy-availability">Stored Nutrition Facts are AI-extracted; Compliance must verify the label, applicable FDA conditions and disclosures.</p>}
+      {conventional && track.conventional_nutrition && <p className="gp-copy-availability">Stored Nutrition Facts {track.conventional_nutrition.source_kind === "manual" ? "were entered manually" : "are AI-extracted"}; Compliance must verify the label, applicable FDA conditions and disclosures.</p>}
     </article>
-    <article className="gp-copy-card gp-copy-targeted">
-      <div className="gp-copy-header">
-        <p className="gp-copy-kicker">Option 2 · Path {targeted.path}</p>
-        {onToggleSubmissionClaim && <SubmissionClaimButton copy={track.path_a.copy} selected={selectedSubmissionClaims.includes(track.path_a.copy.trim())} onToggle={onToggleSubmissionClaim} />}
+    {showAlternatives && alternatives.length > 0 && <details className="gp-alternatives">
+      <summary>Show {alternatives.length} more Path C {alternatives.length === 1 ? "option" : "options"}</summary>
+      <div className="gp-alternatives-list">
+        {alternatives.map((alt, index) => {
+          const classification = classify(alt);
+          return <article className={`gp-copy-card${isSelected(alt.copy) ? " is-selected" : ""}`} key={alt.copy}>
+            <div className="gp-copy-header">
+              <span className="gp-copy-badges"><span className="gp-copy-kicker">Option 1{String.fromCharCode(66 + index)} · Path {classification.path}</span>
+                <span className="gp-copy-type">{classification.claim_type}</span></span>
+              {onToggleSubmissionClaim && <SubmissionClaimButton copy={alt.copy} selected={isSelected(alt.copy)} onToggle={onToggleSubmissionClaim} />}
+            </div>
+            <p className="gp-copy-headline">{alt.copy}</p>
+            <p className="gp-copy-explanation"><strong>Why this works:</strong> {alt.why}</p>
+          </article>;
+        })}
       </div>
-      <h4>{originalLabelClaim ? "Ready for review" : "Needs R&D review"}</h4>
-      <p className="gp-copy-type">{targeted.claim_type}</p>
+    </details>}
+    <article className={`gp-copy-card${isSelected(track.path_a.copy) ? " is-selected" : ""}`}>
+      <div className="gp-copy-header">
+        <span className="gp-copy-badges"><span className="gp-copy-kicker">Option 2 · Path {targeted.path}</span>
+          <span className="gp-copy-type">{targeted.claim_type}</span></span>
+        {onToggleSubmissionClaim && <SubmissionClaimButton copy={track.path_a.copy} selected={isSelected(track.path_a.copy)} onToggle={onToggleSubmissionClaim} />}
+      </div>
+      <h4>{nutrientClaim ? labelVerified ? "Label-verified" : "Label review needed" : originalLabelClaim ? "Ready for review" : "Needs R&D review"}</h4>
       <p className="gp-copy-headline">{track.path_a.copy}</p>
-      {originalLabelClaim ? <p className="gp-copy-explanation">Confirm product facts and all applicable FDA conditions and disclosures before use.</p> : <>{graph ? doses.length > 0 ? <>
+      {!nutrientClaim && <p className="gp-copy-explanation"><strong>Proposed rationale:</strong> {track.path_a.why}</p>}
+      {nutrientClaim ? <p className="gp-copy-explanation">{!claimFacts(track) || (nutrition ? !ingredients.length : !labelAvailable)
+        ? "Upload or link the official Nutrition Facts Panel and ingredient list to verify this nutrient claim"
+        : labelVerified
+        ? "The stored label supports this nutrient threshold. Confirm the current label, processing, applicable FDA conditions and disclosures before use."
+        : "Review the official Nutrition Facts Panel and ingredient list against this claim. Confirm applicable FDA conditions and disclosures before use."}</p>
+        : originalLabelClaim ? <p className="gp-copy-explanation">Confirm product facts and all applicable FDA conditions and disclosures before use.</p> : <>{graph ? doses.length > 0 ? <>
         {doseList(doses.slice(0, 3))}
         {doses.length > 3 && <details className="gp-more-trials"><summary>Show {doses.length - 3} more matched trials</summary>{doseList(doses.slice(3))}</details>}
       </> : <p className="gp-copy-availability">No ingredient-matched human trials found.</p>
@@ -139,7 +160,7 @@ export function DualTrackOptions({ track, graph, product = null, selectedSubmiss
   </div>;
 }
 
-export default function EvidenceChainPanel({ supabase, submissionId, claimStatus, dualTrack, product = null, showTechnical = true, onLabelNutrients, selectedSubmissionClaims, onToggleSubmissionClaim }: {
+export default function EvidenceChainPanel({ supabase, submissionId, claimStatus, dualTrack, product = null, showTechnical = true, onLabelNutrients, selectedSubmissionClaims, onToggleSubmissionClaim, headerAction }: {
   supabase: SupabaseClient | null;
   submissionId: string;
   claimStatus: string;
@@ -149,6 +170,7 @@ export default function EvidenceChainPanel({ supabase, submissionId, claimStatus
   onLabelNutrients?: (submissionId: string, nutrients: LabelNutrient[]) => void;
   selectedSubmissionClaims?: string[];
   onToggleSubmissionClaim?: (copy: string) => void;
+  headerAction?: ReactNode;
 }) {
   const [session, setSession] = useState<Session | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -250,7 +272,9 @@ export default function EvidenceChainPanel({ supabase, submissionId, claimStatus
   const edgeMap = new Map(graph?.edges.map((edge) => [edge.id, edge]) ?? []);
   const completePaths = graph?.paths.filter((path) => path.hops === 4 && nodeMap.get(path.node_ids[4])?.node_type === "Product") ?? [];
   const connections = graph ? groupLabelConnections(graph.edges, graph.nodes) : [];
-  const summary = graph ? summarizeEvidenceChain(graph.nodes, graph.edges, graph.warnings) : null;
+  const nutrientClaim = dualTrack && classifyClaimOption({ claimText: dualTrack.path_a.copy,
+    productCategory: productCategory(product), storedNutritionFacts: claimFacts(dualTrack) }).claim_type === "Nutrient Content Claim";
+  const summary = graph && !nutrientClaim ? summarizeEvidenceChain(graph.nodes, graph.edges, graph.warnings) : null;
   const hasLegacyRejections = graph?.nodes.some((node) => node.review_status === "rejected")
     || graph?.edges.some((edge) => edge.review_status === "rejected"
       && edge.relation_type !== "MEASURED_OUTCOME" && edge.relation_type !== "TESTED_INGREDIENT");
@@ -261,14 +285,14 @@ export default function EvidenceChainPanel({ supabase, submissionId, claimStatus
   </div>;
 
   return <section className="gp-embedded" aria-labelledby="evidence-chain-heading">
-    <h4 id="evidence-chain-heading">Evidence chain</h4>
+    <div className="gp-embedded-header"><h4 id="evidence-chain-heading">Evidence chain</h4>{headerAction}</div>
     {error && <p className="gp-error" role="alert">{error}</p>}
     {supabase && !authLoading && session && state === "failed" && <div><p className="gp-error" role="alert">{stateError || "The evidence chain could not be generated."}</p>
       <button type="button" disabled={busy} onClick={() => void regenerate()}>Try again</button></div>}
     {(dualTrack || graph) && <section className="gp-summary" aria-labelledby="gp-summary-heading">
       <div className="gp-summary-heading">
         <h3 id="gp-summary-heading">Marketing Summary</h3>
-        {summary && <span className={`gp-summary-badge ${summary.status === "Needs R&D Study Match" ? "is-needs-match" : "is-ready"}`}>{summary.status}</span>}
+        {summary && !nutrientClaim && <span className={`gp-summary-badge ${summary.status === "Needs R&D Study Match" ? "is-needs-match" : "is-ready"}`}>{summary.status}</span>}
       </div>
       {graph?.nodes.filter((node) => node.node_type === "Product" && node.review_status !== "rejected")
         .flatMap((node) => Array.isArray(node.properties.label_warnings) ? node.properties.label_warnings.filter((warning): warning is string => typeof warning === "string" && Boolean(warning.trim())) : [])
@@ -277,16 +301,16 @@ export default function EvidenceChainPanel({ supabase, submissionId, claimStatus
       {dualTrack?.conventional_nutrition && <p className="gp-summary-note">
         {dualTrack.conventional_nutrition.facts.variety} Nutrition Facts: {Object.entries(dualTrack.conventional_nutrition.facts.dv)
           .map(([nutrient, value]) => `${nutrient} ${value}% DV`).join(", ") || "No %DV values available"}.
-        {" "}AI-extracted; verify the <a href={dualTrack.conventional_nutrition.source_url} target="_blank" rel="noreferrer">official label</a> and applicable FDA conditions.
+        {" "}{dualTrack.conventional_nutrition.source_kind === "manual" ? "Manually entered" : "AI-extracted"}; verify the {sourceLink(dualTrack.conventional_nutrition.source_url, "official label") || "official label"} and applicable FDA conditions.
       </p>}
       {dualTrack ? <DualTrackOptions track={dualTrack} graph={graph} product={product} selectedSubmissionClaims={selectedSubmissionClaims} onToggleSubmissionClaim={onToggleSubmissionClaim} />
         : <p className="gp-summary-note">Recommended copy options are unavailable for this dossier.</p>}
       <ol className="gp-checklist" aria-label="Review steps">
         <li><span>1</span> Label check</li>
-        <li><span>2</span> R&amp;D dose &amp; form check</li>
+        <li><span>2</span> {nutrientClaim ? "Ingredient and label conditions check" : "R&D dose & form check"}</li>
         <li><span>3</span> Legal sign-off</li>
       </ol>
-      <p className="gp-summary-footer">AI-generated summary — verify label facts and obtain R&amp;D/Legal sign-off before publishing.</p>
+      <p className="gp-summary-footer">AI-generated summary — verify label facts and obtain {nutrientClaim ? "Compliance/Legal" : "R&D/Legal"} sign-off before publishing.</p>
     </section>}
     {!supabase ? <p>Supabase is not configured.</p> : authLoading ? <p role="status">Checking your session…</p> : !session
       ? <p>Sign in with an authorized Google account (button at the top of the page) to view and review the evidence chain.</p>

@@ -1,9 +1,10 @@
 import { mergeNutrients, nutrientSearchNames, parseNutrients } from "./supplement-nutrients";
-import { isConventionalFood } from "./product-registry";
+import { canonicalProduct, isConventionalFood, productCategory } from "./product-registry";
+import { classifyClaimOption } from "./claim-classification";
 import { buildPrototypeGraph, graphWarnings, isAllowedReviewer, labelImageUrls, type GraphEdge, type GraphNode, type LabelPanel, type StudyFacts } from "./prototype-graph";
 import { parseDualTrack } from "./app/components/dossier-utils";
-import { resolveVariety, VARIETY_PAGES, type GuiltlessVariety } from "./conventional-food";
-import { loadCachedNutritionRecord, type CachedNutrition } from "./guiltless-nutrition";
+import { resolveCatalogVariety, VARIETY_PAGES, type GuiltlessVariety } from "./conventional-food";
+import { listGuiltlessVarieties, loadCachedNutritionRecord, type CachedNutrition } from "./guiltless-nutrition";
 
 interface Environment {
   SUPABASE_URL?: string;
@@ -547,13 +548,14 @@ async function loadSavedLabel(env: Environment, productUrl: string): Promise<{ p
 export async function prepareClaimResearch(env: Environment, claim: string, selectedProduct?: string | null, selectSearchTerms = true,
   foodContext?: { variety: GuiltlessVariety | null; nutrition: CachedNutrition | null }): Promise<ClaimResearchPlan> {
   if (!env.GEMINI_API_KEY) throw new PrototypeError("Gemini must be configured for evidence chains.", 503);
-  const product = selectedProduct || await pickProduct(env, claim);
+  const product = selectedProduct ? canonicalProduct(selectedProduct) : await pickProduct(env, claim);
+  if (!product) throw new PrototypeError("The selected product is not supported.", 400);
   if (!Object.hasOwn(products, product)) throw new PrototypeError("The selected product is not supported.", 400);
   if (isConventionalFood(product)) {
-    const variety = foodContext ? foodContext.variety : resolveVariety(claim);
+    const variety = foodContext ? foodContext.variety : resolveCatalogVariety(await listGuiltlessVarieties(env), claim);
     const nutrition = foodContext ? foodContext.nutrition : variety ? await loadCachedNutritionRecord(env, variety) : null;
     return {
-      product, productUrl: nutrition?.source_url ?? (variety ? VARIETY_PAGES[variety] : products[product]), imageUrls: [], panels: [],
+      product, productUrl: nutrition?.source_url || (variety && VARIETY_PAGES[variety]) || products[product], imageUrls: [], panels: [],
       ingredients: [variety || "fruit", ...Object.keys(nutrition?.facts.dv ?? {})],
       outcomes: [claim.trim().slice(0, 100)], conventional_variety: variety, conventional_nutrition: nutrition,
     };
@@ -771,15 +773,19 @@ async function regenerateClaimGraph(request: Request, env: Environment, dependen
   const track = parseDualTrack(row.dual_track);
   const target = track?.path_a.copy || row.proposed_claim;
   const product = typeof row.product === "string" ? row.product : null;
+  const nutrientClaim = classifyClaimOption({ claimText: target, productCategory: productCategory(product) }).claim_type === "Nutrient Content Claim";
   const rawTrack = isRecord(row.dual_track) ? row.dual_track : null;
-  const variety = isConventionalFood(product) ? resolveVariety(
+  const variety = isConventionalFood(product) ? resolveCatalogVariety(await listGuiltlessVarieties(env),
     typeof rawTrack?.conventional_variety === "string" ? rawTrack.conventional_variety : "",
     row.proposed_claim, target, typeof rawTrack?.marketing_context === "string" ? rawTrack.marketing_context : "",
   ) : null;
   const plan = isConventionalFood(product) ? await prepareClaimResearch(env, target, product, false,
     { variety, nutrition: variety ? await loadCachedNutritionRecord(env, variety) : null }) : undefined;
   await saveClaimGraph(env, body.submissionId, { status: "processing", run_id: null, product: null, error: null });
-  const work = generateClaimEvidenceGraph(env, retryDependencies, body.submissionId, target, studies, report, plan, undefined, product, supportingStudy);
+  const work = generateClaimEvidenceGraph(env, retryDependencies, body.submissionId, target,
+    nutrientClaim ? [] : studies, nutrientClaim ? null : report, plan,
+    nutrientClaim ? { outcomes: [], population: null, studies: [] } : undefined,
+    product, nutrientClaim ? null : supportingStudy);
   if (dependencies.background) dependencies.background(work); else await work;
   return response({ status: "processing" }, 202);
 }

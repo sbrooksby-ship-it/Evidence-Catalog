@@ -63,7 +63,7 @@ export type DualTrack = {
   path_a_title?: string;
   marketing_context?: string;
   conventional_variety?: string | null;
-  conventional_nutrition?: { facts: NutritionFacts; source_url: string; scraped_at: string } | null;
+  conventional_nutrition?: { facts: NutritionFacts; source_url: string; scraped_at: string; source_kind?: "manual" } | null;
   supplement_nutrients?: LabelNutrient[];
   selected_track?: "path_c" | "path_a";
   general_sources: StudySourceDisplay[];
@@ -111,7 +111,8 @@ export function parseDualTrack(value: unknown): DualTrack | null {
     ...(typeof record.marketing_context === "string" && record.marketing_context.trim() ? { marketing_context: record.marketing_context } : {}),
     ...(typeof record.conventional_variety === "string" || record.conventional_variety === null ? { conventional_variety: record.conventional_variety } : {}),
     ...(nutritionFacts && nutrition && typeof nutrition.source_url === "string" && typeof nutrition.scraped_at === "string"
-      ? { conventional_nutrition: { facts: nutritionFacts, source_url: nutrition.source_url, scraped_at: nutrition.scraped_at } } : {}),
+      ? { conventional_nutrition: { facts: nutritionFacts, source_url: nutrition.source_url, scraped_at: nutrition.scraped_at,
+        ...(nutrition.source_kind === "manual" ? { source_kind: "manual" as const } : {}) } } : {}),
     ...(parseNutrients(record.supplement_nutrients).length ? { supplement_nutrients: parseNutrients(record.supplement_nutrients) } : {}),
     ...(record.selected_track ? { selected_track: record.selected_track } : {}),
     ...(path_c_alternatives.length ? { path_c_alternatives } : {}),

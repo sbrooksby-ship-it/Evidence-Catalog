@@ -2,7 +2,7 @@
 // dietary-supplement rulebook in compliance-policy.ts; callers must branch on product_category, never merge them.
 
 export const GUILTLESS_VARIETIES = ["Apples", "Bananas", "Strawberries", "Peaches", "Pineapple", "Mango", "Mixed Berry"] as const;
-export type GuiltlessVariety = typeof GUILTLESS_VARIETIES[number];
+export type GuiltlessVariety = string;
 
 export interface NutritionFacts {
   variety: string;
@@ -13,6 +13,7 @@ export interface NutritionFacts {
   added_sugars_g: number | null;
   dietary_fiber_g: number | null;
   protein_g: number | null;
+  ingredients?: string[];
   nutrients?: Array<{ nutrient_name: string; amount: number | null; unit: string | null; percent_dv: number | null }>;
   // Percent Daily Value keyed by lower-case nutrient name, e.g. { "vitamin c": 25, "dietary fiber": 11 }.
   dv: Record<string, number>;
@@ -35,24 +36,40 @@ export function detectVariety(...texts: string[]): GuiltlessVariety | null {
   return null;
 }
 
-export function detectVarieties(text: string): GuiltlessVariety[] {
-  return VARIETY_PATTERNS.filter(([, pattern]) => pattern.test(text)).map(([variety]) => variety);
+export function detectVarieties(text: string, knownVarieties: readonly string[] = []): GuiltlessVariety[] {
+  const found = VARIETY_PATTERNS.filter(([, pattern]) => pattern.test(text)).map(([variety]) => variety);
+  for (const variety of knownVarieties) {
+    if (GUILTLESS_VARIETIES.some((known) => known.toLowerCase() === variety.toLowerCase())) continue;
+    const forms = [variety];
+    if (/ies$/i.test(variety)) forms.push(`${variety.slice(0, -3)}y`);
+    else if (/s$/i.test(variety) && !/(?:ss|us)$/i.test(variety)) forms.push(variety.slice(0, -1));
+    const matches = forms.some((form) => {
+      const escaped = form.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "[-\\s]+");
+      return new RegExp(`(?:^|[^a-z0-9])${escaped}(?=$|[^a-z0-9])`, "i").test(text);
+    });
+    if (matches) found.push(variety);
+  }
+  return Array.from(new Set(found));
 }
 
-export function detectUniqueVariety(text: string): GuiltlessVariety | null {
-  const found = detectVarieties(text);
+export function detectUniqueVariety(text: string, knownVarieties: readonly string[] = []): GuiltlessVariety | null {
+  const found = detectVarieties(text, knownVarieties);
   return found.length === 1 ? found[0] : null;
 }
 
 export function resolveVariety(...texts: string[]): GuiltlessVariety | null {
+  return resolveCatalogVariety([], ...texts);
+}
+
+export function resolveCatalogVariety(knownVarieties: readonly string[], ...texts: string[]): GuiltlessVariety | null {
   for (const text of texts) {
-    const found = detectVarieties(text);
+    const found = detectVarieties(text, knownVarieties);
     if (found.length) return found.length === 1 ? found[0] : null;
   }
   return null;
 }
 
-export const VARIETY_PAGES: Record<GuiltlessVariety, string> = {
+export const VARIETY_PAGES: Record<string, string> = {
   Apples: "https://balanceofnature.com/collections/freeze-dried-snacks-single-flavors",
   Bananas: "https://balanceofnature.com/products/freeze-dried-bananas",
   Strawberries: "https://balanceofnature.com/products/freeze-dried-strawberries",
@@ -118,7 +135,7 @@ export function nutritionClaimCandidates(facts: NutritionFacts | null): Nutritio
 }
 
 export function labelSupportsNutrientClaim(copy: string, facts: NutritionFacts | null): boolean {
-  const varieties = detectVarieties(copy);
+  const varieties = detectVarieties(copy, facts ? [facts.variety] : []);
   if (!facts || varieties.length > 1 || (varieties.length === 1 && varieties[0] !== facts.variety)
     || PHYSIOLOGICAL_CLAIM.test(copy) || DISEASE_CLAIM.test(copy) || screenConventionalClaim(copy, facts).length
     || /\b(?:sugar[-\s]*free|fat[-\s]*free|low[-\s]+calorie|more|extra)\b/i.test(copy)) return false;
@@ -142,7 +159,7 @@ export function conventionalClaimPath(copy: string, kind: string, facts: Nutriti
 export const CONVENTIONAL_FOOD_INSTRUCTIONS = `FDA conventional-food rules for Balance of Nature Guiltless Snacks (freeze-dried fruit). This product is a conventional food, NOT a dietary supplement. Apply 21 CFR Part 101 only.
 - Never use supplement identity wording (such as "ingredients of fruit and vegetable supplements"), never add or mention the DSHEA supplement disclaimer, and never discuss supplement blend dosages, capsules or Supplement Facts.
 - Nutrient content claims must match the Nutrition Facts of the specific variety: "good source of" requires 10% to less than 20% DV and "excellent source", "high in" and "rich in" require >= 20% DV for the named nutrient. These thresholds alone do not establish compliance: Compliance must check all applicable FDA requirements, including qualifying nutrients, serving size, disclosures and conditions. "No added sugar" / "0g added sugar" also requires the conditions and disclosures under 21 CFR 101.60(c)(2), including ingredient and processing checks and, where required, a not-low-calorie disclosure. Never treat 0 g on its own as legal approval.
-- If the claim depends on a nutrient threshold (fiber, vitamin C, sugar, calories) and no variety is known, ask which Guiltless Snacks variety (Apples, Bananas, Strawberries, Peaches, Pineapple, Mango, Mixed Berry) the marketer is writing for. Never guess nutrient values.
+- If the claim depends on a nutrient threshold (fiber, vitamin C, sugar, calories) and no variety is known, ask which Guiltless Snacks variety the marketer is writing for. Never guess nutrient values.
 - Flag any disease treatment, cure, mitigation or prevention language as an FDA drug or unauthorized health claim and offer an accurate food-identity alternative.
 - Accurate whole-food or ingredient identity claims are allowed, for example "100% real freeze-dried fruit" or "crunchy single-ingredient fruit snack". Do not claim supplement-style structure/function effects.`;
 
@@ -261,6 +278,8 @@ export function parseNutritionFacts(value: unknown, variety: string): NutritionF
     added_sugars_g: num("added_sugars_g") ?? grams(/^added sugars?$/i),
     dietary_fiber_g: num("dietary_fiber_g") ?? grams(/^(?:dietary )?fiber$/i),
     protein_g: num("protein_g") ?? grams(/^protein$/i), dv, ...(nutrients.length ? { nutrients } : {}),
+    ...(Array.isArray(record.ingredients) && record.ingredients.every((item: unknown) => typeof item === "string" && item.trim())
+      ? { ingredients: record.ingredients.map((item: string) => item.trim()) } : {}),
   };
   return facts.calories === null && facts.added_sugars_g === null && !Object.keys(dv).length ? null : facts;
 }

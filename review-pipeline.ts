@@ -3,8 +3,8 @@ import { isConventionalFood } from "./product-registry";
 import { hasProductIdentity, pathCRulesFor, prohibitedCopyTerms } from "./compliance-policy";
 import { parseStudySources } from "./app/components/dossier-utils";
 import { REVIEW_HEADERS } from "./review-package";
-import { conventionalClaimPath, detectVarieties, parseNutritionFacts, resolveVariety } from "./conventional-food";
-import { classifyConventionalCopy } from "./guiltless-nutrition";
+import { conventionalClaimPath, detectVarieties, parseNutritionFacts, resolveCatalogVariety } from "./conventional-food";
+import { classifyConventionalCopy, listGuiltlessVarieties } from "./guiltless-nutrition";
 
 type Team = "Marketing" | "R&D" | "Compliance" | "IA" | "Admin";
 type Attachment = { id: string; kind: "file" | "link"; name: string; url?: string; path?: string; content_type?: string; size?: number; note?: string; added_by: string; added_at: string };
@@ -201,7 +201,7 @@ export function claimOverlap(input: string, existing: string): number {
 async function catalogMatches(env: Environment, actor: Actor, sku: string, text: string, variety: string | null = null): Promise<Record<string, unknown>[]> {
   const terms = Array.from(keywords(text)).sort((a, b) => b.length - a.length).slice(0, 4);
   if (terms.length < 2) return [];
-  const resolvedVariety = isConventionalFood(sku) ? resolveVariety(variety || "", text) : null;
+  const resolvedVariety = isConventionalFood(sku) ? resolveCatalogVariety(await listGuiltlessVarieties(env), variety || "", text) : null;
   const rows = requireRows(await db(env, query("claim_items", {
     select: "id,item_code,path_type,status,proposed_copy,assigned_team,review_packages!inner(sku,package_code,submitter_email)",
     "review_packages.sku": `eq.${sku}`,
@@ -481,7 +481,7 @@ export async function handlePipeline(request: Request, env: Environment): Promis
       const evidence = Array.isArray(snapshot.conventional_nutrition) ? snapshot.conventional_nutrition.find((entry: unknown) =>
         record(entry) && entry.copy === original && entry.path === "C") : null;
       const variety = record(evidence) && typeof evidence.variety === "string" ? evidence.variety : null;
-      const mentioned = detectVarieties(copy);
+      const mentioned = detectVarieties(copy, await listGuiltlessVarieties(env));
       const label = record(evidence) && record(evidence.label) ? evidence.label : null;
       const facts = variety && mentioned.length <= 1 && (!mentioned.length || mentioned[0] === variety) && label
         ? parseNutritionFacts(label.facts, variety) : null;

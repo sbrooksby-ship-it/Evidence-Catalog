@@ -10,8 +10,22 @@ export const PRODUCT_REGISTRY: Record<string, { category: ProductCategory; catal
   "Guiltless Snacks": { category: "conventional_food", catalogFolder: "Guiltless Snacks" },
 };
 
+export function canonicalProduct(product: string | null | undefined): string | null {
+  if (!product) return null;
+  const key = product.trim().toLowerCase().replace(/[\s_-]+/g, " ");
+  const aliases: Record<string, string> = {
+    gs: "Guiltless Snacks", "guiltless snacks": "Guiltless Snacks", guiltless: "Guiltless Snacks",
+    "f&v": "Fruits & Veggies", "fruits & veggies": "Fruits & Veggies", "fruits and veggies": "Fruits & Veggies", "fruits veggies": "Fruits & Veggies",
+    "f&s": "Fiber & Spice", "fiber & spice": "Fiber & Spice", "fiber and spice": "Fiber & Spice", "fiber spice": "Fiber & Spice",
+    whs: "Whole Health System", "whole health system": "Whole Health System",
+    fruits: "Fruits", veggies: "Veggies",
+  };
+  return aliases[key] ?? null;
+}
+
 export function productCategory(product: string | null | undefined): ProductCategory | null {
-  return product && Object.hasOwn(PRODUCT_REGISTRY, product) ? PRODUCT_REGISTRY[product].category : null;
+  const canonical = canonicalProduct(product);
+  return canonical ? PRODUCT_REGISTRY[canonical].category : null;
 }
 
 export function isConventionalFood(product: string | null | undefined): boolean {

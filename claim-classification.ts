@@ -7,7 +7,7 @@ export type ClaimClassification = { claim_type: ClaimType; path: "A" | "C" };
 export type ClaimFacts = NutritionFacts | { nutrients: LabelNutrient[] };
 
 const functional = /\b(?:supports?|promotes?|maintains?|aids?|boosts?|helps?\s+(?:with|support|maintain|improve)|regularity|digestion|digestive|immune|immunity|energy|mental\s+clarity|focus|cardiovascular|joint|gut|sleep|stress|metaboli\w*|blood\s+(?:pressure|sugar)|cholesterol|inflammation|treats?|cures?|prevents?)\b/i;
-const nutrient = /\b(?:good\s+source|excellent\s+source|high\s+in|rich\s+in|source\s+of|%[\s-]*d(?:aily)?\.?\s*v(?:alue)?\.?|(?:no|zero|0\s*g(?:rams?)?(?:\s+of)?)\s+added\s+sugars?|low[-\s]+calorie|fat[-\s]*free|sugar[-\s]*free)\b|%[\s-]*dv\b/i;
+const nutrient = /\b(?:good\s+source|excellent\s+source|high\s+in|rich\s+in|source\s+of|%[\s-]*d(?:aily)?\.?\s*v(?:alue)?\.?|(?:no|zero|0\s*g(?:rams?)?(?:\s+of)?)\s+added\s+sugars?|low[-\s]+(?:calorie|sodium)|fat[-\s]*free|sugar[-\s]*free)\b|%[\s-]*dv\b/i;
 const identity = /\b(?:100\s*%\s+real|whole[-\s]+(?:fruit|food)|freeze[-\s]*dried|vacuum[-\s]*cold|phytonutrients?|no\s+added\s+sweeteners?|single[-\s]*ingredient|encapsulat\w*|botanicals?)\b/i;
 const nutrientNames = /\b(?:dietary\s+fib(?:er|re)|fib(?:er|re)|vitamin\s+[a-z](?:-?\d+)?|potassium|calcium|iron|magnesium|manganese|folate|protein|selenium|zinc|sodium|sugars?|fat|calories?|antioxidants?)\b/gi;
 
@@ -16,11 +16,11 @@ function supportsNutrient(copy: string, category: ProductCategory | null, facts:
   const isFood = "dv" in facts;
   if (category === "conventional_food" !== isFood) return false;
   if (isFood) {
-    const varieties = detectVarieties(copy);
+    const varieties = detectVarieties(copy, [facts.variety]);
     if (varieties.length > 1 || (varieties.length === 1 && varieties[0] !== facts.variety)) return false;
   }
   const normalized = copy.toLowerCase();
-  if (/\b(?:low[-\s]+calorie|fat[-\s]*free|sugar[-\s]*free)\b/i.test(copy)) return false;
+  if (/\b(?:low[-\s]+(?:calorie|sodium)|fat[-\s]*free|sugar[-\s]*free)\b/i.test(copy)) return false;
   const sugar = /\b(?:no|zero|0\s*g(?:rams?)?(?:\s+of)?)\s+added\s+sugars?\b/i.test(copy);
   if (sugar && (!isFood || facts.added_sugars_g !== 0)) return false;
   const withoutKnownQuantities = copy.replace(/\b(?:no|zero|0\s*g(?:rams?)?(?:\s+of)?)\s+added\s+sugars?\b/gi, "")
@@ -37,7 +37,9 @@ function supportsNutrient(copy: string, category: ProductCategory | null, facts:
   if (statedDv.length && (statedDv.length !== 1 || names.length !== 1 || dv[names[0]] !== statedDv[0])) return false;
   if (!names.length) return sugar && !withoutSugar.trim().match(/\b(?:high|source|rich|excellent|good|antioxidant)\b/i);
   if (threshold === null && !statedDv.length) return false;
-  return names.every((name) => typeof dv[name] === "number" && (dv[name] ?? 0) >= (threshold ?? 0));
+  const goodSource = /\bgood\s+source\b/i.test(copy);
+  return names.every((name) => typeof dv[name] === "number" && (dv[name] ?? 0) >= (threshold ?? 0)
+    && (!goodSource || (dv[name] ?? 0) < 20));
 }
 
 export function classifyClaimOption({ claimText, productCategory, storedNutritionFacts, explicitType }: {

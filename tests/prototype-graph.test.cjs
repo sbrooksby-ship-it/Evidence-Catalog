@@ -43,6 +43,7 @@ test("claim classification routes whole food, lifestyle, function and verified n
     assert.deepEqual(classifyClaimOption({ claimText, productCategory, storedNutritionFacts }), { claim_type, path }, claimText);
   };
   check("Mango: Excellent source of Vitamin C and fiber", "conventional_food", mango, "Nutrient Content Claim", "C");
+  check("Mango: Good source of fiber", "conventional_food", mango, "Nutrient Content Claim", "A");
   check("Apples: Excellent source of fiber", "conventional_food", null, "Nutrient Content Claim", "A");
   check("Apples: Excellent source of fiber", "conventional_food", mango, "Nutrient Content Claim", "A");
   check("100% real freeze-dried fruit", "conventional_food", null, "Whole-Food / Process Identity", "C");
@@ -55,7 +56,36 @@ test("claim classification routes whole food, lifestyle, function and verified n
   check("High in fiber, 100 g", "conventional_food", mango, "Nutrient Content Claim", "A");
   check("Excellent source of antioxidant vitamin C", "conventional_food", mango, "Nutrient Content Claim", "C");
   check("Low calorie", "conventional_food", mango, "Nutrient Content Claim", "A");
+  check("Low sodium", "conventional_food", mango, "Nutrient Content Claim", "A");
   check("29% DV dietary fiber", "dietary_supplement", supplement, "Nutrient Content Claim", "C");
+});
+
+test("product aliases resolve without conflating individual products", () => {
+  const { canonicalProduct, productCategory } = require("../product-registry.ts");
+  assert.equal(canonicalProduct(" gs "), "Guiltless Snacks");
+  assert.equal(canonicalProduct("FRUITS-VEGGIES"), "Fruits & Veggies");
+  assert.equal(canonicalProduct("f&s"), "Fiber & Spice");
+  assert.equal(canonicalProduct("WHS"), "Whole Health System");
+  assert.equal(productCategory("GS"), "conventional_food");
+  assert.equal(canonicalProduct("Fruits"), "Fruits");
+  assert.equal(canonicalProduct("unknown"), null);
+});
+
+test("nutrient claims use label review instead of trial dose advice", () => {
+  const track = { path_a: { copy: "No added sugar", why: "Compare clinical doses." },
+    path_c: { copy: "Real fruit", why: "Food identity." }, general_sources: [], general_search_status: "not_requested" };
+  const render = (nutrition, source_kind = "manual") => renderToStaticMarkup(React.createElement(DualTrackOptions, {
+    track: { ...track, ...(nutrition ? { conventional_nutrition: { facts: nutrition, source_kind } } : {}) },
+    graph: null, product: "Guiltless Snacks",
+  }));
+  const missing = render(null);
+  assert.match(missing, /Upload or link the official Nutrition Facts Panel and ingredient list/);
+  assert.doesNotMatch(missing, /ingredient-matched human trials|compare clinical doses|compare the private formulation/);
+  const banana = { variety: "Bananas", added_sugars_g: 0, ingredients: ["Bananas"], dv: {} };
+  assert.match(render(banana), /Label-verified/);
+  assert.doesNotMatch(render(banana, null), /Label-verified/);
+  assert.doesNotMatch(render({ ...banana, ingredients: ["Bananas", "Sugar"] }), /Label-verified/);
+  assert.doesNotMatch(render({ ...banana, added_sugars_g: 1 }), /Label-verified/);
 });
 
 test("legacy label extractions preserve quantified top-panel nutrients", () => {
@@ -138,7 +168,7 @@ test("review cart lists selected claims with their aligned paths", () => {
 
 test("submission selections synchronize across summary buttons and cart, including pasted duplicates", () => {
   const track = { path_c: { copy: "A simple daily ritual", why: "Routine." },
-    path_c_alternatives: [{ copy: "An easy adventure", why: "Convenience." }],
+    path_c_alternatives: [{ copy: "An easy adventure", why: "Convenience." }, { copy: "A simple moment", why: "Occasion." }],
     path_a: { copy: "Supports digestion", why: "Check dose." }, general_sources: [], general_search_status: "completed" };
   let selected = [];
   const toggle = (copy) => { selected = toggleSubmissionClaim(selected, copy); };
@@ -149,10 +179,17 @@ test("submission selections synchronize across summary buttons and cart, includi
     ...cartProps, selectedSubmissionClaims: selected, submissionId: "id", track, headers: async () => ({}),
   }));
   const headers = () => [...summary().matchAll(/<div class="gp-copy-header">([\s\S]*?)<\/div>/g)].map((match) => match[1]);
-  assert.equal(headers().length, 3);
-  assert.match(headers()[0], /Option 1 · Path C.*Add A simple daily ritual to submission/);
-  assert.match(headers()[1], /General Wellness \/ Puffery · Path C.*Add An easy adventure to submission/);
-  assert.match(headers()[2], /Option 2 · Path A.*Add Supports digestion to submission/);
+  assert.equal(headers().length, 4);
+  assert.match(headers()[0], /Option 1A · Path C.*General Wellness \/ Puffery.*Add A simple daily ritual to submission/);
+  assert.match(headers()[1], /Option 1B · Path C.*General Wellness \/ Puffery.*Add An easy adventure to submission/);
+  assert.match(headers()[2], /Option 1C · Path C.*General Wellness \/ Puffery.*Add A simple moment to submission/);
+  assert.match(headers()[3], /Option 2 · Path A.*Structure\/Function Claim.*Add Supports digestion to submission/);
+  const cards = () => [...summary().matchAll(/<article class="gp-copy-card([^"]*)">([\s\S]*?)<\/article>/g)];
+  assert.equal(cards().length, 4);
+  assert.deepEqual(cards().map((card) => card[1]), ["", "", "", ""]);
+  assert.match(cards()[1][2], /An easy adventure.*Convenience\./);
+  assert.match(cards()[2][2], /A simple moment.*Occasion\./);
+  assert.match(cards()[3][2], /Supports digestion.*Check dose\./);
   SubmissionClaimButton({ copy: track.path_c.copy, selected: false, onToggle: toggle }).props.onClick();
   selected = addSubmissionClaims(selected, parsePastedSubmissionClaims("Supports digestion\r\n Supports digestion \n"));
   assert.equal(selected.length, 2);
@@ -161,6 +198,7 @@ test("submission selections synchronize across summary buttons and cart, includi
   assert.match(summary(), /✓ Added/);
   assert.match(headers()[0], /aria-pressed="true".*✓ Added/);
   assert.match(headers()[1], /aria-pressed="false".*\+ Add to Submission/);
+  assert.deepEqual(cards().map((card) => card[1]), [" is-selected", "", "", " is-selected"]);
   assert.match(form(), /2 selected/);
   assert.match(form(), /Path A · Structure\/Function Claim/);
   assert.match(form(), /Remove Supports digestion from submission/);
@@ -168,8 +206,12 @@ test("submission selections synchronize across summary buttons and cart, includi
   assert.equal((summary().match(/✓ Added/g) || []).length, 1);
   assert.match(summary(), /Add A simple daily ritual to submission/);
   assert.match(form(), /1 selected/);
+  toggle("An easy adventure");
+  assert.deepEqual(cards().map((card) => card[1]), ["", " is-selected", "", " is-selected"]);
+  toggle("An easy adventure");
   toggle("Supports digestion");
   assert.match(form(), /0 selected/);
+  assert.deepEqual(cards().map((card) => card[1]), ["", "", "", ""]);
 });
 
 test("unavailable and withheld marketing copy has no submission button", () => {
@@ -200,7 +242,7 @@ test("marketing options classify each claim and route against the matching label
   };
   const html = renderToStaticMarkup(React.createElement(DualTrackOptions, { track, graph: null, product: "Guiltless Snacks" }));
   assert.equal((html.match(/Nutrient Content Claim/g) || []).length, 2);
-  assert.match(html, /Nutrient Content Claim · Path A/);
+  assert.match(html, /Option 1B · Path A.*Nutrient Content Claim/);
   assert.match(html, /Structure\/Function Claim/);
   assert.doesNotMatch(html, /Claim type requires review/);
   assert.doesNotMatch(html, /General wellness · Public-label draft/);
@@ -800,7 +842,9 @@ test("marketing options show sourced trial doses and honest missing-evidence sta
   html = renderToStaticMarkup(React.createElement(DualTrackOptions, { track: { ...track, path_c: { copy: "Product label facts could not be verified.", why: "Review the label." }, path_c_status: "label_unavailable" }, graph }));
   assert.match(html, /Headline unavailable until label facts can be checked/);
   assert.doesNotMatch(html, /Why this works/);
-  const panel = renderToStaticMarkup(React.createElement(EvidenceChainPanel, { supabase: null, submissionId: "test", claimStatus: "completed", dualTrack: track }));
+  const panel = renderToStaticMarkup(React.createElement(EvidenceChainPanel, { supabase: null, submissionId: "test", claimStatus: "completed", dualTrack: track,
+    headerAction: React.createElement("button", null, "Ask Ivy") }));
+  assert.match(panel, /<div class="gp-embedded-header"><h4 id="evidence-chain-heading">Evidence chain<\/h4><button>Ask Ivy<\/button><\/div>/);
   assert.equal((panel.match(/AI-generated summary/g) || []).length, 1);
   for (const step of ["Label check", "R&amp;D dose &amp; form check", "Legal sign-off"]) assert.ok(panel.includes(step));
   assert.doesNotMatch(panel, /Label Verified|Public-Label Safe/);
@@ -1347,16 +1391,149 @@ test("food research plan keeps missing and ambiguous labels unverified", async (
     assert.equal(missing.conventional_variety, "Peaches");
     assert.equal(missing.conventional_nutrition, null);
     assert.deepEqual(missing.panels, []);
-    assert.match(lookups[0], /variety=eq.Peaches/);
+    assert.ok(lookups.some((lookup) => /guiltless_nutrition_facts\?variety=eq.Peaches/.test(lookup)));
     const ambiguous = await prepareClaimResearch(env, "Bananas or mangoes", "Guiltless Snacks");
     assert.equal(ambiguous.conventional_variety, null);
     assert.equal(ambiguous.conventional_nutrition, null);
-    assert.equal(lookups.length, 1);
+    assert.equal(lookups.filter((lookup) => /guiltless_nutrition_facts\?variety=/.test(lookup)).length, 1);
+    assert.ok(lookups.some((lookup) => /manual_guiltless_labels\?variety=eq.Peaches/.test(lookup)));
     await assert.rejects(prepareClaimResearch(env, "A claim", "Unknown"), /selected product is not supported/);
   } finally { global.fetch = originalFetch; }
 });
 
-test("food audit resolves the prompt variety for nutrition, study search, graph and approved precedent", async () => {
+test("live nutrition labels take precedence over manual fallbacks", async () => {
+  const { loadCachedNutritionRecord } = require("../guiltless-nutrition.ts");
+  const originalFetch = global.fetch;
+  const calls = [];
+  let live = false;
+  global.fetch = async (url) => {
+    calls.push(String(url));
+    if (String(url).includes("/guiltless_nutrition_facts?")) return Response.json(live
+      ? [{ facts: { added_sugars_g: 1 }, source_url: "https://example.test/live", scraped_at: "2026-01-01" }] : []);
+    return Response.json([{ facts: { added_sugars_g: 0, ingredients: ["Bananas"] },
+      source_url: "https://example.test/manual", updated_at: "2026-01-01" }]);
+  };
+  try {
+    const env = { SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test" };
+    const fallback = await loadCachedNutritionRecord(env, "Bananas");
+    assert.equal(fallback.source_kind, "manual");
+    assert.deepEqual(fallback.facts.ingredients, ["Bananas"]);
+    live = true;
+    calls.length = 0;
+    const synced = await loadCachedNutritionRecord(env, "Bananas");
+    assert.equal(synced.facts.added_sugars_g, 1);
+    assert.equal(synced.source_kind, undefined);
+    assert.equal(calls.length, 1);
+  } finally { global.fetch = originalFetch; }
+});
+
+test("daily Guiltless sync discovers new flavors and preserves existing labels on incomplete extraction", async () => {
+  const { syncGuiltlessLabels } = require("../guiltless-nutrition.ts");
+  const { resolveCatalogVariety } = require("../conventional-food.ts");
+  const originalFetch = global.fetch;
+  const writes = [];
+  let incomplete = false;
+  let missingNutrients = false;
+  let duplicate = false;
+  global.fetch = async (url, init = {}) => {
+    const target = String(url);
+    if (target.startsWith("https://balanceofnature.com/products.json")) return Response.json({ products: [
+      { title: "Kiwis", handle: "kiwis", product_type: "Freeze-Dried Snacks", updated_at: "2026-01-01T00:00:00Z",
+        images: [{ src: "https://cdn.shopify.com/s/files/1/0655/9416/3443/files/Kiwi_NF.png" }] },
+      ...(duplicate ? [{ title: "Kiwis", handle: "other-kiwis", product_type: "Freeze-Dried Snacks", updated_at: "2026-01-01T00:00:00Z", images: [] }] : []),
+      { title: "Kiwis (3 Pack)", handle: "kiwis-3-pack", product_type: "Freeze-Dried Snacks", updated_at: "2026-01-01T00:00:00Z", images: [] },
+      { title: "Fruits", handle: "fruits", product_type: "Dietary Supplements", updated_at: "2026-01-01T00:00:00Z", images: [] },
+    ] });
+    if (target.includes("cdn.shopify.com")) return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/png" } });
+    if (target.includes(":generateContent")) return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({
+      found: true, serving_size: "1 bag", calories: 100, total_fat_g: 0, total_sugars_g: 10, added_sugars_g: missingNutrients ? null : 0,
+      dietary_fiber_g: 3, protein_g: 0, ingredients: incomplete ? [] : ["Kiwi"], dv: {},
+      nutrients: [{ nutrient_name: "Sodium", amount: 0, unit: "mg", percent_dv: 0 }],
+    }) }] } }] });
+    if (target.includes("/guiltless_snack_varieties?select=")) return Response.json([]);
+    if (target.includes("/guiltless_nutrition_facts?select=")) return Response.json([]);
+    if (target.includes("/rest/v1/")) { writes.push({ target, init }); return new Response(null, { status: 204 }); }
+    throw new Error(`Unexpected request: ${target}`);
+  };
+  try {
+    const env = { SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test", GEMINI_API_KEY: "test" };
+    await syncGuiltlessLabels(env);
+    const label = writes.find(({ target }) => target.includes("/guiltless_nutrition_facts?on_conflict="));
+    assert.equal(JSON.parse(label.init.body).variety, "Kiwis");
+    assert.deepEqual(JSON.parse(label.init.body).facts.ingredients, ["Kiwi"]);
+    assert.equal(writes.filter(({ target }) => target.includes("/guiltless_nutrition_facts?on_conflict=")).length, 1);
+    assert.equal(resolveCatalogVariety(["Kiwis"], "Kiwi: no added sugar"), "Kiwis");
+    assert.equal(resolveCatalogVariety(["Kiwis"], "Kiwi or Bananas"), null);
+    incomplete = true;
+    writes.length = 0;
+    await assert.rejects(syncGuiltlessLabels(env), /failed for: Kiwis/);
+    assert.equal(writes.some(({ target }) => target.includes("/guiltless_nutrition_facts?on_conflict=")), false);
+    assert.ok(writes.some(({ init }) => init.method === "PATCH" && JSON.parse(init.body).sync_error));
+    incomplete = false;
+    missingNutrients = true;
+    writes.length = 0;
+    await assert.rejects(syncGuiltlessLabels(env), /failed for: Kiwis/);
+    assert.equal(writes.some(({ target }) => target.includes("/guiltless_nutrition_facts?on_conflict=")), false);
+    duplicate = true;
+    writes.length = 0;
+    await assert.rejects(syncGuiltlessLabels(env), /failed for: Kiwis/);
+    assert.equal(writes.length, 0);
+  } finally { global.fetch = originalFetch; }
+});
+
+test("Guiltless chat reports a catalog outage instead of guessing a flavor", async () => {
+  const originalFetch = global.fetch;
+  global.fetch = async (url) => {
+    const target = String(url);
+    if (target.includes("/auth/v1/user")) return Response.json({
+      email: "r@balanceofnature.com", email_confirmed_at: "yes", app_metadata: { provider: "google", providers: ["google"] },
+    });
+    if (target.includes("/guiltless_snack_varieties?")) return new Response("unavailable", { status: 503 });
+    throw new Error(`Unexpected request: ${target}`);
+  };
+  try {
+    const response = await worker.fetch(new Request("https://portal.test/api/chat", {
+      method: "POST", headers: { authorization: `Bearer ${oauthToken}` },
+      body: JSON.stringify({ workshopProduct: "Guiltless Snacks", messages: [{ role: "user", content: "Kiwis with no added sugar" }] }),
+    }), { SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test", GEMINI_API_KEY: "test" }, { waitUntil() {} });
+    assert.equal(response.status, 503);
+    assert.match((await response.json()).error, /Guiltless varieties could not be loaded/);
+  } finally { global.fetch = originalFetch; }
+});
+
+test("manual Guiltless labels require R&D or Admin and use the protected save RPC", async () => {
+  const { handleGuiltlessLabels } = require("../guiltless-manual-labels.ts");
+  const originalFetch = global.fetch;
+  const calls = [];
+  let team = "Marketing";
+  let rejectSave = false;
+  global.fetch = async (url, init = {}) => {
+    const target = String(url); calls.push({ target, init });
+    if (target.includes("/auth/v1/user")) return Response.json({ email: "alex@example.test", email_confirmed_at: "2026-01-01",
+      app_metadata: { providers: ["google"] } });
+    if (target.includes("/review_team_memberships?")) return Response.json([{ team }]);
+    if (target.includes("/rpc/save_manual_guiltless_label")) return rejectSave ? new Response("live label exists", { status: 400 }) : new Response(null, { status: 204 });
+    throw new Error(`Unexpected request: ${target}`);
+  };
+  try {
+    const env = { SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test" };
+    const request = () => new Request("https://example.test/api/guiltless-labels", { method: "POST",
+      headers: { authorization: `Bearer ${oauthToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ variety: "Kiwis", raw_label: "Nutrition Facts; Ingredients: Kiwi", source_url: "",
+        facts: { serving_size: "1 bag", ingredients: ["Kiwi"], added_sugars_g: 0, dv: {} } }) });
+    assert.equal((await handleGuiltlessLabels(request(), env)).status, 403);
+    assert.equal(calls.some(({ target }) => target.includes("/rpc/save_manual_guiltless_label")), false);
+    team = "R&D";
+    assert.equal((await handleGuiltlessLabels(request(), env)).status, 200);
+    const saved = calls.find(({ target }) => target.includes("/rpc/save_manual_guiltless_label"));
+    assert.equal(JSON.parse(saved.init.body).p_email, "alex@example.test");
+    rejectSave = true;
+    assert.equal((await handleGuiltlessLabels(request(), env)).status, 409);
+    assert.equal(calls.some(({ target, init }) => target.includes("/guiltless_nutrition_facts") && init.method === "POST"), false);
+  } finally { global.fetch = originalFetch; }
+});
+
+test("nutrient food audit resolves variety without study searches", async () => {
   const originalFetch = global.fetch;
   const calls = [];
   const background = [];
@@ -1408,8 +1585,8 @@ test("food audit resolves the prompt variety for nutrition, study search, graph 
     assert.ok(calls.some(({ target }) => target.includes("guiltless_nutrition_facts?variety=eq.Bananas")));
     assert.ok(calls.some(({ target }) => target.includes("/claim_items?") && new URL(target).searchParams.get("variety") === "in.(Bananas,All)"));
     const searches = calls.filter(({ target }) => target.endsWith("/v2/search")).map(({ init }) => JSON.parse(init.body).query);
-    assert.equal(searches.length, 2);
-    assert.ok(searches.every((query) => query.includes('"Bananas"')));
+    assert.equal(searches.length, 0);
+    assert.equal(calls.some(({ target }) => /match_study_chunks|match_scraped_content/.test(target)), false);
     const graph = JSON.parse(calls.find(({ target }) => target.includes("/rpc/prototype_create_graph")).init.body);
     const product = graph.p_nodes.find((node) => node.node_type === "Product");
     assert.equal(product.properties.product_category, "conventional_food");

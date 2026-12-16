@@ -87,6 +87,16 @@ test("workspace navigation exposes the current section and switches each view", 
   assert.match(dossier, /aria-current="page"[^>]*>Claim Dossier/);
 });
 
+test("workspace navigation exposes and toggles recent claims", () => {
+  let toggled = 0;
+  const props = { active: "workshop", onChange() {}, recent: { count: 3, max: 10, open: false, onToggle: () => toggled++ } };
+  const html = renderToStaticMarkup(React.createElement(WorkspaceNavigation, props));
+  assert.match(html, /aria-expanded="false"[^>]*>Recent Claims \(3\/10\)/);
+  const button = React.Children.toArray(WorkspaceNavigation(props).props.children).find((child) => child.key === ".$recent");
+  button.props.onClick();
+  assert.equal(toggled, 1);
+});
+
 test("claims guide explains routing and label and supplement safeguards", () => {
   const html = renderToStaticMarkup(React.createElement(ClaimsGuide));
   for (const text of ["R&amp;D → Compliance → IA", "Compliance → IA", "10% to less than 20%", "20% or more",
@@ -763,6 +773,7 @@ test("Ivy proactively surfaces stored label candidates only for the selected var
   global.fetch = async (url, init = {}) => {
     const target = String(url);
     if (target.includes("/auth/v1/user")) return Response.json({ email: "alex@example.test", email_confirmed_at: stage, app_metadata: { provider: "google", providers: ["google"] } });
+    if (target.includes("/guiltless_snack_varieties?")) return Response.json([{ variety: "Kiwis" }]);
     if (target.includes("/guiltless_nutrition_facts?")) {
       loaded.push(target);
       return Response.json([{ facts: { dv: { "vitamin c": 20, "dietary fiber": 11 }, added_sugars_g: 0 },
@@ -799,6 +810,10 @@ test("Ivy proactively surfaces stored label candidates only for the selected var
     assert.doesNotMatch((await ambiguous.json()).reply, /stored Mango label suggests/);
     assert.equal(loaded.length, 2);
     assert.equal(ragVarieties.at(-1), null);
+    const kiwi = await send("Let's try Kiwi.");
+    assert.equal(kiwi.status, 200);
+    assert.match(loaded[2], /variety=eq.Kiwis/);
+    assert.equal(ragVarieties.at(-1), "Kiwis");
   } finally { global.fetch = originalFetch; }
 });
 
@@ -821,6 +836,7 @@ test("conventional review submission assigns paths from each variety and saves l
     if (target.includes("/claim_submissions?") && new URL(target).searchParams.get("select") === "id") return Response.json([{ id: itemId }]);
     if (target.includes("/claim_submissions?")) return Response.json([{ proposed_claim: "Mango good source of fiber", product: "Guiltless Snacks", status: "completed", dual_track: { conventional_variety: "Mango", conventional_nutrition: { facts, source_url: "https://example.test/mango", scraped_at: stage } } }]);
     if (target.includes("/prototype_claim_graphs?")) return Response.json([]);
+    if (target.includes("/guiltless_snack_varieties?") || target.includes("/manual_guiltless_labels?")) return Response.json([]);
     if (target.includes("/guiltless_nutrition_facts?")) {
       return Response.json(target.includes("Mango") ? [{ facts, source_url: "https://example.test/mango", scraped_at: stage }] : []);
     }
@@ -877,6 +893,7 @@ test("revised Path C food copy cannot introduce a physiological claim or switch 
     if (target.includes("/review_team_memberships?")) return Response.json([{ team: "Marketing" }]);
     if (target.includes("/claim_items?")) return Response.json([foodItem]);
     if (target.includes("/review_packages?")) return Response.json([pkg]);
+    if (target.includes("/guiltless_snack_varieties?")) return Response.json([]);
     if (target.includes("/claim_item_revisions?")) return Response.json([]);
     if (target.includes("generateContent")) return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ kind }) }] } }] });
     if (target.includes("/rpc/resubmit_claim_item")) { saved++; return Response.json(requestId); }

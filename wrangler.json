@@ -10,7 +10,7 @@
     "run_worker_first": ["/api/*", "/review/*"]
   },
   "triggers": {
-    "crons": ["*/5 * * * *"]
+    "crons": ["*/5 * * * *", "0 7 * * *"]
   },
   "queues": {
     "producers": [

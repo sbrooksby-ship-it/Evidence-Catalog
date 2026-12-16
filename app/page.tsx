@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ClaimImport from "./components/claim-import";
+import GuiltlessLabelEditor from "./components/guiltless-label-editor";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import {
   Activity,
@@ -270,7 +271,7 @@ export default function MarketingWorkspace() {
   const [threadsLoading, setThreadsLoading] = useState(true);
   const [recentThreadIds, setRecentThreadIds] = useState<string[]>([]);
   const [recentThreadsInitialized, setRecentThreadsInitialized] = useState(false);
-  const [recentSidebarOpen, setRecentSidebarOpen] = useState(true);
+  const [recentSidebarOpen, setRecentSidebarOpen] = useState(false);
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>("workshop");
   const [activeThreadId, setActiveThreadId] = useState("main");
   const [pipelineOpen, setPipelineOpen] = useState(false);
@@ -295,9 +296,9 @@ export default function MarketingWorkspace() {
   const [threadInput, setThreadInput] = useState("");
   const [threadSending, setThreadSending] = useState(false);
   const [ivyExpanded, setIvyExpanded] = useState(false);
-  const [ivyPillInput, setIvyPillInput] = useState("");
   const [rdPortalOpen, setRdPortalOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [labelEditorOpen, setLabelEditorOpen] = useState(false);
   const [signedInEmail, setSignedInEmail] = useState("");
   const [signedInName, setSignedInName] = useState("");
   const [signedInUserId, setSignedInUserId] = useState("");
@@ -839,7 +840,6 @@ export default function MarketingWorkspace() {
   const selectedClaimStudyNotes = selectedClaim ? supportingStudyNotes(selectedClaim.supporting_study) : "";
   const selectedClaimRisk = reportField(selectedClaim?.ai_evaluation ?? "", ["Substantiation Risk", "Regulatory risk", "Risk level"]);
   const selectedClaimWarnings = auditAvailabilityWarnings(selectedClaim?.ai_evaluation ?? "");
-  const claimCategoryCount = new Set(claimThreads.map((thread) => productFolder(thread.product))).size;
   const pendingClaimCount = claimThreads.filter((thread) => thread.status === "pending" || thread.status === "processing").length;
 
   function trackClaimThread(thread: ClaimThread) {
@@ -875,7 +875,6 @@ export default function MarketingWorkspace() {
     if (changed) {
       setThreadMessages([]);
       setThreadInput("");
-      setIvyPillInput("");
       setIvyExpanded(false);
     }
     if (threadId !== "main") {
@@ -1155,7 +1154,7 @@ export default function MarketingWorkspace() {
         <div className="stage-sky" aria-hidden="true" />
         <div className="stage-grass" aria-hidden="true" />
       <header className="stage-nav">
-        <div className="stage-brand"><span><Leaf aria-hidden="true" /></span><div><strong>Claims Portal</strong><small>Ivy Evergreen</small></div></div>
+        <button type="button" className="stage-brand" onClick={() => { setStarted(false); window.scrollTo({ top: 0, behavior: "auto" }); }} aria-label="Return to Claims Portal home"><span><Leaf aria-hidden="true" /></span><span className="stage-brand-text"><strong>Claims Portal</strong><small>Ivy Evergreen</small></span></button>
         <nav className="stage-switcher" aria-label="Workspace navigation">
           <button type="button" className={started && !pipelineOpen ? "is-active" : ""} onClick={() => { setPipelineOpen(false); changeWorkspaceTab("workshop"); setStarted(true); }} aria-current={started && !pipelineOpen ? "page" : undefined}>Workspace</button>
           <button type="button" className={started && pipelineOpen && pipelineView === "board" ? "is-active" : ""} onClick={() => { setPipelineItemId(undefined); setPipelineView("board"); setPipelineOpen(true); setStarted(true); }} aria-current={started && pipelineOpen && pipelineView === "board" ? "page" : undefined}>Claims Pipeline</button>
@@ -1166,30 +1165,26 @@ export default function MarketingWorkspace() {
         </button>
       </header>
 
-        <section className="stage-intro" aria-labelledby="stage-heading" inert={started} aria-hidden={started}>
+        <section className="stage-intro" aria-labelledby="stage-heading">
           <div className="stage-intro-content">
-            <span className="stage-badge stage-reveal"><Sparkles aria-hidden="true" /> Powered by Ivy Compliance AI</span>
+            <span className="stage-badge" aria-hidden={started}><Sparkles aria-hidden="true" /> Powered by Ivy Compliance AI</span>
             <h1 id="stage-heading">
-              <span className="stage-reveal">Good claims start</span>
-              <span className="stage-reveal">with good evidence.</span>
-              <span className="stage-reveal">Draft and verify, live</span>
+              <span>Good claims start</span>
+              <span>with good evidence.</span>
+              <span>Draft and verify, live.</span>
             </h1>
-            <button type="button" className="stage-start stage-reveal" onClick={() => setStarted(true)}>Start working <span aria-hidden="true">↗</span></button>
+            <button type="button" className="stage-start" inert={started} aria-hidden={started} onClick={() => { setPipelineOpen(false); changeWorkspaceTab("workshop"); setStarted(true); }}>Start working <span aria-hidden="true">↗</span></button>
           </div>
           <div className="stage-preview" aria-hidden="true">
             <div><small>Claims Drafted</small><strong>{threadsLoading ? "—" : claimThreads.length.toString().padStart(2, "0")}</strong><span>drafted</span></div>
-            <div><small>Claim tiers</small><strong>{threadsLoading ? "—" : claimCategoryCount.toString().padStart(2, "0")}</strong><span>categories</span></div>
             <div><small>Background reviews</small><strong>{pendingClaimCount ? `${pendingClaimCount} running` : "In motion"}</strong><span>while you work</span></div>
           </div>
         </section>
-        <div className="stage-compact" aria-hidden={!started}>
-          <p>Good claims start<br />with good evidence.</p>
-        </div>
       </div>
 
         <div className="stage-workspace" inert={!started} aria-hidden={!started}>
-      {!pipelineOpen && <div ref={workspaceTabsRef} className="fd-workspace-tabs-slot">
-        <WorkspaceNavigation active={workspaceTab} onChange={changeWorkspaceTab} />
+      {!pipelineOpen && workspaceTab !== "workshop" && <div ref={workspaceTabsRef} className="fd-workspace-tabs-slot">
+        <WorkspaceNavigation active={workspaceTab} onChange={changeWorkspaceTab} recent={{ count: recentThreads.length, max: MAX_RECENT_THREADS, open: recentSidebarOpen, onToggle: () => { if (workspaceTab === "guide") { changeWorkspaceTab("workshop"); setRecentSidebarOpen(true); } else setRecentSidebarOpen((open) => !open); } }} />
       </div>}
       <main className="fd-main">
         {pipelineOpen ? <ClaimPipeline key={`${pipelineView}-${pipelineItemId ?? ""}`} initialItemId={pipelineItemId} view={reviewAccess ? pipelineView : "board"} headers={authenticatedHeaders} onClose={() => { setPipelineOpen(false); setPipelineItemId(undefined); }} /> : <>
@@ -1206,22 +1201,38 @@ export default function MarketingWorkspace() {
         </div>
 
         <div className={`fd-shared-grid${recentSidebarOpen ? "" : " is-recent-collapsed"}`} hidden={workspaceTab === "guide"}>
-          <RecentClaimsSidebar claims={recentThreads} loading={threadsLoading} maxClaims={MAX_RECENT_THREADS}
+          {recentSidebarOpen && <RecentClaimsSidebar claims={recentThreads} loading={threadsLoading} maxClaims={MAX_RECENT_THREADS}
             selectedId={activeThreadId} unreadIds={unreadThreadIds} isOpen={recentSidebarOpen}
             onToggle={() => setRecentSidebarOpen((open) => !open)} onSelect={selectThread}
-            onRemove={(id) => setRecentThreadIds((current) => current.filter((threadId) => threadId !== id))} />
+            onRemove={(id) => setRecentThreadIds((current) => current.filter((threadId) => threadId !== id))} />}
 
         <div className="fd-shared-content">
         <div hidden={workspaceTab !== "workshop"}>
         <div className="fd-content-grid">
           <section className="fd-panel fd-draft" aria-labelledby="draft-heading">
+            {workspaceTab === "workshop" && <div ref={workspaceTabsRef} className="fd-workspace-tabs-slot">
+              <WorkspaceNavigation active={workspaceTab} onChange={changeWorkspaceTab} recent={{ count: recentThreads.length, max: MAX_RECENT_THREADS, open: recentSidebarOpen, onToggle: () => setRecentSidebarOpen((open) => !open) }} />
+            </div>}
             <div className="fd-section-head"><div><h2 id="draft-heading">Workshop a claim</h2><p>Talk through your idea, then prepare a claim for review.</p></div></div>
-            <label className="fd-field fd-claim-field">
+            <div className="fd-field fd-claim-field">
               <span className="fd-field-label">Product</span>
-              <select value={claimProduct} onChange={(event) => { setClaimProduct(event.target.value); setClaim(""); setFirstMarketingMessage(""); setChatMessages([INITIAL_CHAT_MESSAGE]); }} disabled={chatLoading || claimStudySearching} required>
-                {CLAIM_PRODUCTS.map((product) => <option key={product} value={product}>{product === "Fruits & Veggies" ? "Fruits & Veggies (Set)" : product}</option>)}
-              </select>
-            </label>
+              <div className="fd-product-pills" role="group" aria-label="Product">
+                {["Guiltless Snacks", "Fruits & Veggies", "Fiber & Spice", "Whole Health System"].map((product) => <button key={product} type="button"
+                  aria-pressed={claimProduct === product || (product === "Fruits & Veggies" && (claimProduct === "Fruits" || claimProduct === "Veggies"))}
+                  disabled={chatLoading || claimStudySearching}
+                  onClick={() => { if (claimProduct !== product) { setClaimProduct(product); setClaim(""); setFirstMarketingMessage(""); setChatMessages([INITIAL_CHAT_MESSAGE]); } }}>
+                  {product === "Whole Health System" ? "Whole Health" : product}
+                </button>)}
+              </div>
+              {(claimProduct === "Fruits & Veggies" || claimProduct === "Fruits" || claimProduct === "Veggies") && <label className="fd-product-detail">
+                <span>Fruits &amp; Veggies product</span>
+                <select value={claimProduct} onChange={(event) => { setClaimProduct(event.target.value); setClaim(""); setFirstMarketingMessage(""); setChatMessages([INITIAL_CHAT_MESSAGE]); }} disabled={chatLoading || claimStudySearching}>
+                  <option value="Fruits & Veggies">Fruits &amp; Veggies (Set)</option><option value="Fruits">Fruits</option><option value="Veggies">Veggies</option>
+                </select>
+              </label>}
+            </div>
+            {claimProduct === "Guiltless Snacks" && rdAccess && <button className="gl-open" type="button" onClick={() => setLabelEditorOpen(true)}>Attach / Edit Label Facts</button>}
+            {labelEditorOpen && <GuiltlessLabelEditor headers={authenticatedHeaders} onClose={() => setLabelEditorOpen(false)} />}
             <div className="fd-chat">
               <div className="fd-chat-log" role="log" aria-live="polite" aria-label="Claim workshop conversation">
                 {chatMessages.map((message, index) => {
@@ -1301,16 +1312,16 @@ export default function MarketingWorkspace() {
           </section>
           <div className="scenic-catalog">
           <section className="fd-panel fd-library" aria-labelledby="library-heading">
-            <div className="fd-section-head"><div><h2 id="library-heading">Drafted Claims</h2><p>Drafted claims grouped by product line, with live status updates.</p></div><span className="fd-results">{visibleClaims.length} {visibleClaims.length === 1 ? "claim" : "claims"}</span></div>
+            <div className="fd-section-head"><div><h2 id="library-heading">Claim catalog</h2><p>Drafted claims grouped by product line, with live status updates.</p></div><span className="fd-results">{visibleClaims.length} {visibleClaims.length === 1 ? "claim" : "claims"}</span></div>
             <label className="fd-search"><Search aria-hidden="true" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search claims, studies, and reports..." aria-label="Search claims, supporting studies, and reports" /></label>
             <div className="fd-filters" role="group" aria-label="Filter claims by product">
               {claimFilterOptions.map((category) => <button className={claimFilter === category ? "selected" : ""} type="button" key={category} onClick={() => setClaimFilter(category)} aria-pressed={claimFilter === category}>{category}</button>)}
               <span className="fd-path-toggle" role="group" aria-label="Filter by path">{(["all", "A", "C"] as const).map((value) => <button className={pathFilter === value ? "selected" : ""} type="button" key={value} onClick={() => setPathFilter(value)} aria-pressed={pathFilter === value}>{value === "all" ? "Any path" : `Path ${value}`}</button>)}</span>
             </div>
+            {threadsLoading && <div className="fd-message">Loading drafted claims…</div>}
+            {!threadsLoading && claimThreads.length === 0 && <div className="fd-message">{isAdmin ? "Drafted claims will appear here." : "Your drafted claims will appear here."}</div>}
+            {!threadsLoading && claimThreads.length > 0 && visibleClaims.length === 0 && <div className="fd-message">No drafted claims match this search.</div>}
             <div className="fd-folder-grid">
-              {threadsLoading && <div className="fd-message">Loading drafted claims…</div>}
-              {!threadsLoading && claimThreads.length === 0 && <div className="fd-message">{isAdmin ? "Drafted claims will appear here." : "Your drafted claims will appear here."}</div>}
-              {!threadsLoading && claimThreads.length > 0 && visibleClaims.length === 0 && <div className="fd-message">No drafted claims match this search.</div>}
               {!threadsLoading && groupedClaims.filter(([category, categoryClaims]) =>
                 (claimFilter === "All claims" || claimFilter === category) && ((!search.trim() && pathFilter === "all") || categoryClaims.length > 0)
               ).map(([category, categoryClaims]) => {
@@ -1325,7 +1336,7 @@ export default function MarketingWorkspace() {
                 <GlassEvidenceFolder
                   category={category}
                   itemLabel="claim"
-                  width={220}
+                  width={170}
                   files={files}
                   selectedId={selectedClaimId}
                   onSelect={(id) => selectThread(id)}
@@ -1358,7 +1369,50 @@ export default function MarketingWorkspace() {
                 {selectedClaimRisk !== "Not specified in audit report" && <p><strong>Regulatory risk:</strong> {selectedClaimRisk}</p>}
                 {selectedClaimWarnings.map((warning) => <p key={warning}>{warning}</p>)}
               </section>}
-              <EvidenceChainPanel key={selectedClaim.id} supabase={supabase} submissionId={selectedClaim.id} claimStatus={selectedClaim.status} dualTrack={selectedClaim.dual_track} product={selectedClaim.product} showTechnical={reviewAccess} onLabelNutrients={receiveLabelNutrients} selectedSubmissionClaims={selectedSubmissionClaims} onToggleSubmissionClaim={toggleCartClaim} />
+              <EvidenceChainPanel key={selectedClaim.id} supabase={supabase} submissionId={selectedClaim.id} claimStatus={selectedClaim.status} dualTrack={selectedClaim.dual_track} product={selectedClaim.product} showTechnical={reviewAccess} onLabelNutrients={receiveLabelNutrients} selectedSubmissionClaims={selectedSubmissionClaims} onToggleSubmissionClaim={toggleCartClaim} headerAction={<div className="fd-ivy-panel">
+                {ivyExpanded && <div className="fd-dossier-chat fd-dossier-chat-is-expanded">
+                  <div className="fd-dossier-chat-heading"><h4><MessageSquare aria-hidden="true" /> Refine with Ivy</h4><div className="fd-dossier-chat-actions"><span className="fd-chat-count">{threadMessages.length} {threadMessages.length === 1 ? "message" : "messages"}</span><button type="button" className="fd-chat-minimize" aria-label="Minimize Refine with Ivy" onClick={() => setIvyExpanded(false)}><ChevronDown aria-hidden="true" /></button></div></div>
+                  <div className="fd-dossier-chat-log" role="log" aria-live="polite" aria-label="Claim audit discussion">
+                    {threadMessages.length === 0 && <p className="fd-thread-empty">Ask the Claims Researcher to clarify a finding or suggest a revision.</p>}
+                    {threadMessages.map((message) => {
+                      const parsed = message.role === "assistant" ? parseDiscussionVariations(message.content, productCategory(selectedClaim.product), selectedFacts) : null;
+                      return <div key={message.id} className={`fd-dossier-message${message.role === "user" ? " is-user" : ""}`}><span>{message.role === "user" ? "You" : "Claims Researcher"}</span><p>{parsed?.text ?? message.content}</p>
+                        {parsed?.variations.map((option, index) => <div className="fd-variation-card" key={index}>
+                          <p>{option.copy}</p><span>Path {option.path} · {option.claim_type}</span>
+                          <SubmissionClaimButton copy={option.copy} selected={selectedSubmissionClaims.includes(option.copy.trim())} onToggle={toggleCartClaim} />
+                        </div>)}
+                      </div>;
+                    })}
+                    {threadSending && <p className="fd-thread-empty" role="status">Preparing a reply…</p>}
+                  </div>
+                  <form className="fd-thread-compose" onSubmit={sendThreadMessage}>
+                    <label className="fd-sr-only" htmlFor="claim-thread-input">Message Claims Researcher</label>
+                    <textarea id="claim-thread-input" value={threadInput} onChange={(event) => setThreadInput(event.target.value)} maxLength={3000} placeholder="Suggest a revision or ask whether the studies support it…" required />
+                    <button type="submit" disabled={threadSending || !threadInput.trim() || !supabase} aria-label="Send discussion message"><Send aria-hidden="true" /></button>
+                  </form>
+                  <div className="fd-prompt-chips">
+                    {[
+                      ["Suggest 3 Path C options", "Please suggest three distinct Path C options for this dossier, following the Path C wording rules and using only known product facts."],
+                      ["Make copy more conversational", "Please make the current copy more conversational while keeping it compliant and supported by the dossier."],
+                    ].map(([label, prompt]) => <button className="fd-path-c-request" type="button" key={label} disabled={threadSending || !supabase || selectedClaim.status !== "completed"} onClick={() => void sendThreadTurn(prompt)}>{label}</button>)}
+                  </div>
+                </div>}
+                {!ivyExpanded && <form className="fd-ivy-floating-pill" onClick={(event) => {
+                  const target = event.target as HTMLElement;
+                  if (!target.closest("input") && !target.closest("button")) setIvyExpanded(true);
+                }} onSubmit={async (event) => {
+                  event.preventDefault();
+                  const prompt = threadInput.trim();
+                  setIvyExpanded(true);
+                  if (prompt) await sendThreadTurn(prompt, true);
+                }}>
+                  <Sparkles className="fd-ivy-floating-icon" aria-hidden="true" />
+                  <label className="fd-sr-only" htmlFor="ivy-floating-input">Ask Ivy to refine a claim</label>
+                  <input id="ivy-floating-input" value={threadInput} onChange={(event) => setThreadInput(event.target.value)} maxLength={3000} placeholder="Ask Ivy to refine any of these claims or explore more ideas..." disabled={threadSending || !supabase || selectedClaim.status !== "completed"} />
+                  {threadMessages.length > 0 && <span className="fd-ivy-message-count">{threadMessages.length} {threadMessages.length === 1 ? "message" : "messages"}</span>}
+                  <button type="submit" aria-label="Send message to Ivy" disabled={threadSending || !supabase || selectedClaim.status !== "completed"}><ArrowUp aria-hidden="true" /></button>
+                </form>}
+              </div>} />
               <details className="fd-dossier-details">
                 <summary>Study and dossier details</summary>
                 <dl className="fd-dossier-properties">
@@ -1411,54 +1465,6 @@ export default function MarketingWorkspace() {
               {selectedClaim.status === "completed"
                 ? <ReviewPackageForm key={selectedClaim.id} defaultName={signedInName} defaultDepartment={teams.find((team) => team !== "Admin") ?? ""} submissionId={selectedClaim.id} track={selectedClaim.dual_track} product={selectedClaim.product} storedFacts={selectedFacts} headers={authenticatedHeaders} selectedSubmissionClaims={selectedSubmissionClaims} onRemoveClaim={(copy) => removeCartClaims([copy])} onAddClaims={addCartClaims} onRemoveClaims={removeCartClaims} />
                 : <div className="fd-review-package"><h4>Send Submission Form</h4><p>{selectedClaim.status === "failed" ? "The dossier could not be completed. Retry the study search before sending it for review." : "The dossier is still being prepared. Review options will appear here when the results are ready."}</p></div>}
-              {ivyExpanded && <div className="fd-dossier-chat fd-dossier-chat-is-expanded">
-                <div className="fd-dossier-chat-heading"><h4><MessageSquare aria-hidden="true" /> Refine with Ivy</h4><div className="fd-dossier-chat-actions"><span className="fd-chat-count">{threadMessages.length} {threadMessages.length === 1 ? "message" : "messages"}</span><button type="button" className="fd-chat-minimize" aria-label="Minimize Refine with Ivy" onClick={() => setIvyExpanded(false)}><ChevronDown aria-hidden="true" /></button></div></div>
-                <div className="fd-dossier-chat-log" role="log" aria-live="polite" aria-label="Claim audit discussion">
-                  {threadMessages.length === 0 && <p className="fd-thread-empty">Ask the Claims Researcher to clarify a finding or suggest a revision.</p>}
-                  {threadMessages.map((message) => {
-                    const parsed = message.role === "assistant" ? parseDiscussionVariations(message.content, productCategory(selectedClaim.product), selectedFacts) : null;
-                    return <div key={message.id} className={`fd-dossier-message${message.role === "user" ? " is-user" : ""}`}><span>{message.role === "user" ? "You" : "Claims Researcher"}</span><p>{parsed?.text ?? message.content}</p>
-                      {parsed?.variations.map((option, index) => <div className="fd-variation-card" key={index}>
-                        <p>{option.copy}</p><span>Path {option.path} · {option.claim_type}</span>
-                        <SubmissionClaimButton copy={option.copy} selected={selectedSubmissionClaims.includes(option.copy.trim())} onToggle={toggleCartClaim} />
-                      </div>)}
-                    </div>;
-                  })}
-                  {threadSending && <p className="fd-thread-empty" role="status">Preparing a reply…</p>}
-                </div>
-                <form className="fd-thread-compose" onSubmit={sendThreadMessage}>
-                  <label className="fd-sr-only" htmlFor="claim-thread-input">Message Claims Researcher</label>
-                  <textarea id="claim-thread-input" value={threadInput} onChange={(event) => setThreadInput(event.target.value)} maxLength={3000} placeholder="Suggest a revision or ask whether the studies support it…" required />
-                  <button type="submit" disabled={threadSending || !threadInput.trim() || !supabase} aria-label="Send discussion message"><Send aria-hidden="true" /></button>
-                </form>
-                <div className="fd-prompt-chips">
-                  {[
-                    ["Suggest 3 Path C options", "Please suggest three distinct Path C options for this dossier, following the Path C wording rules and using only known product facts."],
-                    ["Make copy more conversational", "Please make the current copy more conversational while keeping it compliant and supported by the dossier."],
-                  ].map(([label, prompt]) => <button className="fd-path-c-request" type="button" key={label} disabled={threadSending || !supabase || selectedClaim.status !== "completed"} onClick={() => void sendThreadTurn(prompt)}>{label}</button>)}
-                </div>
-              </div>}
-              {!ivyExpanded && <form className="fd-ivy-floating-pill" onClick={(event) => {
-                const target = event.target as HTMLElement;
-                if (!target.closest("input") && !target.closest("button")) setIvyExpanded(true);
-              }} onSubmit={async (event) => {
-                event.preventDefault();
-                const prompt = ivyPillInput.trim();
-                if (!prompt) {
-                  setIvyExpanded(true);
-                  return;
-                }
-                setThreadInput(prompt);
-                setIvyExpanded(true);
-                setIvyPillInput("");
-                await sendThreadTurn(prompt, true);
-              }}>
-                <Sparkles className="fd-ivy-floating-icon" aria-hidden="true" />
-                <label className="fd-sr-only" htmlFor="ivy-floating-input">Ask Ivy to refine a claim</label>
-                <input id="ivy-floating-input" value={ivyPillInput} onChange={(event) => setIvyPillInput(event.target.value)} placeholder="Ask Ivy to refine any of these claims or explore more ideas..." disabled={threadSending || !supabase || selectedClaim.status !== "completed"} />
-                {threadMessages.length > 0 && <span className="fd-ivy-message-count">{threadMessages.length} {threadMessages.length === 1 ? "message" : "messages"}</span>}
-                <button type="submit" aria-label="Send message to Ivy" disabled={threadSending || !supabase || selectedClaim.status !== "completed"}><ArrowUp aria-hidden="true" /></button>
-              </form>}
             </div>
           </div>
         </section>}
