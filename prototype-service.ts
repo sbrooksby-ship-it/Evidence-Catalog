@@ -138,6 +138,30 @@ export async function verifyReviewerAccess(request: Request, env: Environment): 
   }
 }
 
+export async function verifyClaimAccess(request: Request, env: Environment, submissionId: string): Promise<Response | null> {
+  if (!uuidPattern.test(submissionId)) return response({ error: "A valid claim ID is required." }, 400);
+  const url = env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = env.SUPABASE_SERVICE_ROLE_KEY || env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const authorization = request.headers.get("authorization");
+  if (!url || !key) return response({ error: "Claim access is not configured." }, 503);
+  if (!authorization || !/^Bearer \S+$/i.test(authorization)) return response({ error: "Sign in to access this claim." }, 401);
+  try {
+    const query = new URL("/rest/v1/claim_submissions", url);
+    query.searchParams.set("id", `eq.${submissionId}`);
+    query.searchParams.set("select", "id");
+    const result = await fetch(query, { headers: { apikey: key, authorization }, signal: AbortSignal.timeout(10_000) });
+    if (!result.ok) throw new Error(`Claim access lookup failed (HTTP ${result.status}).`);
+    const rows: unknown = await result.json();
+    if (!Array.isArray(rows) || !rows.every((row) => isRecord(row) && typeof row.id === "string")) {
+      throw new Error("Claim access lookup returned invalid records.");
+    }
+    return rows.some((row) => row.id === submissionId) ? null : response({ error: "Dossier not found." }, 404);
+  } catch (error) {
+    console.error("Could not verify claim access.", error);
+    return response({ error: "Could not verify dossier access." }, 503);
+  }
+}
+
 function dbConfig(env: Environment): { url: string; headers: Record<string, string> } {
   const url = env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL;
   if (!url || !env.SUPABASE_SERVICE_ROLE_KEY) throw new PrototypeError("The prototype database is not configured.", 503);
@@ -812,9 +836,23 @@ export async function handlePrototypeRequest(request: Request, env: Environment,
     const email = await reviewer(request, env);
     const url = new URL(request.url);
     if (url.pathname === "/api/prototype/identity" && request.method === "GET") return response({ email });
-    if (url.pathname === "/api/prototype/graphs" && request.method === "POST") return await regenerateClaimGraph(request, env, dependencies);
-    if (url.pathname === "/api/prototype/graphs" && request.method === "GET") return await claimGraph(env, url.searchParams.get("submissionId") || "");
-    if (url.pathname === "/api/prototype/review" && request.method === "POST") return await reviewItem(request, env, email);
+    if (url.pathname === "/api/prototype/graphs" && (request.method === "POST" || request.method === "GET")) {
+      const body = request.method === "POST" ? await readJson(request.clone()) : null;
+      const id = body && typeof body.submissionId === "string" ? body.submissionId : url.searchParams.get("submissionId") || "";
+      const denied = await verifyClaimAccess(request, env, id);
+      if (denied) return denied;
+      return request.method === "POST" ? await regenerateClaimGraph(request, env, dependencies) : await claimGraph(env, id);
+    }
+    if (url.pathname === "/api/prototype/review" && request.method === "POST") {
+      const body = await readJson(request.clone());
+      if (typeof body.runId !== "string" || !uuidPattern.test(body.runId)) throw new PrototypeError("Provide a valid graph, review target, and decision.", 400);
+      const rows = await dbRequest(env, `/rest/v1/prototype_claim_graphs?run_id=eq.${body.runId}&select=submission_id`);
+      const row = Array.isArray(rows) ? rows[0] : null;
+      if (!isRecord(row) || typeof row.submission_id !== "string") return response({ error: "Dossier not found." }, 404);
+      const denied = await verifyClaimAccess(request, env, row.submission_id);
+      if (denied) return denied;
+      return await reviewItem(request, env, email);
+    }
     return response({ error: "Method or endpoint not supported." }, 405);
   } catch (error) {
     if (error instanceof PrototypeError) return response({ error: error.message }, error.status);

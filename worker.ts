@@ -1,5 +1,5 @@
 import { mergeNutrients, nutrientClaimEligibility, nutrientsFromLabelExtractions, parseNutrients, qualifyingNutrients } from "./supplement-nutrients";
-import { extractClaimStudyFacts, generateClaimEvidenceGraph, handlePrototypeRequest, loadCompletedClaimGraph, loadDiscussionContext, prepareClaimResearch, products, savedLabelPanels, selectGeneralSearchTerms, summarizeLabelFacts, verifyReviewerAccess, type ClaimResearchPlan, type PrototypeStudySource } from "./prototype-service";
+import { extractClaimStudyFacts, generateClaimEvidenceGraph, handlePrototypeRequest, loadCompletedClaimGraph, loadDiscussionContext, prepareClaimResearch, products, savedLabelPanels, selectGeneralSearchTerms, summarizeLabelFacts, verifyClaimAccess, verifyReviewerAccess, type ClaimResearchPlan, type PrototypeStudySource } from "./prototype-service";
 import type { LabelPanel, StudyFacts } from "./prototype-graph";
 import { claimFacts, parseDiscussionVariations, parseDualTrack, type DualTrack } from "./app/components/dossier-utils";
 import { buildReviewRow, parseReviewScreen, type ReviewVariation } from "./review-package";
@@ -295,6 +295,8 @@ async function handleClaimTitle(request: Request, env: WorkerEnvironment): Promi
   if (!isRecord(body) || typeof body.submissionId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.submissionId)) {
     return jsonResponse({ error: "A valid claim ID is required." }, 400);
   }
+  const denied = await verifyClaimAccess(request, env, body.submissionId);
+  if (denied) return denied;
   try {
     const url = auditRecordUrl(supabaseUrl, body.submissionId);
     url.searchParams.set("select", "status,dual_track");
@@ -2605,6 +2607,8 @@ async function handleChat(
   let dossierContext = "";
   let selectedProduct = typeof body.workshopProduct === "string" ? body.workshopProduct : null;
   if (typeof body.submissionId === "string") {
+    const denied = await verifyClaimAccess(request, env, body.submissionId);
+    if (denied) return denied;
     try {
       dossierContext = await loadDiscussionContext(env, body.submissionId);
       const savedContext: unknown = JSON.parse(dossierContext);
@@ -3175,6 +3179,8 @@ async function handleReviewPackage(request: Request, env: WorkerEnvironment): Pr
     if (!actor.google && !actor.teams.includes("Marketing") && !actor.teams.includes("Admin")) {
       return jsonResponse({ error: "Use a verified Google account to submit a review package." }, 403);
     }
+    const denied = await verifyClaimAccess(request, env, body.submissionId);
+    if (denied) return denied;
     const context: unknown = JSON.parse(await loadDiscussionContext(env, body.submissionId));
     if (!isRecord(context) || !isRecord(context.claim) || context.claim.status !== "completed"
       || typeof context.claim.proposed_claim !== "string") {

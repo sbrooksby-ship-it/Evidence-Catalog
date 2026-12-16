@@ -56,6 +56,7 @@ type ClaimThread = {
   supporting_study: string | null;
   work_email: string | null;
   created_by_email: string | null;
+  user_id: string | null;
   status: ClaimStatus;
   ai_evaluation: string | null;
   created_at: string;
@@ -86,7 +87,7 @@ type RdCatalogSyncResult = {
   graphEdgesSynced: number;
 };
 
-const CLAIM_THREAD_COLUMNS = "id, topic_title, proposed_claim, product, dual_track, target_tier, supporting_study, work_email, created_by_email, status, ai_evaluation, created_at";
+const CLAIM_THREAD_COLUMNS = "id, user_id, topic_title, proposed_claim, product, dual_track, target_tier, supporting_study, work_email, created_by_email, status, ai_evaluation, created_at";
 const CLAIM_CATEGORIES = ["Whole Health System", "Fruits & Veggies", "Fiber & Spice", "Guiltless Snacks"] as const;
 const CLAIM_PRODUCTS = ["Whole Health System", "Fruits & Veggies", "Fiber & Spice", "Guiltless Snacks", "Fruits", "Veggies"] as const;
 const RD_EVIDENCE_TYPES: RdEvidenceType[] = ["Clinical Study", "Ingredient Research", "Product & Lab Testing"];
@@ -175,6 +176,7 @@ function parseClaimThread(value: unknown): ClaimThread | null {
     supporting_study: typeof value.supporting_study === "string" ? value.supporting_study : null,
     work_email: typeof value.work_email === "string" ? value.work_email : null,
     created_by_email: typeof value.created_by_email === "string" ? value.created_by_email.toLowerCase() : null,
+    user_id: typeof value.user_id === "string" ? value.user_id : null,
     status: value.status,
     ai_evaluation: typeof value.ai_evaluation === "string" ? value.ai_evaluation : null,
     created_at: value.created_at,
@@ -277,6 +279,8 @@ export default function MarketingWorkspace() {
   const [pipelineView, setPipelineView] = useState<"board" | "queue">("board");
   const [reviewAccess, setReviewAccess] = useState(false);
   const [teams, setTeams] = useState<string[]>([]);
+  const [teamsLoaded, setTeamsLoaded] = useState(false);
+  const isAdmin = teams.includes("Admin");
   const [authChecked, setAuthChecked] = useState(false);
   const alertsAccess = teams.some((team) => team === "Admin" || team === "R&D" || team === "Compliance");
   const rdAccess = teams.some((team) => team === "Admin" || team === "R&D");
@@ -292,6 +296,7 @@ export default function MarketingWorkspace() {
   const [importOpen, setImportOpen] = useState(false);
   const [signedInEmail, setSignedInEmail] = useState("");
   const [signedInName, setSignedInName] = useState("");
+  const [signedInUserId, setSignedInUserId] = useState("");
   const [rdStudyTitle, setRdStudyTitle] = useState("");
   const [rdProductIngredient, setRdProductIngredient] = useState("");
   const [rdEvidenceType, setRdEvidenceType] = useState<RdEvidenceType>("Clinical Study");
@@ -309,6 +314,7 @@ export default function MarketingWorkspace() {
   const [rdCatalogSyncError, setRdCatalogSyncError] = useState("");
   const [rdDragOver, setRdDragOver] = useState(false);
   const claimThreadsRef = useRef<ClaimThread[]>([]);
+  const signedInUserIdRef = useRef("");
   const activeThreadIdRef = useRef("main");
   const workspaceTabRef = useRef<WorkspaceTab>("workshop");
   const pipelineOpenRef = useRef(false);
@@ -464,33 +470,61 @@ export default function MarketingWorkspace() {
   useEffect(() => {
     if (!supabase) return;
     let active = true;
+    function setSessionUser(user: { id: string; email?: string; user_metadata?: Record<string, unknown> } | null | undefined) {
+      const id = user?.id || "";
+      if (id !== signedInUserIdRef.current) {
+        signedInUserIdRef.current = id;
+        claimThreadsRef.current = [];
+        activeThreadIdRef.current = "main";
+        unreadThreadIdsRef.current = new Set();
+        setClaimThreads([]);
+        setRecentThreadIds([]);
+        setRecentThreadsInitialized(false);
+        setSelectedClaimId("");
+        setActiveThreadId("main");
+        setUnreadThreadIds(new Set());
+        setThreadMessages([]);
+        setSubmissionCarts({});
+        setTeams([]);
+        setTeamsLoaded(false);
+        setThreadsLoading(Boolean(id));
+      }
+      setSignedInUserId(id);
+      setSignedInEmail(user?.email || "");
+      setSignedInName(displayName(user));
+      setAuthChecked(true);
+    }
     void supabase.auth.getSession().then(({ data, error }) => {
       if (!active) return;
       if (error) toast.error("Could not read the Google session", { description: error.message });
-      setSignedInEmail(data.session?.user.email || "");
-      setSignedInName(displayName(data.session?.user));
-      setAuthChecked(true);
+      setSessionUser(data.session?.user);
     });
-    const { data } = supabase.auth.onAuthStateChange((_event, session) => { setSignedInEmail(session?.user.email || ""); setSignedInName(displayName(session?.user)); setAuthChecked(true); });
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => setSessionUser(session?.user));
     return () => { active = false; data.subscription.unsubscribe(); };
   }, []);
 
   useEffect(() => {
     setReviewAccess(false);
     setTeams([]);
+    setTeamsLoaded(false);
     if (!signedInEmail) return;
     let active = true;
     void (async () => {
       try {
         const response = await fetch("/api/claim-pipeline?teams=1", { headers: await authenticatedHeaders() });
         const body: unknown = await response.json();
-        const found = body && typeof body === "object" && "teams" in body && Array.isArray(body.teams) ? body.teams.filter((team): team is string => typeof team === "string") : [];
+        if (!response.ok || !isRecord(body) || !Array.isArray(body.teams)) throw new Error("Could not verify workspace permissions.");
+        const found = body.teams.filter((team): team is string => typeof team === "string");
         if (active) setTeams(found);
         if (active) setReviewAccess(found.some((team) => team === "R&D" || team === "Compliance" || team === "IA" || team === "Admin"));
-      } catch { /* the queue entry simply stays hidden */ }
+      } catch (error) {
+        if (active) toast.error("Could not verify workspace permissions", { description: error instanceof Error ? error.message : "Only your drafts will be shown." });
+      } finally {
+        if (active) setTeamsLoaded(true);
+      }
     })();
     return () => { active = false; };
-  }, [signedInEmail]);
+  }, [signedInEmail, signedInUserId]);
 
   const catalogText = (claim.trim() || chatInput.trim()).slice(0, 600);
   const catalogVariety = productCategory(claimProduct) === "conventional_food"
@@ -526,12 +560,12 @@ export default function MarketingWorkspace() {
   }
 
   useEffect(() => {
-    if (threadsLoading || recentThreadsInitialized) return;
+    if (threadsLoading || recentThreadsInitialized || !signedInUserId) return;
 
     try {
-      const saved = window.localStorage.getItem(RECENT_THREAD_STORAGE_KEY);
+      const saved = window.localStorage.getItem(`${RECENT_THREAD_STORAGE_KEY}:${signedInUserId}`);
       if (saved === null) {
-        setRecentThreadIds(claimThreads.filter((thread) => thread.created_by_email === signedInEmail.toLowerCase()).slice(0, MAX_RECENT_THREADS).map((thread) => thread.id));
+        setRecentThreadIds(claimThreads.slice(0, MAX_RECENT_THREADS).map((thread) => thread.id));
       } else {
         const parsed: unknown = JSON.parse(saved);
         if (!Array.isArray(parsed) || !parsed.every((id) => typeof id === "string")) {
@@ -547,25 +581,25 @@ export default function MarketingWorkspace() {
       setRecentThreadIds(claimThreads.slice(0, MAX_RECENT_THREADS).map((thread) => thread.id));
     }
     setRecentThreadsInitialized(true);
-  }, [claimThreads, recentThreadsInitialized, threadsLoading]);
+  }, [claimThreads, recentThreadsInitialized, threadsLoading, signedInUserId]);
 
   useEffect(() => {
-    if (!recentThreadsInitialized) return;
+    if (!recentThreadsInitialized || !signedInUserId) return;
     try {
-      window.localStorage.setItem(RECENT_THREAD_STORAGE_KEY, JSON.stringify(recentThreadIds));
+      window.localStorage.setItem(`${RECENT_THREAD_STORAGE_KEY}:${signedInUserId}`, JSON.stringify(recentThreadIds));
     } catch (error) {
       toast.error("Could not save recent chats", {
         description: error instanceof Error ? error.message : "Recent chat history is unavailable.",
       });
     }
-  }, [recentThreadIds, recentThreadsInitialized]);
+  }, [recentThreadIds, recentThreadsInitialized, signedInUserId]);
 
   useEffect(() => {
     if (!supabase) {
       setThreadsLoading(false);
       return;
     }
-    if (!signedInEmail) return;
+    if (!signedInUserId || !teamsLoaded) return;
 
     const client = supabase;
     let active = true;
@@ -587,7 +621,7 @@ export default function MarketingWorkspace() {
         if (!active) return;
         if (payload.eventType === "DELETE") return;
         const thread = parseClaimThread(payload.new);
-        if (!thread) return;
+        if (!thread || (!isAdmin && thread.user_id !== signedInUserId)) return;
 
         const previous = claimThreadsRef.current.find((item) => item.id === thread.id);
         const nextThreads = upsertClaimThread(claimThreadsRef.current, thread);
@@ -609,34 +643,34 @@ export default function MarketingWorkspace() {
       if (refreshing) return;
       refreshing = true;
       try {
-        const { data, error } = await client
-          .from("claim_submissions")
-          .select(CLAIM_THREAD_COLUMNS)
-          .order("created_at", { ascending: false })
-          .limit(100);
-        if (!active) return;
-        if (error) {
-          if (initialLoad) {
-            setThreadsLoading(false);
-            toast.error("Could not load claim audits", { description: error.message });
-          } else {
-            console.error("Could not refresh claim audits.", error);
+        const loaded: ClaimThread[] = [];
+        const pageSize = 500;
+        for (let offset = 0; ; offset += pageSize) {
+          let query = client.from("claim_submissions").select(CLAIM_THREAD_COLUMNS)
+            .order("created_at", { ascending: false }).order("id", { ascending: false }).range(offset, offset + pageSize - 1);
+          if (!isAdmin) query = query.eq("user_id", signedInUserId);
+          const { data, error } = await query;
+          if (!active) return;
+          if (error) {
+            if (initialLoad) {
+              setThreadsLoading(false);
+              toast.error("Could not load drafted claims", { description: error.message });
+            } else {
+              console.error("Could not refresh drafted claims.", error);
+            }
+            return;
           }
-          return;
+          loaded.push(...(data ?? []).map(parseClaimThread).filter((thread): thread is ClaimThread =>
+            thread !== null && (isAdmin || thread.user_id === signedInUserId)));
+          if (!data || data.length < pageSize) break;
         }
-
-        const loaded = (data ?? []).map(parseClaimThread).filter((thread): thread is ClaimThread => thread !== null);
-        const merged = new Map(loaded.map((thread) => [thread.id, thread]));
-        claimThreadsRef.current.forEach((thread) => {
-          if (!merged.has(thread.id)) merged.set(thread.id, thread);
-        });
         if (!initialLoad) {
           for (const thread of loaded) {
             const previous = claimThreadsRef.current.find((item) => item.id === thread.id);
             notifyCompletedTransition(thread, previous);
           }
         }
-        const nextThreads = Array.from(merged.values()).sort((left, right) => right.created_at.localeCompare(left.created_at));
+        const nextThreads = loaded;
         claimThreadsRef.current = nextThreads;
         setClaimThreads(nextThreads);
         setThreadsLoading(false);
@@ -660,7 +694,7 @@ export default function MarketingWorkspace() {
       document.removeEventListener("visibilitychange", refreshOnVisible);
       void client.removeChannel(channel);
     };
-  }, [signedInEmail]);
+  }, [signedInUserId, teamsLoaded, isAdmin]);
 
   useEffect(() => {
     if (!supabase || activeThreadId === "main") {
@@ -959,6 +993,7 @@ export default function MarketingWorkspace() {
           target_tier: "T2",
           supporting_study: null,
           work_email: null,
+          user_id: signedInUserId,
           created_by_email: signedInEmail.toLowerCase(),
           status: "pending",
         })
@@ -978,7 +1013,7 @@ export default function MarketingWorkspace() {
       setOpenFolder(productFolder(newThread.product));
       selectThread(newThread.id);
       toast.success("Study search started", {
-        description: "It is now in Recent Claims as pending and will appear in the Claim Catalog under its product folder.",
+        description: "It is now in Recent Claims as pending and will appear in Drafted Claims under its product folder.",
       });
     } catch (error) {
       toast.error("The study search could not be started", {
@@ -1136,7 +1171,7 @@ export default function MarketingWorkspace() {
             <button type="button" className="stage-start stage-reveal" onClick={() => setStarted(true)}>Start working <span aria-hidden="true">↗</span></button>
           </div>
           <div className="stage-preview" aria-hidden="true">
-            <div><small>Claim audits</small><strong>{threadsLoading ? "—" : claimThreads.length.toString().padStart(2, "0")}</strong><span>submitted</span></div>
+            <div><small>Claims Drafted</small><strong>{threadsLoading ? "—" : claimThreads.length.toString().padStart(2, "0")}</strong><span>drafted</span></div>
             <div><small>Claim tiers</small><strong>{threadsLoading ? "—" : claimCategoryCount.toString().padStart(2, "0")}</strong><span>categories</span></div>
             <div><small>Background reviews</small><strong>{pendingClaimCount ? `${pendingClaimCount} running` : "In motion"}</strong><span>while you work</span></div>
           </div>
@@ -1244,10 +1279,10 @@ export default function MarketingWorkspace() {
             <div className="fd-stats-area">
             <section className="fd-stats" aria-label="Workspace overview">
               <div className="fd-stat">
-                <div className="fd-metric-label">Claim audits <FileCheck2 aria-hidden="true" /></div>
-                <div className="fd-metric-line"><span className="fd-metric-value">{threadsLoading ? "—" : claimThreads.length.toString().padStart(2, "0")}</span><span>submitted</span></div>
+                <div className="fd-metric-label">Claims Drafted <FileCheck2 aria-hidden="true" /></div>
+                <div className="fd-metric-line"><span className="fd-metric-value">{threadsLoading ? "—" : claimThreads.length.toString().padStart(2, "0")}</span><span>drafted</span></div>
                 <div className="fd-metric-track"><i style={{ width: claimThreads.length ? `${Math.min(claimThreads.length / 10, 1) * 100}%` : "0%" }} /></div>
-                <p className="fd-metric-caption">Audits and dossiers in this workspace</p>
+                <p className="fd-metric-caption">{isAdmin ? "All drafted claims and dossiers" : "Your drafted claims and dossiers"}</p>
               </div>
               <div className="fd-stat">
                 <div className="fd-metric-label">Claim tiers <Layers3 aria-hidden="true" /></div>
@@ -1266,16 +1301,16 @@ export default function MarketingWorkspace() {
           </section>
           <div className="scenic-catalog">
           <section className="fd-panel fd-library" aria-labelledby="library-heading">
-            <div className="fd-section-head"><div><h2 id="library-heading">Claim catalog</h2><p>Audits grouped by product line, with live status updates.</p></div><span className="fd-results">{visibleClaims.length} {visibleClaims.length === 1 ? "claim" : "claims"}</span></div>
+            <div className="fd-section-head"><div><h2 id="library-heading">Drafted Claims</h2><p>Drafted claims grouped by product line, with live status updates.</p></div><span className="fd-results">{visibleClaims.length} {visibleClaims.length === 1 ? "claim" : "claims"}</span></div>
             <label className="fd-search"><Search aria-hidden="true" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search claims, studies, and reports..." aria-label="Search claims, supporting studies, and reports" /></label>
             <div className="fd-filters" role="group" aria-label="Filter claims by product">
               {claimFilterOptions.map((category) => <button className={claimFilter === category ? "selected" : ""} type="button" key={category} onClick={() => setClaimFilter(category)} aria-pressed={claimFilter === category}>{category}</button>)}
               <span className="fd-path-toggle" role="group" aria-label="Filter by path">{(["all", "A", "C"] as const).map((value) => <button className={pathFilter === value ? "selected" : ""} type="button" key={value} onClick={() => setPathFilter(value)} aria-pressed={pathFilter === value}>{value === "all" ? "Any path" : `Path ${value}`}</button>)}</span>
             </div>
             <div className="fd-folder-grid">
-              {threadsLoading && <div className="fd-message">Loading claim audits…</div>}
-              {!threadsLoading && claimThreads.length === 0 && <div className="fd-message">Your dispatched claim audits will appear here.</div>}
-              {!threadsLoading && claimThreads.length > 0 && visibleClaims.length === 0 && <div className="fd-message">No claim audits match this search.</div>}
+              {threadsLoading && <div className="fd-message">Loading drafted claims…</div>}
+              {!threadsLoading && claimThreads.length === 0 && <div className="fd-message">{isAdmin ? "Drafted claims will appear here." : "Your drafted claims will appear here."}</div>}
+              {!threadsLoading && claimThreads.length > 0 && visibleClaims.length === 0 && <div className="fd-message">No drafted claims match this search.</div>}
               {!threadsLoading && groupedClaims.filter(([category, categoryClaims]) =>
                 (claimFilter === "All claims" || claimFilter === category) && ((!search.trim() && pathFilter === "all") || categoryClaims.length > 0)
               ).map(([category, categoryClaims]) => {

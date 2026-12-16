@@ -780,6 +780,7 @@ test("conventional review submission assigns paths from each variety and saves l
     const target = String(url);
     if (target.includes("/auth/v1/user")) return Response.json({ email: "alex@example.test", email_confirmed_at: stage, app_metadata: { providers: ["google"] } });
     if (target.includes("/review_team_memberships?")) return Response.json([{ team: "Marketing" }]);
+    if (target.includes("/claim_submissions?") && new URL(target).searchParams.get("select") === "id") return Response.json([{ id: itemId }]);
     if (target.includes("/claim_submissions?")) return Response.json([{ proposed_claim: "Mango good source of fiber", product: "Guiltless Snacks", status: "completed", dual_track: { conventional_variety: "Mango", conventional_nutrition: { facts, source_url: "https://example.test/mango", scraped_at: stage } } }]);
     if (target.includes("/prototype_claim_graphs?")) return Response.json([]);
     if (target.includes("/guiltless_nutrition_facts?")) {

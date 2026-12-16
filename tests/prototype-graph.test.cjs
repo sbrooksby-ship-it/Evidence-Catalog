@@ -15,7 +15,7 @@ require.extensions[".tsx"] = (module, filename) => {
 };
 const { buildPrototypeGraph, graphWarnings, isAllowedReviewer, labelImageUrls } = require("../prototype-graph.ts");
 const { groupLabelConnections, matchedTrialDoses, summarizeEvidenceChain } = require("../app/components/evidence-chain-summary.ts");
-const { extractClaimStudyFacts, generateClaimEvidenceGraph, handlePrototypeRequest, loadCompletedClaimGraph, mergeSavedStudyFacts, prepareClaimResearch, summarizeLabelFacts, savedLabelPanels } = require("../prototype-service.ts");
+const { extractClaimStudyFacts, generateClaimEvidenceGraph, handlePrototypeRequest, loadCompletedClaimGraph, mergeSavedStudyFacts, prepareClaimResearch, summarizeLabelFacts, savedLabelPanels, verifyClaimAccess } = require("../prototype-service.ts");
 const { addSubmissionClaims, auditAvailabilityWarnings, marketingContext, parseDiscussionVariations, parseDualTrack, parsePastedSubmissionClaims, parseStudySources, readableAuditReport, reportField, splitStudySources, toggleSubmissionClaim } = require("../app/components/dossier-utils.ts");
 const ReviewPackageForm = require("../app/components/review-package-form.tsx").default;
 const { DualTrackOptions, default: EvidenceChainPanel } = require("../app/components/evidence-chain-panel.tsx");
@@ -29,6 +29,11 @@ const { classifyClaimOption } = require("../claim-classification.ts");
 const oauthToken = `header.${Buffer.from(JSON.stringify({ amr: [{ method: "oauth" }] })).toString("base64url")}.signature`;
 const passwordToken = `header.${Buffer.from(JSON.stringify({ amr: [{ method: "password" }] })).toString("base64url")}.signature`;
 const cartProps = { selectedSubmissionClaims: [], onRemoveClaim() {}, onAddClaims() {}, onRemoveClaims() {} };
+const claimAccessRow = (target) => {
+  const url = new URL(target);
+  return url.pathname === "/rest/v1/claim_submissions" && url.searchParams.get("select") === "id"
+    ? Response.json([{ id: url.searchParams.get("id").slice(3) }]) : null;
+};
 
 test("claim classification routes whole food, lifestyle, function and verified nutrients by product", () => {
   const mango = { variety: "Mango", serving_size: null, calories: null, total_fat_g: null, total_sugars_g: null,
@@ -232,6 +237,7 @@ test("existing dossier titles summarize saved Path A once and preserve the dossi
       savedTrack = { ...savedTrack, path_a_title: body.p_title };
       return Response.json(true);
     }
+    if (claimAccessRow(target)) return claimAccessRow(target);
     if (target.includes("/rest/v1/claim_submissions")) return Response.json([{ status: "completed", dual_track: savedTrack }]);
     if (target.includes(":generateContent")) {
       generated += 1;
@@ -309,6 +315,7 @@ test("Google users without team membership can submit a screened review package"
     const target = String(url);
     if (target.includes("/auth/v1/user")) return Response.json({ email: "r@balanceofnature.com", email_confirmed_at: "yes", app_metadata: { provider: "google", providers: ["google"] } });
     if (target.includes("/review_team_memberships?")) return Response.json([]);
+    if (claimAccessRow(target)) return claimAccessRow(target);
     if (target.includes("/claim_submissions?")) return Response.json([{ status: "completed", proposed_claim: "Supports digestion", product: "Fruits", ai_evaluation: "Substantiation Risk: Moderate", supporting_study: null, dual_track: null }]);
     if (target.includes("/prototype_claim_graphs?")) return Response.json([]);
     if (target.includes(":generateContent")) {
@@ -358,6 +365,7 @@ test("Ivy flags redlined wording and withholds unsafe Path C suggestions", async
   global.fetch = async (url, init = {}) => {
     const target = String(url);
     if (target.includes("/auth/v1/user")) return Response.json({ email: "r@balanceofnature.com", email_confirmed_at: "yes", app_metadata: { provider: "google", providers: ["google"] } });
+    if (claimAccessRow(target)) return claimAccessRow(target);
     if (target.includes("/rest/v1/claim_submissions?")) return Response.json([{ proposed_claim: "A daily routine", product: "Fruits", status: "completed" }]);
     if (target.includes("/prototype_claim_graphs?")) return Response.json([]);
     if (target.includes(":generateContent")) {
@@ -408,6 +416,7 @@ test("dossier chat retries incomplete Path C suggestions and exposes three selec
   global.fetch = async (url, init = {}) => {
     const target = String(url);
     if (target.includes("/auth/v1/user")) return Response.json({ email: "r@balanceofnature.com", email_confirmed_at: "yes", app_metadata: { provider: "google", providers: ["google"] } });
+    if (claimAccessRow(target)) return claimAccessRow(target);
     if (target.includes("/rest/v1/claim_submissions?")) return Response.json([{ proposed_claim: "Supports energy", product: "Fruits", status: "completed" }]);
     if (target.includes("/prototype_claim_graphs?")) return Response.json([]);
     if (target.includes(":generateContent")) {
@@ -444,6 +453,7 @@ test("dossier chat withholds unverified label claims and stock wording", async (
   global.fetch = async (url, init = {}) => {
     const target = String(url);
     if (target.includes("/auth/v1/user")) return Response.json({ email: "r@balanceofnature.com", email_confirmed_at: "yes", app_metadata: { provider: "google", providers: ["google"] } });
+    if (claimAccessRow(target)) return claimAccessRow(target);
     if (target.includes("/rest/v1/claim_submissions?")) return Response.json([{ proposed_claim: "Supports energy", product: "Fruits", status: "completed" }]);
     if (target.includes("/prototype_claim_graphs?")) return Response.json([]);
     if (target.includes(":generateContent")) {
@@ -483,6 +493,7 @@ test("dossier chat screens suggestions against the saved selected-label extracti
   global.fetch = async (url, init = {}) => {
     const target = String(url);
     if (target.includes("/auth/v1/user")) return Response.json({ email: "r@balanceofnature.com", email_confirmed_at: "yes", app_metadata: { provider: "google", providers: ["google"] } });
+    if (claimAccessRow(target)) return claimAccessRow(target);
     if (target.includes("/rest/v1/claim_submissions?")) return Response.json([{ proposed_claim: "Supports energy", product: "Fruits", status: "completed", dual_track: { marketing_context: "Busy afternoons" } }]);
     if (target.includes("/prototype_claim_graphs?")) return Response.json(target.includes("select=status") ? [{ status: "completed", run_id: runId }] : []);
     if (target.includes("/prototype_graph_nodes?")) return Response.json(graph.nodes.map((node) => ({ ...node, review_status: "unverified" })));
@@ -527,6 +538,7 @@ test("Path C repairs only failed options twice, then uses a disclosed safe fallb
   global.fetch = async (url, init = {}) => {
     const target = String(url);
     if (target.includes("/auth/v1/user")) return Response.json({ email: "r@balanceofnature.com", email_confirmed_at: "yes", app_metadata: { provider: "google", providers: ["google"] } });
+    if (claimAccessRow(target)) return claimAccessRow(target);
     if (target.includes("/rest/v1/claim_submissions?")) return Response.json([{ proposed_claim: "Supports energy", product: "Fruits", status: "completed" }]);
     if (target.includes("/prototype_claim_graphs?")) return Response.json([]);
     if (target.includes(":generateContent")) {
@@ -578,6 +590,7 @@ for (const product of ["Fruits & Veggies", "Fruits", "Veggies", "Fiber & Spice"]
   global.fetch = async (url) => {
     const target = String(url);
     if (target.includes("/auth/v1/user")) return Response.json({ email: "r@balanceofnature.com", email_confirmed_at: "yes", app_metadata: { provider: "google", providers: ["google"] } });
+    if (claimAccessRow(target)) return claimAccessRow(target);
     if (target.includes("/rest/v1/claim_submissions?")) return Response.json([{ proposed_claim: "Supports energy", product, status: "completed" }]);
     if (target.includes("/prototype_claim_graphs?")) return Response.json([]);
     if (target.includes(":generateContent")) return new Response("Temporarily unavailable", { status: 503 });
@@ -603,6 +616,47 @@ test("reviewer allowlist uses exact email or exact domain", () => {
   assert.equal(isAllowedReviewer("person@gmail.com", undefined, undefined), false);
   assert.equal(isAllowedReviewer("person@gmail.com", undefined, " Other@example.com, Person@Gmail.com "), true);
   assert.equal(isAllowedReviewer("person@sub.balanceofnature.com", undefined, undefined), false);
+});
+
+test("dossier endpoints enforce caller-scoped access before service-role reads or writes", async () => {
+  const originalFetch = global.fetch;
+  const id = "11111111-1111-4111-8111-111111111111";
+  const runId = "22222222-2222-4222-8222-222222222222";
+  let visible = false;
+  const calls = [];
+  global.fetch = async (url, init = {}) => {
+    const target = String(url);
+    calls.push({ target, init });
+    if (target.includes("/auth/v1/user")) return Response.json({ email: "r@balanceofnature.com", email_confirmed_at: "yes", app_metadata: { provider: "google", providers: ["google"] } });
+    if (target.includes("/review_team_memberships?")) return Response.json([]);
+    if (target.includes("/prototype_claim_graphs?") && target.includes("run_id=")) return Response.json([{ submission_id: id }]);
+    if (target.includes("/claim_submissions?") && new URL(target).searchParams.get("select") === "id") {
+      assert.equal(init.headers.authorization, `Bearer ${oauthToken}`);
+      return Response.json(visible ? [{ id }] : []);
+    }
+    throw new Error(`Unexpected privileged request: ${target}`);
+  };
+  const env = { SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "service", GEMINI_API_KEY: "test" };
+  const request = (path, body) => new Request(`https://portal.test${path}`, {
+    method: body ? "POST" : "GET", headers: { authorization: `Bearer ${oauthToken}`, "content-type": "application/json" },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  try {
+    for (const [path, body] of [
+      ["/api/claim-title", { submissionId: id }],
+      ["/api/chat", { submissionId: id, messages: [{ role: "user", content: "Review this" }] }],
+      [`/api/prototype/graphs?submissionId=${id}`, null],
+      ["/api/prototype/graphs", { submissionId: id }],
+      ["/api/prototype/review", { runId, targetId: id, targetType: "edge", decision: "approved" }],
+      ["/api/review-package", { requestId: runId, submissionId: id, name: "Alex", department: "Marketing", channel: "Web", rawInput: "", variations: [{ path: "C", copy: "A draft" }] }],
+    ]) {
+      const result = await worker.fetch(request(path, body), env, { waitUntil() {} });
+      assert.equal(result.status, 404, path);
+    }
+    assert.ok(!calls.some(({ target }) => target.includes("/rpc/prototype_review_graph_item") || target.includes("/rpc/create_review_package")));
+    visible = true;
+    assert.equal(await verifyClaimAccess(request("/"), env, id), null);
+  } finally { global.fetch = originalFetch; }
 });
 
 test("label discovery only accepts official HTTPS facts images", () => {
@@ -1015,6 +1069,7 @@ test("follow-up uses authorized saved dossier, graph, reviews and both study tra
     const target = String(url);
     calls.push({ target, init });
     if (target.includes("/auth/v1/user")) return Response.json({ email: "r@balanceofnature.com", email_confirmed_at: "yes", app_metadata: { provider: "google", providers: ["google"] } });
+    if (claimAccessRow(target)) return claimAccessRow(target);
     if (target.includes("/rest/v1/claim_submissions?")) return Response.json([{
       proposed_claim: "Supports digestion", product: "Fiber & Spice", status: "completed",
       ai_evaluation: "Proprietary blend requires dose review.", supporting_study: "Ginger trial at 50 mg.",
@@ -1095,6 +1150,8 @@ test("review API checks Google identity and writes verified email, not user-supp
       email: "Reviewer@balanceofnature.com", email_confirmed_at: "2026-01-01T00:00:00Z",
       app_metadata: { provider: "google", providers: ["google"] },
     });
+    if (String(url).includes("/rest/v1/prototype_claim_graphs")) return Response.json([{ submission_id: "11111111-1111-4111-8111-111111111111" }]);
+    if (claimAccessRow(String(url))) return claimAccessRow(String(url));
     if (String(url).includes("/rest/v1/prototype_graph_edges")) return Response.json([{ relation_type: "TESTED_INGREDIENT" }]);
     return new Response(null, { status: 204 });
   };
@@ -1112,7 +1169,7 @@ test("review API checks Google identity and writes verified email, not user-supp
     assert.equal(result.status, 200);
     assert.equal(calls[0].init.headers.authorization, `Bearer ${oauthToken}`);
     assert.equal(calls[0].init.headers.apikey, "test-service-key");
-    const body = JSON.parse(calls[2].init.body);
+    const body = JSON.parse(calls.find((call) => call.url.includes("/rpc/prototype_review_graph_item")).init.body);
     assert.equal(body.p_reviewer_email, "reviewer@balanceofnature.com");
     assert.equal(body.p_target_id, targetId);
   } finally { global.fetch = originalFetch; }
@@ -1126,6 +1183,8 @@ test("review API rejects non-substantiation edges and nodes", async () => {
     if (String(url).includes("/auth/v1/user")) return Response.json({
       email: "r@balanceofnature.com", email_confirmed_at: "yes", app_metadata: { provider: "google", providers: ["google"] },
     });
+    if (String(url).includes("/rest/v1/prototype_claim_graphs")) return Response.json([{ submission_id: "11111111-1111-4111-8111-111111111111" }]);
+    if (claimAccessRow(String(url))) return claimAccessRow(String(url));
     return Response.json([{ relation_type: "HAS_LABEL_INGREDIENT" }]);
   };
   try {
@@ -1828,6 +1887,7 @@ test("retry uses the saved dossier studies instead of a new search", async () =>
     if (target.includes("/auth/v1/user")) return Response.json({
       email: "r@balanceofnature.com", email_confirmed_at: "yes", app_metadata: { provider: "google", providers: ["google"] },
     });
+    if (claimAccessRow(target)) return claimAccessRow(target);
     if (target.includes("/rest/v1/claim_submissions")) return Response.json([{
       proposed_claim: "Ginger for the pantry",
       dual_track: { path_c: { copy: "Ginger for the pantry", why: "Verify label." },
@@ -1905,6 +1965,7 @@ test("legacy dossier regeneration retains its cited studies even when the new se
     if (target.includes("/auth/v1/user")) return Response.json({
       email: "r@balanceofnature.com", email_confirmed_at: "yes", app_metadata: { provider: "google", providers: ["google"] },
     });
+    if (claimAccessRow(target)) return claimAccessRow(target);
     if (target.includes("/rest/v1/claim_submissions")) return Response.json([{
       proposed_claim: "Supports comfort", supporting_study: "Study: Original study\nSource: https://example.test/original",
       ai_evaluation: "Clinical Outcomes: improved comfort",
