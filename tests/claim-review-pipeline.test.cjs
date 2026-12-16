@@ -16,6 +16,7 @@ const { REVIEW_HEADERS } = require("../review-package.ts");
 const { DossierContent } = require("../app/components/print-dossier.tsx");
 const ReviewWorkspace = require("../app/components/review-workspace.tsx").default;
 const RecentClaimsSidebar = require("../app/components/recent-claims-sidebar.tsx").default;
+const { default: SubmittedClaimsSidebar, claimProgress } = require("../app/components/submitted-claims-sidebar.tsx");
 const { WorkspaceNavigation, ClaimsGuide } = require("../app/components/workspace-navigation.tsx");
 const React = require("react");
 const { renderToStaticMarkup } = require("react-dom/server");
@@ -36,6 +37,43 @@ const item = { id: itemId, package_id: packageId, item_code: "CLM-1-C1", path_ty
   assigned_team: "Compliance", proposed_copy: "Fruit-powder supplements", status: "compliance_review",
   stage_entered_at: stage, review_token: reviewToken, created_at: stage };
 const env = { SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test", SHEET_REVIEW_WEBHOOK_SECRET: "secret" };
+
+test("submitted claim progress reflects each path and stage", () => {
+  for (const [status, a, c] of [
+    ["draft", 15, 20], ["rd_review", 35, null], ["compliance_review", 60, 50],
+    ["ia_review", 85, 80], ["revisions_requested", 50, 50], ["approved", 100, 100],
+    ["rejected", null, null],
+  ]) {
+    assert.equal(claimProgress(status, "Path A").percent, a, `${status} Path A`);
+    assert.equal(claimProgress(status, "Path C").percent, c, `${status} Path C`);
+  }
+  assert.deepEqual(claimProgress("unknown", "Path A"), { label: "Unknown stage", percent: null });
+});
+
+test("submitted claims sidebar renders progress and locates the selected card", () => {
+  const calls = [];
+  const props = { claims: [{ id: "one", item_code: "CLM-3-A1", proposed_copy: "A fruit claim",
+    sku: "Fruits & Veggies", status: "revisions_requested", path_type: "Path A" }],
+    loading: false, error: "", isOpen: true, canLocate: true,
+    onToggle: () => calls.push("toggle"), onLocate: (id) => calls.push(id), onRetry: () => calls.push("retry") };
+  const html = renderToStaticMarkup(React.createElement(SubmittedClaimsSidebar, props));
+  for (const text of ["My Submitted Claims", "CLM-3-A1", "A fruit claim", "Fruits &amp; Veggies", "Revisions Requested",
+    'aria-valuenow="50"', "50%", "is-revision"]) assert.ok(html.includes(text), text);
+  const buttons = [];
+  const visit = (node) => {
+    if (!React.isValidElement(node)) return;
+    if (node.type === "button") buttons.push(node);
+    React.Children.forEach(node.props.children, visit);
+  };
+  visit(SubmittedClaimsSidebar(props));
+  buttons.forEach((button) => button.props.onClick());
+  assert.deepEqual(calls, ["toggle", "one"]);
+  const collapsed = renderToStaticMarkup(React.createElement(SubmittedClaimsSidebar, { ...props, isOpen: false }));
+  assert.match(collapsed, /aria-expanded="false"/);
+  const failed = renderToStaticMarkup(React.createElement(SubmittedClaimsSidebar, { ...props, error: "Could not load claims." }));
+  assert.match(failed, /role="alert"/);
+  assert.doesNotMatch(failed, /CLM-3-A1/);
+});
 
 test("workspace navigation exposes the current section and switches each view", () => {
   const selected = [];

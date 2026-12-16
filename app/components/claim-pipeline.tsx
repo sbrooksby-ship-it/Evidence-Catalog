@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, ArrowRight, Clock, Hourglass, Inbox, Lock, RefreshCw, Search, X } from "lucide-react";
 import ReviewWorkspace, { type ReviewDetail } from "./review-workspace";
+import SubmittedClaimsSidebar from "./submitted-claims-sidebar";
 
 type Item = { id: string; package_id: string; item_code: string; path_type: "Path A" | "Path C"; assigned_team: "R&D" | "Compliance" | "IA" | "Submitter"; proposed_copy: string; status: string; stage_entered_at: string };
 type Team = "R&D" | "Compliance" | "IA";
@@ -50,11 +51,48 @@ export default function ClaimPipeline({ headers, onClose, view, initialItemId }:
   const [routing, setRouting] = useState<string | null>(null);
   const [dragging, setDragging] = useState<Item | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [mine, setMine] = useState<Data | null>(null);
+  const [mineLoading, setMineLoading] = useState(false);
+  const [mineError, setMineError] = useState("");
+  const [located, setLocated] = useState<{ id: string; sequence: number } | null>(null);
   const listRequest = useRef(0);
   const detailRequest = useRef(0);
+  const mineRequest = useRef(0);
+
+  async function loadMine() {
+    const request = ++mineRequest.current;
+    setMineLoading(true);
+    setMineError("");
+    try {
+      let offset = 0;
+      let result: Data | null = null;
+      for (;;) {
+        const incoming = await responseJson(await fetch(`/api/claim-pipeline?offset=${offset}&scope=mine`, { headers: await headers() })) as Data;
+        if (request !== mineRequest.current) return;
+        if (result) {
+          const previous: Data = result;
+          result = { ...incoming, items: [...previous.items, ...incoming.items],
+            packages: [...previous.packages, ...incoming.packages.filter((entry) => !previous.packages.some((pkg) => pkg.id === entry.id))],
+            pendingSync: [...previous.pendingSync, ...incoming.pendingSync] };
+        } else {
+          result = incoming;
+        }
+        if (incoming.nextOffset === null) break;
+        if (!Number.isInteger(incoming.nextOffset) || incoming.nextOffset <= offset) throw new Error("Invalid page returned for your submitted claims.");
+        offset = incoming.nextOffset;
+      }
+      setMine(result);
+    } catch (reason) {
+      if (request === mineRequest.current) setMineError(reason instanceof Error ? reason.message : "Could not load your submitted claims.");
+    } finally {
+      if (request === mineRequest.current) setMineLoading(false);
+    }
+  }
 
   async function load(offset = 0, selectedScope = scope) {
     const request = ++listRequest.current;
+    if (offset === 0 && view === "board") void loadMine();
     try {
       const incoming = await responseJson(await fetch(`/api/claim-pipeline?offset=${offset}&scope=${selectedScope}`, { headers: await headers() })) as Data;
       if (request !== listRequest.current) return;
@@ -74,7 +112,7 @@ export default function ClaimPipeline({ headers, onClose, view, initialItemId }:
     void load();
     if (initialItemId) void open(initialItemId);
     const timer = window.setInterval(() => setNow(Date.now()), 60_000);
-    return () => window.clearInterval(timer);
+    return () => { window.clearInterval(timer); ++listRequest.current; ++mineRequest.current; ++detailRequest.current; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -145,10 +183,22 @@ export default function ClaimPipeline({ headers, onClose, view, initialItemId }:
   const waiting = (item: Item) => now - Date.parse(item.stage_entered_at);
   const oldest = needsAll.length ? Math.max(...needsAll.map(waiting)) : 0;
   const nextId = detail ? (() => { const list = queueBase.filter(tabs.needs).sort((a, b) => Date.parse(a.stage_entered_at) - Date.parse(b.stage_entered_at)); return list.find((item) => item.id !== detail.item.id)?.id; })() : undefined;
-  const visible = data?.items.filter((item) => !packageFilter || item.package_id === packageFilter) ?? [];
+  const locatedItem = located ? mine?.items.find((item) => item.id === located.id) : undefined;
+  const boardItems = data ? [...data.items, ...(locatedItem && !data.items.some((item) => item.id === locatedItem.id) ? [locatedItem] : [])] : [];
+  const visible = boardItems.filter((item) => !packageFilter || item.package_id === packageFilter);
+  const boardPackages = [...(data?.packages ?? []), ...(mine?.packages ?? []).filter((pkg) => !data?.packages.some((entry) => entry.id === pkg.id))];
+  useEffect(() => {
+    if (!located || !data) return;
+    const frame = window.requestAnimationFrame(() => {
+      const card = document.getElementById(`pipeline-card-${located.id}`);
+      card?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center", inline: "center" });
+      card?.querySelector<HTMLButtonElement>(".cp-card-open")?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [located, data, rejected, packageFilter]);
   const displayColumns: Array<readonly [string, string]> = rejected ? [...columns, ["rejected", "Rejected"]] : [...columns];
   return <section className="cp-panel">
-    <header className="cp-header"><div><p className="cp-eyebrow">CLAIMS PORTAL <span>/</span> WORKFLOW</p><h2>{view === "queue" ? "Review Queue" : "Claim Pipeline"}<span>.</span></h2><p>{view === "queue" ? "Claims waiting on your team, oldest first." : "From first look to final sign-off, all in one place."}</p></div>
+    <header className="cp-header"><div><p className="cp-eyebrow">CLAIMS PORTAL <span>/</span> WORKFLOW</p><h2>{view === "queue" ? "Review Queue" : "Claims Pipeline"}<span>.</span></h2><p>{view === "queue" ? "Claims waiting on your team, oldest first." : "From first look to final sign-off, all in one place."}</p></div>
       <div className="cp-header-actions">{data?.teams.includes("Admin") && <div className="cp-segment" aria-label="Claim visibility">{(["mine", "all"] as const).map((value) => <button key={value} type="button" aria-pressed={scope === value} onClick={() => { setScope(value); setPackageFilter(null); setDetail(null); setData(null); void load(0, value); }}>{value === "mine" ? "My Claims" : "All Claims"}</button>)}</div>}
         <button type="button" className="cp-button" onClick={() => void load()}><RefreshCw size={15} /> Refresh</button><button type="button" className="cp-button" onClick={onClose}><X size={15} /> Close</button></div></header>
     <div className="cp-controls"><div className="cp-controls-left"><label className="cp-check"><input type="checkbox" checked={rejected} onChange={(event) => setRejected(event.target.checked)} /> Show rejected</label>
@@ -172,7 +222,20 @@ export default function ClaimPipeline({ headers, onClose, view, initialItemId }:
           <div className="rq-side"><span className={`rw-status is-${item.status}`}>{item.status.replaceAll("_", " ")}</span><span className={`cp-age ${elapsed.color || (now - Date.parse(item.stage_entered_at) >= 86_400_000 ? "is-warm" : "")}`}>{elapsed.text} in stage</span>
             <button type="button" className={actionable ? "rq-open is-primary" : "rq-open"} onClick={() => void open(item.id)}>{actionable ? "Review" : "View"} <ArrowRight size={13} /></button></div></article>; })}
         {!queue.length && <div className="rq-empty"><Inbox size={22} /><strong>{tab === "needs" ? "Nothing is waiting on you" : "No claims match"}</strong><span>{tab === "needs" ? "New R&D and Compliance submissions will appear here, oldest first." : "Try another tab, path or search."}</span></div>}</div></div>}
-    <div className="cp-board" hidden={view !== "board"}>{displayColumns.map(([status, title], stageIndex) => { const items = visible.filter((item) => item.status === status); const droppable = Boolean(isAdmin && dragging && dragging.status !== status && status !== "rejected" && (status !== "rd_review" || dragging.path_type === "Path A"));
+    {view === "board" && <div className={`cp-board-layout${sidebarOpen ? "" : " is-collapsed"}`}>
+      <SubmittedClaimsSidebar claims={(mine?.items ?? []).map((item) => ({
+        ...item, sku: mine?.packages.find((pkg) => pkg.id === item.package_id)?.sku ?? "SKU unavailable",
+      }))} loading={mineLoading} error={mineError} isOpen={sidebarOpen} canLocate={Boolean(data)}
+        onToggle={() => setSidebarOpen((open) => !open)} onRetry={() => void loadMine()}
+        onLocate={(id) => {
+          const item = mine?.items.find((entry) => entry.id === id);
+          if (!item) return;
+          setPackageFilter(null);
+          setDetail(null);
+          if (item.status === "rejected") setRejected(true);
+          setLocated((current) => ({ id, sequence: (current?.sequence ?? 0) + 1 }));
+        }} />
+      <div className="cp-board">{displayColumns.map(([status, title], stageIndex) => { const items = visible.filter((item) => item.status === status); const droppable = Boolean(isAdmin && dragging && dragging.status !== status && status !== "rejected" && (status !== "rd_review" || dragging.path_type === "Path A"));
       return <div className={`cp-lane${items.length && status !== "rejected" ? " is-active" : ""}${stageIndex === 0 ? " is-first" : ""}${status === "approved" ? " is-last" : ""}`} key={status}>
       {status !== "rejected" && <div className="cp-pipe" aria-hidden="true">
         <span className="cp-pipe-label"><b>{String(stageIndex + 1).padStart(2, "0")}</b>{title}</span>
@@ -183,9 +246,9 @@ export default function ClaimPipeline({ headers, onClose, view, initialItemId }:
         onDragOver={droppable ? (event) => { event.preventDefault(); setDropTarget(status); } : undefined} onDragLeave={() => setDropTarget((current) => current === status ? null : current)}
         onDrop={droppable ? (event) => { event.preventDefault(); void move(dragging as Item, status); } : undefined}>
       <h3><span><i /> {title}</span><b>{items.length}</b></h3>
-      {items.map((item) => { const pkg = data?.packages.find((entry) => entry.id === item.package_id); const elapsed = age(item.stage_entered_at, now); const pending = data?.pendingSync.some((job) => job.claim_item_id === item.id || job.package_id === item.package_id);
+      {items.map((item) => { const pkg = boardPackages.find((entry) => entry.id === item.package_id); const elapsed = age(item.stage_entered_at, now); const pending = [...(data?.pendingSync ?? []), ...(mine?.pendingSync ?? [])].some((job) => job.claim_item_id === item.id || job.package_id === item.package_id);
         const draggable = isAdmin && item.status !== "rejected" && routing !== item.id;
-        return <article style={skuStyle(pkg?.sku)} className={`cp-card${draggable ? " is-draggable" : ""}${dragging?.id === item.id ? " is-dragging" : ""}`} key={item.id} draggable={draggable}
+        return <article id={`pipeline-card-${item.id}`} style={skuStyle(pkg?.sku)} className={`cp-card${located?.id === item.id ? " is-located" : ""}${draggable ? " is-draggable" : ""}${dragging?.id === item.id ? " is-dragging" : ""}`} key={item.id} draggable={draggable}
           onDragStart={draggable ? (event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", item.id); setDragging(item); } : undefined}
           onDragEnd={() => { setDragging(null); setDropTarget(null); }}><button type="button" className="cp-card-open" onClick={() => void open(item.id)}>
           <span className="cp-card-top"><strong>{item.item_code}</strong><span className="cp-sku" style={skuStyle(pkg?.sku)}>{pkg?.sku ?? "SKU unavailable"}</span><span className={`cp-path ${item.path_type === "Path A" ? "is-a" : "is-c"}`}>{item.path_type.replace("Path ", "Path ")}</span><span className={`cp-age ${elapsed.color}`}>{elapsed.text}</span></span>
@@ -195,6 +258,7 @@ export default function ClaimPipeline({ headers, onClose, view, initialItemId }:
             <option value="">{routing === item.id ? "Routing…" : "Choose team…"}</option>
             {item.path_type === "Path A" && <option value="R&D">Route to R&D</option>}<option value="Compliance">Route to Compliance</option><option value="IA">Route to IA</option></select></label>}</article>;
       })}</section></div>; })}</div>
+    </div>}
     {data?.nextOffset !== null && data?.nextOffset !== undefined && <button className="cp-button" type="button" onClick={() => void load(data.nextOffset ?? 0)}>Load more</button>}
     {detail && <ReviewWorkspace data={detail} busy={busy} error={error} onNext={nextId ? () => void open(nextId) : undefined} onBack={() => { ++detailRequest.current; setDetail(null); setError(""); }} onSibling={(id) => void open(id)} substantiation={substantiation}
       onDecision={detail.item.review_token && detail.item.status !== "draft" ? (decision, copy, notes, requestId) => action("review", { decision, revised_copy: copy, feedback_notes: notes, request_id: requestId }) : undefined}

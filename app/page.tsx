@@ -7,9 +7,11 @@ import {
   Activity,
   AlertCircle,
   ArrowLeft,
+  ArrowUp,
   Beaker,
   CheckCircle2,
   Clock,
+  ChevronDown,
   FileCheck2,
   FileText,
   Leaf,
@@ -292,6 +294,8 @@ export default function MarketingWorkspace() {
   const [threadMessages, setThreadMessages] = useState<ClaimChatMessage[]>([]);
   const [threadInput, setThreadInput] = useState("");
   const [threadSending, setThreadSending] = useState(false);
+  const [ivyExpanded, setIvyExpanded] = useState(false);
+  const [ivyPillInput, setIvyPillInput] = useState("");
   const [rdPortalOpen, setRdPortalOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [signedInEmail, setSignedInEmail] = useState("");
@@ -871,6 +875,8 @@ export default function MarketingWorkspace() {
     if (changed) {
       setThreadMessages([]);
       setThreadInput("");
+      setIvyPillInput("");
+      setIvyExpanded(false);
     }
     if (threadId !== "main") {
       changeWorkspaceTab("dossier");
@@ -1152,7 +1158,7 @@ export default function MarketingWorkspace() {
         <div className="stage-brand"><span><Leaf aria-hidden="true" /></span><div><strong>Claims Portal</strong><small>Ivy Evergreen</small></div></div>
         <nav className="stage-switcher" aria-label="Workspace navigation">
           <button type="button" className={started && !pipelineOpen ? "is-active" : ""} onClick={() => { setPipelineOpen(false); changeWorkspaceTab("workshop"); setStarted(true); }} aria-current={started && !pipelineOpen ? "page" : undefined}>Workspace</button>
-          <button type="button" className={started && pipelineOpen && pipelineView === "board" ? "is-active" : ""} onClick={() => { setPipelineItemId(undefined); setPipelineView("board"); setPipelineOpen(true); setStarted(true); }} aria-current={started && pipelineOpen && pipelineView === "board" ? "page" : undefined}>Claim Pipeline</button>
+          <button type="button" className={started && pipelineOpen && pipelineView === "board" ? "is-active" : ""} onClick={() => { setPipelineItemId(undefined); setPipelineView("board"); setPipelineOpen(true); setStarted(true); }} aria-current={started && pipelineOpen && pipelineView === "board" ? "page" : undefined}>Claims Pipeline</button>
           {reviewAccess && <button type="button" className={started && pipelineOpen && pipelineView === "queue" ? "is-active" : ""} onClick={() => { setPipelineItemId(undefined); setPipelineView("queue"); setPipelineOpen(true); setStarted(true); }} aria-current={started && pipelineOpen && pipelineView === "queue" ? "page" : undefined}>Review Queue</button>}
         </nav>
         <button className="stage-account" type="button" onClick={() => void toggleGoogleSignIn()} title={signedInEmail}>
@@ -1411,8 +1417,8 @@ export default function MarketingWorkspace() {
               {selectedClaim.status === "completed"
                 ? <ReviewPackageForm key={selectedClaim.id} defaultName={signedInName} defaultDepartment={teams.find((team) => team !== "Admin") ?? ""} submissionId={selectedClaim.id} track={selectedClaim.dual_track} product={selectedClaim.product} storedFacts={selectedFacts} headers={authenticatedHeaders} selectedSubmissionClaims={selectedSubmissionClaims} onRemoveClaim={(copy) => removeCartClaims([copy])} onAddClaims={addCartClaims} onRemoveClaims={removeCartClaims} />
                 : <div className="fd-review-package"><h4>Send Submission Form</h4><p>{selectedClaim.status === "failed" ? "The dossier could not be completed. Retry the study search before sending it for review." : "The dossier is still being prepared. Review options will appear here when the results are ready."}</p></div>}
-              <div className="fd-dossier-chat">
-                <div className="fd-dossier-chat-heading"><h4><MessageSquare aria-hidden="true" /> Refine with Ivy</h4><span className="fd-chat-count">{threadMessages.length} {threadMessages.length === 1 ? "message" : "messages"}</span></div>
+              {ivyExpanded && <div className="fd-dossier-chat fd-dossier-chat-is-expanded">
+                <div className="fd-dossier-chat-heading"><h4><MessageSquare aria-hidden="true" /> Refine with Ivy</h4><div className="fd-dossier-chat-actions"><span className="fd-chat-count">{threadMessages.length} {threadMessages.length === 1 ? "message" : "messages"}</span><button type="button" className="fd-chat-minimize" aria-label="Minimize Refine with Ivy" onClick={() => setIvyExpanded(false)}><ChevronDown aria-hidden="true" /></button></div></div>
                 <div className="fd-dossier-chat-log" role="log" aria-live="polite" aria-label="Claim audit discussion">
                   {threadMessages.length === 0 && <p className="fd-thread-empty">Ask the Claims Researcher to clarify a finding or suggest a revision.</p>}
                   {threadMessages.map((message) => {
@@ -1435,10 +1441,30 @@ export default function MarketingWorkspace() {
                   {[
                     ["Suggest 3 Path C options", "Please suggest three distinct Path C options for this dossier, following the Path C wording rules and using only known product facts."],
                     ["Make copy more conversational", "Please make the current copy more conversational while keeping it compliant and supported by the dossier."],
-                    ["Check capsule label fit", "Please check whether this copy fits the capsule label and known product facts, and flag anything that does not."],
                   ].map(([label, prompt]) => <button className="fd-path-c-request" type="button" key={label} disabled={threadSending || !supabase || selectedClaim.status !== "completed"} onClick={() => void sendThreadTurn(prompt)}>{label}</button>)}
                 </div>
-              </div>
+              </div>}
+              {!ivyExpanded && <form className="fd-ivy-floating-pill" onClick={(event) => {
+                const target = event.target as HTMLElement;
+                if (!target.closest("input") && !target.closest("button")) setIvyExpanded(true);
+              }} onSubmit={async (event) => {
+                event.preventDefault();
+                const prompt = ivyPillInput.trim();
+                if (!prompt) {
+                  setIvyExpanded(true);
+                  return;
+                }
+                setThreadInput(prompt);
+                setIvyExpanded(true);
+                setIvyPillInput("");
+                await sendThreadTurn(prompt, true);
+              }}>
+                <Sparkles className="fd-ivy-floating-icon" aria-hidden="true" />
+                <label className="fd-sr-only" htmlFor="ivy-floating-input">Ask Ivy to refine a claim</label>
+                <input id="ivy-floating-input" value={ivyPillInput} onChange={(event) => setIvyPillInput(event.target.value)} placeholder="Ask Ivy to refine any of these claims or explore more ideas..." disabled={threadSending || !supabase || selectedClaim.status !== "completed"} />
+                {threadMessages.length > 0 && <span className="fd-ivy-message-count">{threadMessages.length} {threadMessages.length === 1 ? "message" : "messages"}</span>}
+                <button type="submit" aria-label="Send message to Ivy" disabled={threadSending || !supabase || selectedClaim.status !== "completed"}><ArrowUp aria-hidden="true" /></button>
+              </form>}
             </div>
           </div>
         </section>}

@@ -8,5 +8,7 @@ export default function SubmissionClaimButton({ copy, selected, onToggle, disabl
 }) {
   return <button className="fd-add-submission" type="button" disabled={disabled} aria-pressed={selected}
     aria-label={`${selected ? "Remove" : "Add"} ${copy} ${selected ? "from" : "to"} submission`}
-    onClick={() => onToggle(copy)}>{selected ? "✓ Added" : "+ Add to Submission"}</button>;
+    onClick={() => onToggle(copy)}>
+    {selected ? <><span>✓ Added</span><span className="fd-remove-action"> · Remove</span></> : "+ Add to Submission"}
+  </button>;
 }
