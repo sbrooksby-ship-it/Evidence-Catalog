@@ -779,6 +779,15 @@ export async function handleApprovedClaimOptions(request: Request, env: Environm
   }
 }
 
+// Embedding similarity alone flags unrelated claims, so a warning is raised only when the model confirms the same specific benefit.
+export async function confirmSimilarMatches(env: Environment, drafts: string[], matches: DuplicateMatch[]): Promise<DuplicateMatch[]> {
+  const kept = await Promise.all(matches.map(async (match, index) => {
+    if (match.kind !== "similar") return false;
+    return (await keepSameIntentClaims(env, drafts[index], [{ copy: match.copy }])).length > 0;
+  }));
+  return matches.filter((_, index) => kept[index]);
+}
+
 export async function trackSimilarClaims(env: Environment, actor: Actor, ids: string[]): Promise<string[]> {
   const result = await db(env, "rpc/track_similar_claims", { method: "POST", body: JSON.stringify({ p_email: actor.email, p_ids: ids }) });
   if (!Array.isArray(result) || !result.length || !result.every((id: unknown) => typeof id === "string" && uuid.test(id))) {

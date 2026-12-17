@@ -73,6 +73,17 @@ export type DualTrack = {
   general_search_status: "completed" | "failed" | "not_requested";
 };
 
+export function stripMarkdown(value: string): string {
+  return value
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/https?:\/\/\S+/g, " ")
+    .replace(/^\s{0,3}#{1,6}\s*/gm, "")
+    .replace(/(\*\*|__|\*|_|`|~~)/g, "")
+    .replace(/^\s*[>\-+]\s+/gm, "")
+    .replace(/\s+/g, " ").trim();
+}
+
 export function parseDualTrack(value: unknown): DualTrack | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;
@@ -109,7 +120,7 @@ export function parseDualTrack(value: unknown): DualTrack | null {
       try {
         const url = new URL(String(example.url));
         return ["http:", "https:"].includes(url.protocol) && typeof example.title === "string" && example.title.trim()
-          ? [{ url: url.toString(), title: example.title, snippet: typeof example.snippet === "string" ? example.snippet : "" }] : [];
+          ? [{ url: url.toString(), title: stripMarkdown(example.title), snippet: typeof example.snippet === "string" ? stripMarkdown(example.snippet) : "" }] : [];
       } catch { return []; }
     }).slice(0, 3);
     return [{ copy: entry.copy.trim(), examples }];

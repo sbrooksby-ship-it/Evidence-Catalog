@@ -21,6 +21,7 @@ type Props = {
   defaultName?: string;
   defaultDepartment?: string;
   onOpenSharedClaim?: (id: string) => void;
+  onViewPipeline?: () => void;
   approvedClaims?: ApprovedClaimOption[];
 };
 
@@ -43,12 +44,13 @@ export function DuplicateClaimWarning({ product, claims, checked, onCheck, onTra
   </div>;
 }
 
-export function SubmissionFeedback({ submitted, message, screening, classify, onStartAnother, linkedOnly = false, channelApprovalCount = 0 }: {
+export function SubmissionFeedback({ submitted, message, screening, classify, onStartAnother, onViewPipeline, linkedOnly = false, channelApprovalCount = 0 }: {
   submitted: boolean;
   message: string;
   screening: Screening[];
   classify: (copy: string) => ClaimClassification;
   onStartAnother: () => void;
+  onViewPipeline?: () => void;
   linkedOnly?: boolean;
   channelApprovalCount?: number;
 }) {
@@ -56,6 +58,10 @@ export function SubmissionFeedback({ submitted, message, screening, classify, on
     <p role="status">{linkedOnly ? "Linked to the existing claim." : channelApprovalCount > 0
       ? "Sent to Compliance via Path C for channel approval only. Any other new claims remain drafts pending admin routing."
       : "Created as a draft, admin routing is pending."}</p>
+    {onViewPipeline && <>
+      <p className="fd-pipeline-hint">You can follow this claim as it moves through review in the Claims Pipeline.</p>
+      <button type="button" className="fd-view-pipeline" onClick={onViewPipeline}>View in Claims Pipeline →</button>
+    </>}
     <button type="button" onClick={onStartAnother}>Start another package</button>
   </>;
   return <>
@@ -75,7 +81,7 @@ function parseScreening(value: unknown): Screening[] {
   });
 }
 
-export default function ReviewPackageForm({ submissionId, track, product = null, selectedSubmissionClaims, onRemoveClaim, onAddClaims, onRemoveClaims, storedFacts, headers, defaultName = "", defaultDepartment = "", onOpenSharedClaim, approvedClaims = [] }: Props) {
+export default function ReviewPackageForm({ submissionId, track, product = null, selectedSubmissionClaims, onRemoveClaim, onAddClaims, onRemoveClaims, storedFacts, headers, defaultName = "", defaultDepartment = "", onOpenSharedClaim, onViewPipeline, approvedClaims = [] }: Props) {
   const classify = (copy: string) => ({ copy, ...classifyClaimOption({ claimText: copy, productCategory: productCategory(product), storedNutritionFacts: storedFacts ?? claimFacts(track) }) });
   const variations = selectedSubmissionClaims.map(classify);
   const optionLabels = marketingOptionLabels(track, product);
@@ -289,7 +295,7 @@ export default function ReviewPackageForm({ submissionId, track, product = null,
       <button className="fd-find-studies" type="submit" disabled={submitted || Boolean(warning && !warning.checked.every(Boolean))}>
         {busy ? "Checking and sending…" : warning ? "Confirm & Push Through" : "Send Submission Form"}</button>
     </fieldset>
-    <SubmissionFeedback submitted={submitted} message={message} screening={screening} classify={classify} linkedOnly={linkedOnly} channelApprovalCount={channelApprovalCount}
+    <SubmissionFeedback submitted={submitted} message={message} screening={screening} classify={classify} linkedOnly={linkedOnly} channelApprovalCount={channelApprovalCount} onViewPipeline={onViewPipeline}
       onStartAnother={() => { requestId.current = null; setSubmitted(false); setLinkedOnly(false); setChannelApprovalCount(0); setDuplicateWarning(null); setAdditional(""); setScreening([]); setMessage(""); }} />
   </form>;
 }

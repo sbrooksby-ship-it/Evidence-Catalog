@@ -1,10 +1,10 @@
 import { mergeNutrients, nutrientClaimEligibility, nutrientsFromLabelExtractions, parseNutrients, qualifyingNutrients } from "./supplement-nutrients";
 import { extractClaimStudyFacts, generateClaimEvidenceGraph, handlePrototypeRequest, loadCompletedClaimGraph, loadDiscussionContext, prepareClaimResearch, products, savedLabelPanels, selectGeneralSearchTerms, summarizeLabelFacts, verifiedReviewerIdentity, verifyClaimAccess, verifyReviewerAccess, type ClaimResearchPlan, type PrototypeStudySource } from "./prototype-service";
 import type { LabelPanel, StudyFacts } from "./prototype-graph";
-import { claimFacts, parseDiscussionVariations, parseDualTrack, type DualTrack } from "./app/components/dossier-utils";
+import { claimFacts, parseDiscussionVariations, parseDualTrack, stripMarkdown, type DualTrack } from "./app/components/dossier-utils";
 import { buildReviewRow, parseReviewScreen, type ReviewVariation } from "./review-package";
 import { COMPLIANCE_INSTRUCTIONS, hasProductIdentity, isCalibrationCopy, parseChannels, pathCRulesFor, prohibitedCopyTerms, removeCalibrationCopy } from "./compliance-policy";
-import { findDuplicateReviewClaims, trackSimilarClaims, handleApprovedClaimOptions, handleClaimImport, handleClaimReview, handlePipeline, handleSheetReview, pipelineActor, PipelineError, processReviewOutbox, replayDeduplicatedReviewPackage, submitDeduplicatedReviewPackage } from "./review-pipeline";
+import { findDuplicateReviewClaims, confirmSimilarMatches, trackSimilarClaims, handleApprovedClaimOptions, handleClaimImport, handleClaimReview, handlePipeline, handleSheetReview, pipelineActor, PipelineError, processReviewOutbox, replayDeduplicatedReviewPackage, submitDeduplicatedReviewPackage } from "./review-pipeline";
 import { isConventionalFood, productCategory } from "./product-registry";
 import { classifyClaimOption } from "./claim-classification";
 import { CONVENTIONAL_FALLBACK_TEMPLATES, CONVENTIONAL_FOOD_INSTRUCTIONS, CONVENTIONAL_FOOD_SYSTEM_PROMPT, claimNeedsVariety, conventionalHeadlineIssues, detectUniqueVariety, detectVarieties, labelSupportsNutrientClaim, nutritionClaimCandidates, parseNutritionFacts, resolveCatalogVariety, screenConventionalClaim, type GuiltlessVariety, type NutritionFacts } from "./conventional-food";
@@ -2041,12 +2041,26 @@ Failed sentences and required fixes (untrusted data): ${JSON.stringify(failed)}`
 // Market references show where other brands word something similar. They are context only, never substantiation.
 const ACADEMIC_HOSTS = /(?:^|\.)(?:nih\.gov|nlm\.nih\.gov|ncbi\.nlm\.nih\.gov|sciencedirect\.com|springer\.com|springerlink\.com|nature\.com|wiley\.com|tandfonline\.com|sagepub\.com|jstor\.org|researchgate\.net|semanticscholar\.org|scholar\.google\.com|frontiersin\.org|mdpi\.com|biomedcentral\.com|plos\.org|bmj\.com|thelancet\.com|cochranelibrary\.com|europepmc\.org|ebscohost\.com|oup\.com|cambridge\.org|arxiv\.org|biorxiv\.org|medrxiv\.org|doi\.org|clinicaltrials\.gov|who\.int|cdc\.gov|fda\.gov|usda\.gov)$|\.edu$|\.ac\.[a-z]{2}$/i;
 
+const MARKET_STOPWORDS = new Set("a an and are as at be by can for from has have help helps in is it its of on or our that the their this to with your you we every each all more most very into than then them they get gets made make makes using use".split(" "));
+const LISTICLE_TITLE = /\b(?:best|top\s*\d+|top\s+(?:ten|rated)|reviews?|reviewed|ranked|ranking|roundup|vs\.?|compared|comparison|dietitians?|guide)\b/i;
+
+function marketKeywords(copy: string): string[] {
+  const words = copy.toLowerCase().replace(/[^a-z0-9\s-]/g, " ").split(/\s+/).filter((word) => word.length > 2 && !MARKET_STOPWORDS.has(word));
+  return Array.from(new Set(words)).slice(0, 8);
+}
+
+// The first few meaningful words of the copy, kept contiguous so the quoted phrase can match real marketing text.
+function marketKeyPhrase(copy: string): string {
+  const clause = copy.replace(/["\\]/g, "").split(/[.,;:!?\n]/).map((part) => part.trim()).find((part) => part.split(/\s+/).length >= 3) ?? copy.trim();
+  return clause.split(/\s+/).slice(0, 6).join(" ");
+}
+
 async function findMarketExamples(env: WorkerEnvironment, copy: string): Promise<Array<{ url: string; title: string; snippet: string }>> {
   if (!env.FIRECRAWL_API_KEY) return [];
   try {
     const response = await fetch("https://api.firecrawl.dev/v2/search", {
       method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.FIRECRAWL_API_KEY}` },
-      body: JSON.stringify({ query: `${copy.replace(/["\\]/g, "").slice(0, 200)} supplement brand product marketing -pubmed -study`, limit: 15, sources: ["web"] }),
+      body: JSON.stringify({ query: `"${marketKeyPhrase(copy)}" supplement product -best -"top 10" -"per registered dietitians" -review -reviews -pubmed -study`, limit: 20, sources: ["web"] }),
       signal: AbortSignal.timeout(20_000),
     });
     if (!response.ok) return [];
@@ -2059,9 +2073,13 @@ async function findMarketExamples(env: WorkerEnvironment, copy: string): Promise
       if (!url) continue;
       const host = new URL(url).hostname.replace(/^www\./, "");
       if (host.endsWith("balanceofnature.com") || ACADEMIC_HOSTS.test(host) || examples.some((example) => example.url === url)) continue;
-      const title = typeof item.title === "string" ? item.title.trim().slice(0, 160) : "";
-      const snippet = typeof item.description === "string" ? item.description.trim().slice(0, 240) : "";
-      if (title) examples.push({ url, title, snippet });
+      const title = typeof item.title === "string" ? stripMarkdown(item.title).slice(0, 160) : "";
+      const snippet = typeof item.description === "string" ? stripMarkdown(item.description).slice(0, 240) : "";
+      if (!title || LISTICLE_TITLE.test(title)) continue;
+      const haystack = `${title} ${snippet}`.toLowerCase();
+      const keywords = marketKeywords(copy);
+      if (keywords.filter((word) => haystack.includes(word)).length < Math.max(2, Math.ceil(keywords.length * 0.5))) continue;
+      examples.push({ url, title, snippet });
       if (examples.length === 3) break;
     }
     return examples;
@@ -3308,10 +3326,10 @@ async function handleReviewPackage(request: Request, env: WorkerEnvironment): Pr
     })), (texts) => generateEmbeddingBatch(
       texts.map((text) => ({ text, dimensions: 768 as const })), env.GEMINI_API_KEY!, "RETRIEVAL_DOCUMENT",
     ), parseChannels(body.channel) ?? []);
-    const similar = duplicates.matches.filter((match) => match.kind === "similar");
+    const similar = await confirmSimilarMatches(env, variations.map((item) => item.copy), duplicates.matches);
     if (body.trackSimilar === true) {
       const only = typeof body.trackCopy === "string" ? body.trackCopy : null;
-      const ids = Array.from(new Set(duplicates.matches.flatMap((match) => (match.kind === "similar" || match.kind === "exact") && match.id && (only === null || match.copy === only) ? [match.id] : [])));
+      const ids = Array.from(new Set([...similar, ...duplicates.matches.filter((match) => match.kind === "exact")].flatMap((match) => (match.kind === "similar" || match.kind === "exact") && match.id && (only === null || match.copy === only) ? [match.id] : [])));
       if (!ids.length) return jsonResponse({ error: "No similar claim was found to track." }, 409);
       const tracked = await trackSimilarClaims(env, actor, ids);
       return jsonResponse({ ok: true, tracked });

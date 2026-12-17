@@ -89,6 +89,9 @@ test("duplicate submission requires a matching acknowledgment and links exact ma
       : Response.json({ embeddings: JSON.parse(init.body).requests.map(() => ({ values: Array(768).fill(1) })) });
     if (target.includes("/rpc/find_duplicate_review_claims")) return Response.json([{ index: 0, kind: mode,
       id: claimId, copy: "Supports digestion", status: mode === "channel_approval" ? "approved" : "rd_review" }]);
+    if (target.includes("generateContent") && String(init.body).includes("strict compliance copy editor")) {
+      return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ verdicts: [{ index: 0, same_benefit: true, shared_benefit: "supports digestion" }] }) }] } }] });
+    }
     if (target.includes("generateContent")) {
       assert.notEqual(mode, "channel_approval", "Channel-only requests must not be re-screened for claim substantiation");
       return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({

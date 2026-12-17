@@ -1582,7 +1582,7 @@ export default function MarketingWorkspace() {
               {selectedClaim.status === "completed"
                 ? <ReviewPackageForm key={selectedClaim.id} defaultName={signedInName} defaultDepartment={teams.find((team) => team !== "Admin") ?? ""} submissionId={selectedClaim.id} track={selectedClaim.dual_track} product={selectedClaim.product} storedFacts={selectedFacts} headers={authenticatedHeaders} selectedSubmissionClaims={selectedSubmissionClaims} onRemoveClaim={(copy) => removeCartClaims([copy])} onAddClaims={addCartClaims} onRemoveClaims={removeCartClaims}
                   approvedClaims={threadMessages.flatMap((message) => threadApprovedOptions[message.id] ?? [])}
-                  onOpenSharedClaim={(id) => { setPipelineView("board"); setPipelineItemId(id); setPipelineOpen(true); }} />
+                  onOpenSharedClaim={(id) => { setPipelineView("board"); setPipelineItemId(id); setPipelineOpen(true); }} onViewPipeline={() => { setPipelineView("board"); setPipelineItemId(undefined); setPipelineOpen(true); }} />
                 : <div className="fd-review-package"><h4>Send Submission Form</h4><p>{selectedClaim.status === "failed" ? "The dossier could not be completed. Retry the study search before sending it for review." : "The dossier is still being prepared. Review options will appear here when the results are ready."}</p></div>}
               <div ref={ivyPanelRef} id="ivy-refinement-panel" className="fd-ivy-expanded" hidden={!ivyExpanded}>
                 {ivyExpanded && <div className="fd-dossier-chat fd-dossier-chat-is-expanded">
