@@ -6,7 +6,7 @@ import { AlertTriangle, ArrowRight, Clock, Hourglass, Inbox, Lock, RefreshCw, Se
 import ReviewWorkspace, { type ReviewDetail } from "./review-workspace";
 import SubmittedClaimsSidebar, { claimProgress } from "./submitted-claims-sidebar";
 
-type Item = { id: string; package_id: string; item_code: string; path_type: "Path A" | "Path C"; assigned_team: "R&D" | "Compliance" | "IA" | "Submitter"; proposed_copy: string; status: string; stage_entered_at: string; is_new?: boolean };
+type Item = { id: string; package_id: string; item_code: string; path_type: "Path A" | "Path C"; assigned_team: "R&D" | "Compliance" | "IA" | "Submitter"; proposed_copy: string; status: string; stage_entered_at: string; created_at?: string; source?: string; is_new?: boolean };
 type Team = "R&D" | "Compliance" | "IA";
 type Package = { id: string; package_code: string; sku: string; submitter_name: string };
 type Data = { items: Item[]; packages: Package[]; teams: string[]; pendingSync: Array<{ claim_item_id: string | null; package_id: string; failed: boolean }>; nextOffset: number | null };
@@ -58,6 +58,10 @@ export default function ClaimPipeline({ headers, onClose, view, initialItemId }:
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState<"needs" | "flight" | "decided">("needs");
   const [pathFilter, setPathFilter] = useState<"all" | "Path A" | "Path C">("all");
+  const [boardSearch, setBoardSearch] = useState("");
+  const [boardProduct, setBoardProduct] = useState("all");
+  const [boardSource, setBoardSource] = useState<"all" | "pipeline" | "legacy_approved">("all");
+  const [columnLimit, setColumnLimit] = useState<Record<string, number>>({});
   const [sort, setSort] = useState<"oldest" | "newest">("oldest");
   const [search, setSearch] = useState("");
   const [routing, setRouting] = useState<string | null>(null);
@@ -206,8 +210,18 @@ export default function ClaimPipeline({ headers, onClose, view, initialItemId }:
   const nextId = detail ? (() => { const list = queueBase.filter(tabs.needs).sort((a, b) => Date.parse(a.stage_entered_at) - Date.parse(b.stage_entered_at)); return list.find((item) => item.id !== detail.item.id)?.id; })() : undefined;
   const locatedItem = located ? mine?.items.find((item) => item.id === located.id) : undefined;
   const boardItems = data ? [...data.items, ...(locatedItem && !data.items.some((item) => item.id === locatedItem.id) ? [locatedItem] : [])] : [];
-  const visible = boardItems.filter((item) => !packageFilter || item.package_id === packageFilter);
   const boardPackages = [...(data?.packages ?? []), ...(mine?.packages ?? []).filter((pkg) => !data?.packages.some((entry) => entry.id === pkg.id))];
+  const boardQuery = boardSearch.trim().toLowerCase();
+  const visible = boardItems.filter((item) => {
+    if (packageFilter && item.package_id !== packageFilter) return false;
+    if (pathFilter !== "all" && item.path_type !== pathFilter) return false;
+    if (boardSource !== "all" && (item.source ?? "pipeline") !== boardSource) return false;
+    const pkg = boardPackages.find((entry) => entry.id === item.package_id);
+    if (boardProduct !== "all" && pkg?.sku !== boardProduct) return false;
+    return !boardQuery || [item.proposed_copy, item.item_code, pkg?.package_code, pkg?.submitter_name].some((value) => value?.toLowerCase().includes(boardQuery));
+  });
+  const boardProducts = Array.from(new Set(boardPackages.map((pkg) => pkg.sku).filter(Boolean))).sort();
+  const PAGE_SIZE = 10;
   useEffect(() => {
     if (!located || !data) return;
     const frame = window.requestAnimationFrame(() => {
@@ -223,6 +237,12 @@ export default function ClaimPipeline({ headers, onClose, view, initialItemId }:
       <div className="cp-header-actions">{data?.teams.includes("Admin") && <div className="cp-segment" aria-label="Claim visibility">{(["mine", "all"] as const).map((value) => <button key={value} type="button" aria-pressed={scope === value} onClick={() => { setScope(value); setPackageFilter(null); setDetail(null); setData(null); void load(0, value); }}>{value === "mine" ? "My Claims" : "All Claims"}</button>)}</div>}
         <button type="button" className="cp-button" onClick={() => void load()}><RefreshCw size={15} /> Refresh</button><button type="button" className="cp-button" onClick={onClose}><X size={15} /> Close</button></div></header>
     <div className="cp-controls"><div className="cp-controls-left"><label className="cp-check"><input type="checkbox" checked={rejected} onChange={(event) => setRejected(event.target.checked)} /> Show rejected</label>
+      {view === "board" && <div className="cp-board-tools">
+        <input type="search" className="cp-board-search" placeholder="Search claim, CLM-ID, package or submitter" aria-label="Search claims" value={boardSearch} onChange={(event) => setBoardSearch(event.target.value)} />
+        <select aria-label="Filter by product" value={boardProduct} onChange={(event) => setBoardProduct(event.target.value)}><option value="all">All products</option>{boardProducts.map((sku) => <option key={sku} value={sku}>{sku}</option>)}</select>
+        <select aria-label="Filter by path" value={pathFilter} onChange={(event) => setPathFilter(event.target.value as "all" | "Path A" | "Path C")}><option value="all">All paths</option><option value="Path A">Path A</option><option value="Path C">Path C</option></select>
+        <select aria-label="Filter by source" value={boardSource} onChange={(event) => setBoardSource(event.target.value as "all" | "pipeline" | "legacy_approved")}><option value="all">All sources</option><option value="pipeline">Pipeline</option><option value="legacy_approved">Catalog / Legacy Approved</option></select>
+      </div>}
       {packageFilter && <button className="cp-filter" type="button" onClick={() => setPackageFilter(null)}>Clear package filter <X size={13} /></button>}</div>
       {Boolean(data?.pendingSync.length) && <span className="cp-sync-pill" role="status"><i /> {data?.pendingSync.some((job) => job.failed) ? "Sync retrying" : "Sync pending"}</span>}</div>
     {error && !detail && <p role="alert" className="cp-error">{error}</p>}
@@ -263,7 +283,10 @@ export default function ClaimPipeline({ headers, onClose, view, initialItemId }:
           if (item.status === "rejected") setRejected(true);
           setLocated((current) => ({ id, sequence: (current?.sequence ?? 0) + 1 }));
         }} />
-      <div className="cp-board">{displayColumns.map(([status, title], stageIndex) => { const items = visible.filter((item) => item.status === status); const droppable = Boolean(isAdmin && dragging && dragging.status !== status && status !== "rejected" && (status !== "rd_review" || dragging.path_type === "Path A"));
+      <div className="cp-board">{displayColumns.map(([status, title], stageIndex) => { const items = visible.filter((item) => item.status === status).sort((a, b) => Date.parse(b.created_at ?? b.stage_entered_at) - Date.parse(a.created_at ?? a.stage_entered_at));
+      const limit = columnLimit[status] ?? PAGE_SIZE; const shown = items.slice(0, limit);
+      const locatedHidden = located ? items.find((item) => item.id === located.id && !shown.includes(item)) : undefined; if (locatedHidden) shown.push(locatedHidden);
+      const remaining = items.length - shown.length; const droppable = Boolean(isAdmin && dragging && dragging.status !== status && status !== "rejected" && (status !== "rd_review" || dragging.path_type === "Path A"));
       return <div className={`cp-lane${items.length && status !== "rejected" ? " is-active" : ""}${stageIndex === 0 ? " is-first" : ""}${status === "approved" ? " is-last" : ""}`} key={status}>
       {status !== "rejected" && <div className="cp-pipe" aria-hidden="true">
         <span className="cp-pipe-label"><b>{String(stageIndex + 1).padStart(2, "0")}</b>{title}</span>
@@ -274,7 +297,7 @@ export default function ClaimPipeline({ headers, onClose, view, initialItemId }:
         onDragOver={droppable ? (event) => { event.preventDefault(); setDropTarget(status); } : undefined} onDragLeave={() => setDropTarget((current) => current === status ? null : current)}
         onDrop={droppable ? (event) => { event.preventDefault(); void move(dragging as Item, status); } : undefined}>
       <h3><span><i /> {title}</span><b>{items.length}</b></h3>
-      {items.map((item) => { const pkg = boardPackages.find((entry) => entry.id === item.package_id); const elapsed = age(item.stage_entered_at, now); const pending = [...(data?.pendingSync ?? []), ...(mine?.pendingSync ?? [])].some((job) => job.claim_item_id === item.id || job.package_id === item.package_id);
+      <div className="cp-column-list">{shown.map((item) => { const pkg = boardPackages.find((entry) => entry.id === item.package_id); const elapsed = age(item.stage_entered_at, now); const pending = [...(data?.pendingSync ?? []), ...(mine?.pendingSync ?? [])].some((job) => job.claim_item_id === item.id || job.package_id === item.package_id);
         const draggable = isAdmin && item.status !== "rejected" && routing !== item.id;
         return <article id={`pipeline-card-${item.id}`} style={skuStyle(pkg?.sku)} className={`cp-card${located?.id === item.id ? " is-located" : ""}${draggable ? " is-draggable" : ""}${dragging?.id === item.id ? " is-dragging" : ""}`} key={item.id} draggable={draggable}
           onDragStart={draggable ? (event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", item.id); setDragging(item); } : undefined}
@@ -285,7 +308,13 @@ export default function ClaimPipeline({ headers, onClose, view, initialItemId }:
           {isAdmin && item.status === "draft" && <label className="cp-route"><span>Route</span><select aria-label={`Route ${item.item_code}`} disabled={routing === item.id} value="" onChange={(event) => { const target = event.target.value; if (target === "R&D" || target === "Compliance" || target === "IA") void route(item, target); }}>
             <option value="">{routing === item.id ? "Routing…" : "Choose team…"}</option>
             {item.path_type === "Path A" && <option value="R&D">Route to Academic Studies</option>}<option value="Compliance">Route to Compliance</option><option value="IA">Route to IA</option></select></label>}</article>;
-      })}</section></div>; })}</div>
+      })}
+      {!items.length && (boardQuery || boardProduct !== "all" || boardSource !== "all" || pathFilter !== "all") && <p className="cp-column-empty">No matching claims</p>}</div>
+      {items.length > PAGE_SIZE && <div className="cp-column-more">
+        {remaining > 0 && <button type="button" onClick={() => setColumnLimit((current) => ({ ...current, [status]: shown.length + PAGE_SIZE }))}>Show {Math.min(PAGE_SIZE, remaining)} more ({remaining} remaining)</button>}
+        {remaining > 0 && <button type="button" className="is-link" onClick={() => setColumnLimit((current) => ({ ...current, [status]: items.length }))}>Show all</button>}
+        {remaining === 0 && shown.length > PAGE_SIZE && <button type="button" className="is-link" onClick={() => setColumnLimit((current) => ({ ...current, [status]: PAGE_SIZE }))}>Collapse</button>}
+      </div>}</section></div>; })}</div>
     </div>}
     {data?.nextOffset !== null && data?.nextOffset !== undefined && <button className="cp-button" type="button" onClick={() => void load(data.nextOffset ?? 0)}>Load more</button>}
     {detail && <ReviewWorkspace data={detail} busy={busy} error={error} onNext={nextId ? () => void open(nextId) : undefined} onBack={() => { ++detailRequest.current; setDetail(null); setError(""); }} onSibling={(id) => void open(id)} substantiation={substantiation}

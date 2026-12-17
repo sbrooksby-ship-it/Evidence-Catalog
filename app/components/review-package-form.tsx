@@ -28,20 +28,18 @@ type Screening = { path: "A" | "C"; copy: string; verdict: "related" | "new_sear
 type SimilarClaim = { copy: string; status: string };
 type DuplicateWarning = { signature: string; confirmation: string; claims: SimilarClaim[]; checked: boolean[] };
 
-export function DuplicateClaimWarning({ product, claims, checked, onCheck, onTrack, tracking = false }: {
+export function DuplicateClaimWarning({ product, claims, checked, onCheck, onTrack, trackingCopy = null, tracked = [] }: {
   product: string | null; claims: SimilarClaim[]; checked: boolean[]; onCheck: (index: number, checked: boolean) => void;
-  onTrack?: () => void; tracking?: boolean;
+  onTrack?: (copy: string) => void; trackingCopy?: string | null; tracked?: string[];
 }) {
   return <div className="fd-duplicate-warning" role="alert">
     {claims.map((claim, index) => <div key={`${index}-${claim.copy}`}>
       <p>A similar claim for {product} is currently <strong className="fd-duplicate-status">{claim.status === "approved" ? "Approved & Locked" : "In Review"}</strong>: “{claim.copy}”</p>
+      {onTrack && <button type="button" className="fd-track-claim" disabled={trackingCopy !== null || tracked.includes(claim.copy)} onClick={() => onTrack(claim.copy)}>
+        {tracked.includes(claim.copy) ? "✓ Tracking in my pipeline" : trackingCopy === claim.copy ? "Adding…" : "+ Track this claim in my pipeline"}</button>}
       <label><input type="checkbox" checked={checked[index] ?? false} required
         onChange={(event) => onCheck(index, event.target.checked)} /> I acknowledge a similar claim is already in review and confirm my wording is distinct enough to push through.</label>
     </div>)}
-    {onTrack && <div className="fd-duplicate-track">
-      <button type="button" className="fd-track-claim" disabled={tracking} onClick={onTrack}>{tracking ? "Adding…" : "+ Add to my pipeline"}</button>
-      <small>Follow the existing claim in your pipeline instead of filing a new one.</small>
-    </div>}
   </div>;
 }
 
@@ -101,6 +99,8 @@ export default function ReviewPackageForm({ submissionId, track, product = null,
   const [additional, setAdditional] = useState("");
   const [screening, setScreening] = useState<Screening[]>([]);
   const [message, setMessage] = useState("");
+  const [trackingCopy, setTrackingCopy] = useState<string | null>(null);
+  const [trackedCopies, setTrackedCopies] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [linkedOnly, setLinkedOnly] = useState(false);
@@ -216,24 +216,24 @@ export default function ReviewPackageForm({ submissionId, track, product = null,
     }
   }
 
-  async function trackSimilar() {
-    setBusy(true);
+  async function trackSimilar(copy: string) {
+    setTrackingCopy(copy);
     setMessage("");
     try {
       const response = await fetch("/api/review-package", {
         method: "POST", headers: await headers(),
-        body: JSON.stringify({ requestId: crypto.randomUUID(), submissionId, name, department, channel, rawInput, variations, trackSimilar: true }),
+        body: JSON.stringify({ requestId: crypto.randomUUID(), submissionId, name, department, channel, rawInput, variations, trackSimilar: true, trackCopy: copy }),
       });
       const payload: unknown = await response.json().catch(() => null);
       const tracked = payload && typeof payload === "object" && "tracked" in payload && Array.isArray(payload.tracked)
         ? payload.tracked.filter((id: unknown): id is string => typeof id === "string") : [];
       if (!response.ok || !tracked.length) throw new Error(payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string" ? payload.error : "The claim could not be added to your pipeline.");
-      setDuplicateWarning(null);
+      setTrackedCopies((current) => [...current, copy]);
       setMessage("Added to your pipeline. Look for the red 1 on the claim and click it to follow its progress.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "The claim could not be added to your pipeline.");
     } finally {
-      setBusy(false);
+      setTrackingCopy(null);
     }
   }
 
@@ -283,7 +283,7 @@ export default function ReviewPackageForm({ submissionId, track, product = null,
       <p className="fd-review-intent-note">{track?.marketing_context?.trim()
         ? "Your Workshop description will be summarized for reviewers; any theme added here is saved separately."
         : "If you add a theme, it will be summarized for reviewers."}</p>
-      {warning && <DuplicateClaimWarning product={product} claims={warning.claims} checked={warning.checked} onTrack={() => void trackSimilar()} tracking={busy}
+      {warning && <DuplicateClaimWarning product={product} claims={warning.claims} checked={warning.checked} onTrack={(copy) => void trackSimilar(copy)} trackingCopy={trackingCopy} tracked={trackedCopies}
         onCheck={(index, checked) => setDuplicateWarning((current) => current && current.signature === signature
           ? { ...current, checked: current.checked.map((value, position) => position === index ? checked : value) } : current)} />}
       <button className="fd-find-studies" type="submit" disabled={submitted || Boolean(warning && !warning.checked.every(Boolean))}>

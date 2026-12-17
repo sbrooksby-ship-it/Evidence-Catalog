@@ -3290,7 +3290,8 @@ async function handleReviewPackage(request: Request, env: WorkerEnvironment): Pr
     ), parseChannels(body.channel) ?? []);
     const similar = duplicates.matches.filter((match) => match.kind === "similar");
     if (body.trackSimilar === true) {
-      const ids = Array.from(new Set(duplicates.matches.flatMap((match) => (match.kind === "similar" || match.kind === "exact") && match.id ? [match.id] : [])));
+      const only = typeof body.trackCopy === "string" ? body.trackCopy : null;
+      const ids = Array.from(new Set(duplicates.matches.flatMap((match) => (match.kind === "similar" || match.kind === "exact") && match.id && (only === null || match.copy === only) ? [match.id] : [])));
       if (!ids.length) return jsonResponse({ error: "No similar claim was found to track." }, 409);
       const tracked = await trackSimilarClaims(env, actor, ids);
       return jsonResponse({ ok: true, tracked });
