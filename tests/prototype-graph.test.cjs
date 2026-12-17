@@ -88,15 +88,23 @@ test("duplicate submission requires a matching acknowledgment and links exact ma
     if (target.includes("batchEmbedContents")) return embeddingFails ? new Response("Unavailable", { status: 503 })
       : Response.json({ embeddings: JSON.parse(init.body).requests.map(() => ({ values: Array(768).fill(1) })) });
     if (target.includes("/rpc/find_duplicate_review_claims")) return Response.json([{ index: 0, kind: mode,
-      id: claimId, copy: "Supports digestion", status: "rd_review" }]);
-    if (target.includes("generateContent")) return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({
+      id: claimId, copy: "Supports digestion", status: mode === "channel_approval" ? "approved" : "rd_review" }]);
+    if (target.includes("generateContent")) {
+      assert.notEqual(mode, "channel_approval", "Channel-only requests must not be re-screened for claim substantiation");
+      return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({
       results: [{ index: 0, verdict: "related", explanation: "Check studies." }],
-    }) }] } }] });
+      }) }] } }] });
+    }
     if (target.includes("/rpc/submit_review_package_deduplicated")) {
       writes += 1;
       const request = JSON.parse(init.body);
       assert.equal(request.p_expected[0].kind, mode);
-      return Response.json({ linked: mode === "exact" ? [claimId] : [], package_id: mode === "exact" ? null : "22222222-2222-4222-8222-222222222222" });
+      if (mode === "channel_approval") {
+        assert.deepEqual(request.p_variations[0].channels, ["Web"]);
+        assert.match(request.p_data.dossier_snapshot.screening[0].explanation, /Channel approval only/);
+      }
+      return Response.json({ linked: mode === "exact" ? [claimId] : [], package_id: mode === "exact" ? null : "22222222-2222-4222-8222-222222222222",
+        channel_approval_count: mode === "channel_approval" ? 1 : 0 });
     }
     if (target.includes("/rpc/claim_review_sync_jobs")) return Response.json([]);
     throw new Error(`Unexpected request: ${target}`);
@@ -130,10 +138,18 @@ test("duplicate submission requires a matching acknowledgment and links exact ma
     assert.equal(response.status, 200, await response.clone().text());
     assert.deepEqual((await response.json()).linked, [claimId]);
     assert.equal(writes, 2);
+    mode = "channel_approval";
+    response = await send();
+    assert.equal(response.status, 200, await response.clone().text());
+    const channelResult = await response.json();
+    assert.equal(channelResult.channelApprovalCount, 1);
+    assert.equal(channelResult.created, true);
+    assert.deepEqual(channelResult.linked, []);
+    assert.equal(writes, 3);
     embeddingFails = true;
     response = await send();
     assert.equal(response.status, 503);
-    assert.equal(writes, 2);
+    assert.equal(writes, 3);
   } finally { global.fetch = originalFetch; }
 });
 

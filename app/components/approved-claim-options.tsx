@@ -13,9 +13,10 @@ export function ApprovedClaimOptions({ options, onUse }: { options: ApprovedClai
     <strong>✓ Pre-Approved Option Already on File</strong>
     <span>Approved &amp; Locked · {option.path_type}</span>
     <p>“{option.copy}”</p>
-    {option.source === "legacy_approved" && <small>{option.approved_channels?.length
+    <small>{option.approved_channels?.length
       ? `Approved channels: ${option.approved_channels.join(", ")}`
-      : "Channel approval not recorded; a new review is required."}</small>}
+      : "Channel approval not recorded."}</small>
+    <small>This is an approved claim — send submission form for channel approval</small>
     <button type="button" onClick={() => onUse(option.copy)}>Use Approved Claim ↓</button>
   </div>)}</>;
 }

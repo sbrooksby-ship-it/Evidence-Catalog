@@ -6,6 +6,7 @@ import { REVIEW_CHANNELS, hasProductIdentity, prohibitedCopyTerms } from "../../
 import { isConventionalFood, productCategory } from "../../product-registry";
 import { classifyClaimOption, type ClaimClassification, type ClaimFacts } from "../../claim-classification";
 import type { ApprovedClaimOption } from "./approved-claim-options";
+import { resolveVariety } from "../../conventional-food";
 
 type Props = {
   submissionId: string;
@@ -39,16 +40,19 @@ export function DuplicateClaimWarning({ product, claims, checked, onCheck }: {
   </div>;
 }
 
-export function SubmissionFeedback({ submitted, message, screening, classify, onStartAnother, linkedOnly = false }: {
+export function SubmissionFeedback({ submitted, message, screening, classify, onStartAnother, linkedOnly = false, channelApprovalCount = 0 }: {
   submitted: boolean;
   message: string;
   screening: Screening[];
   classify: (copy: string) => ClaimClassification;
   onStartAnother: () => void;
   linkedOnly?: boolean;
+  channelApprovalCount?: number;
 }) {
   if (submitted) return <>
-    <p role="status">{linkedOnly ? "Linked to the existing claim." : "Created as a draft, admin routing is pending."}</p>
+    <p role="status">{linkedOnly ? "Linked to the existing claim." : channelApprovalCount > 0
+      ? "Sent to Compliance via Path C for channel approval only. Any other new claims remain drafts pending admin routing."
+      : "Created as a draft, admin routing is pending."}</p>
     <button type="button" onClick={onStartAnother}>Start another package</button>
   </>;
   return <>
@@ -95,12 +99,47 @@ export default function ReviewPackageForm({ submissionId, track, product = null,
   const [busy, setBusy] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [linkedOnly, setLinkedOnly] = useState(false);
+  const [channelApprovalCount, setChannelApprovalCount] = useState(0);
+  const [checkedApprovals, setCheckedApprovals] = useState<{ key: string; claims: ApprovedClaimOption[] } | null>(null);
   const [duplicateWarning, setDuplicateWarning] = useState<DuplicateWarning | null>(null);
   const requestId = useRef<{ id: string; signature: string } | null>(null);
   const channel = REVIEW_CHANNELS.filter((item) => channels.includes(item)).join(", ");
   const signature = JSON.stringify({ submissionId, name, department, channel, rawInput, variations });
   const warning = duplicateWarning?.signature === signature ? duplicateWarning : null;
   useEffect(() => { setDuplicateWarning(null); }, [signature]);
+  const approvalLookupKey = JSON.stringify({ product, copies: selectedSubmissionClaims, channels, variety: track?.conventional_variety });
+  useEffect(() => {
+    if (!product || !selectedSubmissionClaims.length || selectedSubmissionClaims.length > 10) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      void (async () => {
+        const response = await fetch("/api/approved-claim-options?exact=1", { method: "POST", headers: await headers(),
+          signal: controller.signal, body: JSON.stringify({ product, copies: selectedSubmissionClaims, channels,
+            variety: track?.conventional_variety ?? resolveVariety(...selectedSubmissionClaims) }) });
+        const data: unknown = await response.json();
+        if (!response.ok || !data || typeof data !== "object" || !("matches" in data) || !Array.isArray(data.matches)) {
+          throw new Error("Approved claim channel status could not be checked.");
+        }
+        const claims: ApprovedClaimOption[] = data.matches.map((entry: unknown) => {
+          if (!entry || typeof entry !== "object" || !("id" in entry) || typeof entry.id !== "string"
+            || !("copy" in entry) || typeof entry.copy !== "string"
+            || !("path_type" in entry) || (entry.path_type !== "Path A" && entry.path_type !== "Path C")
+            || !("source" in entry) || (entry.source !== "pipeline" && entry.source !== "legacy_approved")
+            || !("approved_channels" in entry) || !(entry.approved_channels === null || Array.isArray(entry.approved_channels)
+              && entry.approved_channels.every((channel: unknown) => typeof channel === "string"))) {
+            throw new Error("Approved claim channel status returned invalid data.");
+          }
+          return { id: entry.id, copy: entry.copy, path_type: entry.path_type, source: entry.source, approved_channels: entry.approved_channels };
+        });
+        if (!controller.signal.aborted) setCheckedApprovals({ key: approvalLookupKey, claims });
+      })().catch((error) => { if (!controller.signal.aborted) console.warn("Approved claim channel status lookup failed.", error); });
+    }, 250);
+    return () => { clearTimeout(timer); controller.abort(); };
+  // The key captures the request values without restarting for identical cart arrays.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [approvalLookupKey, headers]);
+  const normalize = (copy: string) => copy.toLowerCase().trim().replace(/[\s.,;:!?'"()]+$/g, "");
+  const currentApprovals = checkedApprovals?.key === approvalLookupKey ? checkedApprovals.claims : approvedClaims;
 
   function addPasted(text: string): boolean {
     const copies = parsePastedSubmissionClaims(text);
@@ -142,7 +181,7 @@ export default function ReviewPackageForm({ submissionId, track, product = null,
       let payload: unknown;
       try { payload = await response.json(); } catch { throw new Error("Unreadable response. Check the sheet before retrying to avoid duplicates."); }
       if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error("Unreadable response. Check the sheet before retrying.");
-      const result = payload as { error?: unknown; screening?: unknown; confirmationRequired?: unknown; confirmation?: unknown; similar?: unknown; linked?: unknown; created?: unknown };
+      const result = payload as { error?: unknown; screening?: unknown; confirmationRequired?: unknown; confirmation?: unknown; similar?: unknown; linked?: unknown; created?: unknown; channelApprovalCount?: unknown };
       if (result.confirmationRequired === true) {
         if (typeof result.confirmation !== "string" || !Array.isArray(result.similar) || !result.similar.length
           || !result.similar.every((entry: unknown) => entry && typeof entry === "object" && !Array.isArray(entry)
@@ -161,6 +200,7 @@ export default function ReviewPackageForm({ submissionId, track, product = null,
       onRemoveClaims(variations.map((variation) => variation.copy));
       setDuplicateWarning(null);
       setLinkedOnly(!result.created && result.linked.length > 0);
+      setChannelApprovalCount(typeof result.channelApprovalCount === "number" ? result.channelApprovalCount : 0);
       setSubmitted(true);
       if (result.linked.length) onOpenSharedClaim?.(result.linked[0]);
     } catch (error) {
@@ -183,16 +223,15 @@ export default function ReviewPackageForm({ submissionId, track, product = null,
         : <ul ref={listRef} className="fd-submission-list">{variations.map((option) => {
           const needsRevision = option.path === "C" && (prohibitedCopyTerms(option.copy, product).length > 0 || !hasProductIdentity(option.copy, product));
           const label = optionLabels.get(option.copy.trim());
-          const approved = approvedClaims.find((item) => item.copy.trim() === option.copy.trim());
+          const approved = currentApprovals.find((item) => normalize(item.copy) === normalize(option.copy));
           return <li className={`fd-submission-item${handoff?.copies.includes(option.copy) ? " is-new" : ""}`} key={option.copy}>
             <div>{label && <span className="fd-submission-option">{label}</span>}<strong>{option.copy}</strong><span className="fd-claim-path" data-path={option.path}>Path {option.path} · {option.claim_type}</span>
-              {approved && <span className="fd-claim-path">Approved &amp; Locked{approved.source === "legacy_approved"
-                ? approved.approved_channels?.length ? ` · ${approved.approved_channels.join(", ")}` : " · Channel approval unknown"
-                : ""}</span>}
-              {approved?.source === "legacy_approved" && channels.length > 0
+              {approved && <span className="fd-claim-path">Approved &amp; Locked{approved.approved_channels?.length
+                ? ` · ${approved.approved_channels.join(", ")}` : " · Channel approval unknown"}</span>}
+              {approved && channels.length > 0
                 && (!approved.approved_channels?.length || channels.some((channel) => !approved.approved_channels?.includes(channel)))
-                && <span className="fd-submission-warning">A new review is required for the selected channels.</span>}
-              {needsRevision && <span className="fd-submission-warning">Path C wording or product identity needs revision before submission.</span>}</div>
+                && <span className="fd-submission-warning">This is an approved claim — send submission form for channel approval</span>}
+              {needsRevision && !approved && <span className="fd-submission-warning">Path C wording or product identity needs revision before submission.</span>}</div>
             <button type="button" onClick={() => onRemoveClaim(option.copy)} aria-label={`Remove ${option.copy} from submission`}>× Remove</button>
           </li>;
         })}</ul>}
@@ -224,7 +263,7 @@ export default function ReviewPackageForm({ submissionId, track, product = null,
       <button className="fd-find-studies" type="submit" disabled={submitted || Boolean(warning && !warning.checked.every(Boolean))}>
         {busy ? "Checking and sending…" : warning ? "Confirm & Push Through" : "Send Submission Form"}</button>
     </fieldset>
-    <SubmissionFeedback submitted={submitted} message={message} screening={screening} classify={classify} linkedOnly={linkedOnly}
-      onStartAnother={() => { requestId.current = null; setSubmitted(false); setLinkedOnly(false); setDuplicateWarning(null); setAdditional(""); setScreening([]); setMessage(""); }} />
+    <SubmissionFeedback submitted={submitted} message={message} screening={screening} classify={classify} linkedOnly={linkedOnly} channelApprovalCount={channelApprovalCount}
+      onStartAnother={() => { requestId.current = null; setSubmitted(false); setLinkedOnly(false); setChannelApprovalCount(0); setDuplicateWarning(null); setAdditional(""); setScreening([]); setMessage(""); }} />
   </form>;
 }

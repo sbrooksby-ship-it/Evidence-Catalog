@@ -1,3 +1,17 @@
+-- Ensures the helper exists even if the variety migration was not applied to this database.
+create or replace function public.normalize_guiltless_variety(p_variety text) returns text language sql immutable set search_path = '' as $$
+  select case lower(trim(coalesce(p_variety, '')))
+    when '' then 'All' when 'all' then 'All'
+    when 'mangos' then 'Mango' when 'mangoes' then 'Mango' when 'mango' then 'Mango'
+    when 'pineapples' then 'Pineapple' when 'pineapple' then 'Pineapple'
+    when 'mixed berries' then 'Mixed Berry' when 'mixed berry' then 'Mixed Berry'
+    when 'apple' then 'Apples' when 'apples' then 'Apples'
+    when 'banana' then 'Bananas' when 'bananas' then 'Bananas'
+    when 'strawberry' then 'Strawberries' when 'strawberries' then 'Strawberries'
+    when 'peach' then 'Peaches' when 'peaches' then 'Peaches'
+    else initcap(trim(p_variety)) end;
+$$;
+
 alter table public.claim_items
   add column source text not null default 'pipeline' check (source in ('pipeline', 'legacy_approved')),
   add column legacy_notes text,

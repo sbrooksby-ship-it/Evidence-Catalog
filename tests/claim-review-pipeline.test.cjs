@@ -1209,7 +1209,7 @@ test("approved options return only minimal approved-copy data", async () => {
   try {
     const response = await handleApprovedClaimOptions(new Request("https://portal.test/api/approved-claim-options", {
       method: "POST", headers: { authorization: `Bearer ${token("oauth")}` }, body: JSON.stringify({ product: "Fruits", copy: "A creative option" }),
-    }), env, async () => [Array(768).fill(1)]);
+    }), { ...env, GEMINI_API_KEY: "test" }, async () => [Array(768).fill(1)]);
     assert.equal(response.status, 200);
     assert.deepEqual((await response.json()).matches[0], { id: itemId, copy: "Approved copy", path_type: "Path C",
       source: "legacy_approved", approved_channels: null });
@@ -1224,8 +1224,32 @@ test("approved shortcut shows channel limitations and loads the selected copy", 
   assert.match(html, /Pre-Approved Option Already on File/);
   assert.match(html, /Approved &amp; Locked/);
   assert.match(html, /Channel approval not recorded/);
+  assert.match(html, /This is an approved claim — send submission form for channel approval/);
   const card = React.Children.toArray(ApprovedClaimOptions(props).props.children)[0];
   const button = React.Children.toArray(card.props.children).find((child) => child.type === "button");
   button.props.onClick();
   assert.deepEqual(selected, ["Approved wording"]);
+});
+
+test("exact channel status checks work without embeddings and return only approved copy metadata", async () => {
+  const originalFetch = global.fetch;
+  const option = { id: itemId, copy: "Approved wording", path_type: "Path A", source: "pipeline", approved_channels: ["Web"] };
+  global.fetch = async (url, init = {}) => {
+    const target = String(url);
+    if (target.includes("/auth/v1/user")) return Response.json({ email: "user@example.test", email_confirmed_at: "yes", app_metadata: { providers: ["google"] } });
+    if (target.includes("/review_team_memberships?")) return Response.json([]);
+    if (target.includes("/rpc/lookup_approved_claim_channels")) {
+      assert.deepEqual(JSON.parse(init.body).p_channels, ["Packaging"]);
+      return Response.json([option]);
+    }
+    throw new Error(`Unexpected request: ${target}`);
+  };
+  try {
+    const response = await handleApprovedClaimOptions(new Request("https://portal.test/api/approved-claim-options?exact=1", {
+      method: "POST", headers: { authorization: `Bearer ${token("oauth")}` },
+      body: JSON.stringify({ product: "Fruits", copies: ["Approved wording"], channels: ["Packaging"] }),
+    }), env, async () => assert.fail("Exact metadata lookup must not consume embedding credits"));
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).matches, [option]);
+  } finally { global.fetch = originalFetch; }
 });

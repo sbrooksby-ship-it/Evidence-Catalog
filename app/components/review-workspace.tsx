@@ -10,7 +10,7 @@ import { parseNutritionFacts } from "../../conventional-food";
 import { isConventionalFood } from "../../product-registry";
 
 export type Attachment = { id: string; kind: "file" | "link"; name: string; url?: string; content_type?: string; size?: number; note?: string; added_by: string; added_at: string };
-type Item = { id: string; item_code: string; path_type: string; assigned_team: string; proposed_copy: string; status: string; stage_entered_at: string; review_token?: string; substantiation_attachments?: Attachment[]; similar_to_claim_id?: string };
+type Item = { id: string; item_code: string; path_type: string; assigned_team: string; proposed_copy: string; status: string; stage_entered_at: string; review_token?: string; substantiation_attachments?: Attachment[]; similar_to_claim_id?: string; channel_approval_only?: boolean };
 export type Substantiation = { canEdit: boolean; onUpload: (file: File) => Promise<void>; onLink: (title: string, url: string, note: string) => Promise<void>; onDownload: (id: string, name: string) => Promise<void> };
 type Event = { created_at: string; decision?: string; reviewer_role?: string; reviewer_email?: string; proposed_copy?: string; revised_copy?: string | null; feedback_notes?: string; actor_email?: string; previous_copy?: string; notes?: string };
 type Stage = { changed_at: string; from_status: string; to_status: string };
@@ -179,6 +179,7 @@ export default function ReviewWorkspace({ data, onBack, onSibling, onNext, onDec
       <h1>Review the details.<br /><em>Make the call.</em></h1><p>A clear view of the claim, evidence and decisions in one place.</p></div>
       <div className="rw-intro-mark"><ClipboardCheck size={25} /><span>Evidence<br />before action</span></div></div>
       {data.item.similar_to_claim_id && <p>Similar claim reference: {data.item.similar_to_claim_id}</p>}
+      {data.item.channel_approval_only && <p role="status">Channel approval only · Existing approved wording · Path C · R&amp;D skipped.</p>}
       <div className="rw-layout"><main className="rw-main">
         <section className="rw-card rw-claim"><SectionTitle icon={FileText} eyebrow="THE CLAIM" title="Claim under review" />
           <blockquote>“{data.item.proposed_copy}”</blockquote><div className="rw-context"><span>SUBMITTER&apos;S CLAIM INTENT · AI SUMMARY</span>
@@ -208,7 +209,10 @@ export default function ReviewWorkspace({ data, onBack, onSibling, onNext, onDec
               <p><strong>Design / n</strong> {text(node.properties.design)} · {text(node.properties.sample_size)}</p><p><strong>Ingredient / dose</strong> {dose?.ingredients.join(", ") || "Not reported"} · {text(node.properties.dose)}</p><span className="rw-form-badge">{dose ? formCompatibilityLabel(dose.compatibility) : "Form needs review"}</span></article>; })}
             {generalSources.map((entry, index) => <article className="rw-study" key={`general-${index}`}><h3>{text(entry.title)}</h3><a href={sourceUrl(entry.url) || undefined} target="_blank" rel="noreferrer">View source <ArrowUpRight size={13} /></a><p>General study source · Details not reported</p></article>)}</div>
             : supporting ? <div className="rw-study"><h3>Supporting study notes</h3><p className="rw-supporting">{supporting}</p></div> : <div className="rw-empty"><FlaskConical size={18} /> No matching clinical studies retrieved — R&amp;D formulation review required.</div>}</section>
-        </> : <section className="rw-card rw-compliance"><div className="rw-title-row"><SectionTitle icon={ShieldCheck} eyebrow="COMPLIANCE REVIEW" title="Path C Compliance & Identity Check" />
+        </> : data.item.channel_approval_only ? <section className="rw-card rw-compliance">
+          <SectionTitle icon={ShieldCheck} eyebrow="COMPLIANCE REVIEW" title="Path C · Channel approval only" />
+          <p>Review the requested channels for the existing approved wording. R&amp;D substantiation review is not required. Any wording changes must be submitted as a new claim.</p>
+        </section> : <section className="rw-card rw-compliance"><div className="rw-title-row"><SectionTitle icon={ShieldCheck} eyebrow="COMPLIANCE REVIEW" title="Path C Compliance & Identity Check" />
           <span className={`rw-assessment ${needsRedline ? "is-flag" : ""}`}>{needsRedline ? "Needs Redline" : "In Scope"}</span></div>
           <p className="rw-disclaimer">Automated check of the copy under review against company Path C redlines · not an approval.</p>
           <dl className="rw-facts"><div><dt>Statement of Identity</dt><dd>{identityRequired ? `${identityOk ? "Verified" : "Missing"} — ${identityRequired.join(" / ")}` : "No SKU identity rule applies"}</dd></div>

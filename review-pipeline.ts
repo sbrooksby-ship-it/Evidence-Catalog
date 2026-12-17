@@ -30,6 +30,7 @@ type Item = {
   stage_entered_at: string; review_token: string; created_at: string; substantiation_attachments: Attachment[];
   watcher_emails: string[]; similar_to_claim_id: string | null;
   source: "pipeline" | "legacy_approved"; legacy_notes: string | null; approved_channels: string[] | null; claim_type: string | null; approved_date: string | null;
+  channel_approval_only: boolean;
 };
 type Package = {
   id: string; package_code: string; source_submission_id: string; sku: string;
@@ -43,7 +44,7 @@ export const ITEM_SHEET_HEADERS = ["Item_Code", "Package_Code", "SKU", "Path", "
   "Reviewer_Email", "Reviewed_At", "Sync_Status"] as const;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const itemCode = /^CLM-\d+-[AC]\d+$/;
-const itemColumns = "id,package_id,item_code,path_type,assigned_team,proposed_copy,status,stage_entered_at,review_token,created_at,substantiation_attachments,watcher_emails,similar_to_claim_id,source,legacy_notes,approved_channels,claim_type,approved_date";
+const itemColumns = "id,package_id,item_code,path_type,assigned_team,proposed_copy,status,stage_entered_at,review_token,created_at,substantiation_attachments,watcher_emails,similar_to_claim_id,source,legacy_notes,approved_channels,claim_type,approved_date,channel_approval_of";
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
 
@@ -105,7 +106,8 @@ function parseItem(value: unknown): Item {
     legacy_notes: typeof value.legacy_notes === "string" ? value.legacy_notes : null,
     approved_channels: Array.isArray(value.approved_channels) ? value.approved_channels.filter((entry): entry is string => typeof entry === "string") : null,
     claim_type: typeof value.claim_type === "string" ? value.claim_type : null,
-    approved_date: typeof value.approved_date === "string" ? value.approved_date : null };
+    approved_date: typeof value.approved_date === "string" ? value.approved_date : null,
+    channel_approval_only: typeof value.channel_approval_of === "string" && uuid.test(value.channel_approval_of) };
 }
 
 function parsePackage(value: unknown): Package {
@@ -540,7 +542,10 @@ export async function handlePipeline(request: Request, env: Environment): Promis
     }
     if (!canResubmit(actor, pkg)) throw new PipelineError("Only the submitter or an Admin can resubmit this item.", 403);
     const copy = requireText(body.proposed_copy, "revised copy", 500);
-    if (item.path_type === "Path C" && (prohibitedCopyTerms(copy, pkg.sku).length || !hasProductIdentity(copy, pkg.sku))) {
+    if (item.channel_approval_only && copy !== item.proposed_copy) {
+      throw new PipelineError("Channel-only review must keep the approved wording unchanged. Submit revised wording as a new claim.", 422);
+    }
+    if (!item.channel_approval_only && item.path_type === "Path C" && (prohibitedCopyTerms(copy, pkg.sku).length || !hasProductIdentity(copy, pkg.sku))) {
       throw new PipelineError("The revised Path C copy does not meet the current wording rules.", 422);
     }
     if (item.path_type === "Path C" && isConventionalFood(pkg.sku) && copy !== item.proposed_copy) {
@@ -638,7 +643,7 @@ export async function handleSheetReview(request: Request, env: Environment): Pro
 
 export type DuplicateMatch = {
   index: number;
-  kind: "new" | "exact" | "similar";
+  kind: "new" | "exact" | "similar" | "channel_approval";
   id?: string;
   copy?: string;
   status?: string;
@@ -686,11 +691,11 @@ export async function findDuplicateReviewClaims(
   });
   if (!Array.isArray(result) || result.length !== variations.length) throw new PipelineError("The duplicate claim check returned invalid results.", 502);
   const matches: DuplicateMatch[] = result.map((entry: unknown, index: number) => {
-    if (!record(entry) || entry.index !== index || !["new", "exact", "similar"].includes(String(entry.kind))) {
+    if (!record(entry) || entry.index !== index || !["new", "exact", "similar", "channel_approval"].includes(String(entry.kind))) {
       throw new PipelineError("The duplicate claim check returned invalid results.", 502);
     }
     if (entry.kind === "new") return { index, kind: "new" };
-    if ((entry.kind !== "exact" && entry.kind !== "similar") || typeof entry.id !== "string" || !uuid.test(entry.id)
+    if ((entry.kind !== "exact" && entry.kind !== "similar" && entry.kind !== "channel_approval") || typeof entry.id !== "string" || !uuid.test(entry.id)
       || typeof entry.copy !== "string" || !entry.copy.trim() || typeof entry.status !== "string"
       || !["rd_review", "compliance_review", "ia_review", "approved"].includes(entry.status)) {
       throw new PipelineError("The duplicate claim check returned invalid results.", 502);
@@ -706,6 +711,18 @@ export async function handleApprovedClaimOptions(request: Request, env: Environm
     await pipelineActor(request, env);
     const body = await bodyJson(request);
     const product = requireText(body.product, "a product", 80);
+    if (new URL(request.url).searchParams.get("exact") === "1") {
+      if (!Array.isArray(body.copies) || body.copies.length < 1 || body.copies.length > 10
+        || !body.copies.every((copy: unknown) => typeof copy === "string" && copy.trim() && copy.length <= 500)
+        || !Array.isArray(body.channels) || !body.channels.every((channel: unknown) => typeof channel === "string" && (REVIEW_CHANNELS as readonly string[]).includes(channel))) {
+        throw new PipelineError("Provide 1–10 claims and valid channels.", 400);
+      }
+      const matches = requireRows(await db(env, "rpc/lookup_approved_claim_channels", { method: "POST",
+        body: JSON.stringify({ p_sku: product, p_copies: body.copies, p_channels: body.channels,
+          p_variety: typeof body.variety === "string" ? body.variety : null }) }));
+      return json({ matches });
+    }
+    if (!env.GEMINI_API_KEY) throw new PipelineError("Approved claim matching is not configured.", 503);
     const copy = requireText(body.copy, "claim text", 500);
     const variety = typeof body.variety === "string" ? body.variety : null;
     await indexDuplicateClaims(env, product, embed);
@@ -729,7 +746,7 @@ export async function handleApprovedClaimOptions(request: Request, env: Environm
 
 export async function submitDeduplicatedReviewPackage(
   env: Environment, actor: Actor, id: string, data: Record<string, unknown>, variations: DuplicateVariation[], matches: DuplicateMatch[],
-): Promise<{ changed: boolean; linked: string[]; packageId: string | null }> {
+): Promise<{ changed: boolean; linked: string[]; packageId: string | null; channelApprovalCount: number }> {
   const result = await db(env, "rpc/submit_review_package_deduplicated", {
     method: "POST", body: JSON.stringify({
       p_request_id: id, p_data: { ...data, submitter_email: actor.email }, p_variations: variations, p_expected: matches,
@@ -738,19 +755,23 @@ export async function submitDeduplicatedReviewPackage(
   return parseDeduplicatedResult(result);
 }
 
-function parseDeduplicatedResult(result: unknown): { changed: boolean; linked: string[]; packageId: string | null } {
+function parseDeduplicatedResult(result: unknown): { changed: boolean; linked: string[]; packageId: string | null; channelApprovalCount: number } {
   if (!record(result)) throw new PipelineError("The review submission returned invalid data.", 502);
-  if (result.changed === true) return { changed: true, linked: [], packageId: null };
+  if (result.changed === true) return { changed: true, linked: [], packageId: null, channelApprovalCount: 0 };
   if (!Array.isArray(result.linked) || !result.linked.every((entry: unknown) => typeof entry === "string" && uuid.test(entry))
     || !(result.package_id === null || typeof result.package_id === "string" && uuid.test(result.package_id))) {
     throw new PipelineError("The review submission returned invalid data.", 502);
   }
-  return { changed: false, linked: result.linked, packageId: result.package_id };
+  if (result.channel_approval_count !== undefined && (typeof result.channel_approval_count !== "number"
+    || !Number.isInteger(result.channel_approval_count) || result.channel_approval_count < 0 || result.channel_approval_count > 10)) {
+    throw new PipelineError("The review submission returned invalid channel approval data.", 502);
+  }
+  return { changed: false, linked: result.linked, packageId: result.package_id, channelApprovalCount: result.channel_approval_count ?? 0 };
 }
 
 export async function replayDeduplicatedReviewPackage(
   env: Environment, actor: Actor, id: string, data: Record<string, unknown>, variations: Array<{ path: "A" | "C"; copy: string }>,
-): Promise<{ changed: boolean; linked: string[]; packageId: string | null } | null> {
+): Promise<{ changed: boolean; linked: string[]; packageId: string | null; channelApprovalCount: number } | null> {
   const result = await db(env, "rpc/replay_review_submission", {
     method: "POST", body: JSON.stringify({ p_request_id: id, p_data: { ...data, submitter_email: actor.email }, p_variations: variations }),
   });

@@ -3242,7 +3242,7 @@ async function handleReviewPackage(request: Request, env: WorkerEnvironment): Pr
       submitter_name: body.name.trim(), department: body.department.trim(), channel: String(parseChannels(body.channel)?.join(", ")),
     };
     const replay = await replayDeduplicatedReviewPackage(env, actor, body.requestId, packageData, variations);
-    if (replay) return jsonResponse({ ok: true, linked: replay.linked, created: Boolean(replay.packageId) });
+    if (replay) return jsonResponse({ ok: true, linked: replay.linked, created: Boolean(replay.packageId), channelApprovalCount: replay.channelApprovalCount });
     const duplicates = await findDuplicateReviewClaims(env, product, variations.map((variation, index) => ({
       ...variation, variety: variationVarieties[index],
     })), (texts) => generateEmbeddingBatch(
@@ -3260,13 +3260,22 @@ async function handleReviewPackage(request: Request, env: WorkerEnvironment): Pr
           similar: similar.map((match) => ({ copy: match.copy, status: match.status })) }, 409);
       }
     }
-    if (duplicates.matches.every((match) => match.kind === "exact")) {
-      const result = await submitDeduplicatedReviewPackage(env, actor, body.requestId, packageData, duplicates.variations, duplicates.matches);
+    if (duplicates.matches.every((match) => match.kind === "exact" || match.kind === "channel_approval")) {
+      const channelScreening = duplicates.matches.flatMap((match, index) => match.kind === "channel_approval" ? [{
+        path: "C" as const, copy: variations[index].copy, verdict: "related" as const,
+        explanation: "Channel approval only. Existing approved wording; R&D review is not required.",
+      }] : []);
+      const row = buildReviewRow({ id: body.submissionId, date: new Date().toISOString(), name: body.name.trim(),
+        department: body.department.trim(), channel: packageData.channel, rawInput: originalInput, claim: context.claim,
+        labels: graphContext?.labels, nodes: [], edges: [], screening: channelScreening });
+      const result = await submitDeduplicatedReviewPackage(env, actor, body.requestId, {
+        ...packageData, dossier_snapshot: { ...context, screening: channelScreening, legacy_sheet_row: row },
+      }, duplicates.variations, duplicates.matches);
       if (result.changed) return jsonResponse({ error: "Matching claims changed. Please send the form again." }, 409);
-      return jsonResponse({ ok: true, linked: result.linked, created: false });
+      return jsonResponse({ ok: true, linked: result.linked, created: Boolean(result.packageId), channelApprovalCount: result.channelApprovalCount });
     }
     const violations = variations.flatMap((item, index) => {
-      if (duplicates.matches[index].kind === "exact") return [];
+      if (duplicates.matches[index].kind === "exact" || duplicates.matches[index].kind === "channel_approval") return [];
       if (conventional) return [];
       if (item.path !== "C") return [];
       const terms = prohibitedCopyTerms(item.copy, product);
@@ -3333,7 +3342,7 @@ Saved dossier and retrieved excerpts: ${JSON.stringify(context)}`;
         })) } : {}) },
     }, duplicates.variations, duplicates.matches);
     if (result.changed) return jsonResponse({ error: "Matching claims changed. Please send the form again." }, 409);
-    return jsonResponse({ ok: true, linked: result.linked, created: Boolean(result.packageId), sync: "queued", screening });
+    return jsonResponse({ ok: true, linked: result.linked, created: Boolean(result.packageId), sync: "queued", screening, channelApprovalCount: result.channelApprovalCount });
   } catch (error) {
     console.error("Review package failed.", error);
     return jsonResponse({ error: error instanceof Error ? error.message : "The review package could not be prepared." }, error instanceof PipelineError ? error.status : 502);
@@ -4356,7 +4365,6 @@ export default {
       return handleClaimImport(request, env, { embedding: (text, key) => generateEmbedding(text, key, "RETRIEVAL_DOCUMENT", 768) });
     }
     if (url.pathname === "/api/approved-claim-options") {
-      if (!env.GEMINI_API_KEY) return jsonResponse({ error: "Approved claim matching is not configured." }, 503);
       return handleApprovedClaimOptions(request, env, (texts) => generateEmbeddingBatch(
         texts.map((text) => ({ text, dimensions: 768 as const })), env.GEMINI_API_KEY!, "RETRIEVAL_DOCUMENT"));
     }
