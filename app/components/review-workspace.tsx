@@ -1,4 +1,5 @@
 "use client";
+import { teamLabel } from "./team-label";
 
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, ClipboardCheck, Download, FileText, FlaskConical, Leaf, Link2, Printer, RotateCcw, ShieldCheck, Upload, X } from "lucide-react";
@@ -52,7 +53,7 @@ function SubstantiationPanel({ attachments, tools, status, busy }: { attachments
     try { await task(); } catch (reason) { setProblem(reason instanceof Error ? reason.message : "That did not save."); } finally { setWorking(false); }
   }
   const files = (list: FileList | null) => { const file = list?.[0]; if (file && tools) void run(() => tools.onUpload(file)); };
-  return <section className="rw-card rw-substantiation"><SectionTitle icon={FlaskConical} eyebrow="R&D EVIDENCE" title="R&D Substantiation & Study Upload" />
+  return <section className="rw-card rw-substantiation"><SectionTitle icon={FlaskConical} eyebrow="ACADEMIC STUDIES EVIDENCE" title="Academic Studies Substantiation & Study Upload" />
     {editable && tools && <div className="rw-sub-form">
       <label className={`rw-dropzone${over ? " is-over" : ""}`} onDragOver={(event) => { event.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
         onDrop={(event) => { event.preventDefault(); setOver(false); files(event.dataTransfer.files); }}>
@@ -142,7 +143,7 @@ export default function ReviewWorkspace({ data, onBack, onSibling, onNext, onDec
   const flagged = (currentScreening && screening.some((entry) => entry.verdict === "new_search")) || /high|disease|violation/i.test(`${risk} ${classification}`);
   const assessed = risk !== "Not specified in audit report" || classification !== "Not specified in audit report" || (currentScreening && screening.length > 0);
   const timeline = [
-    ...data.reviews.map((event) => ({ time: event.created_at, title: `${event.reviewer_role || "Reviewer"} · ${statusText(event.decision || "decision")}`, actor: event.reviewer_email, copy: event.revised_copy, notes: event.feedback_notes })),
+    ...data.reviews.map((event) => ({ time: event.created_at, title: `${teamLabel(event.reviewer_role) || "Reviewer"} · ${statusText(event.decision || "decision")}`, actor: event.reviewer_email, copy: event.revised_copy, notes: event.feedback_notes })),
     ...data.revisions.map((event) => ({ time: event.created_at, title: "Revision resubmitted", actor: event.actor_email, copy: event.revised_copy, notes: event.notes })),
     ...data.stages.map((stage) => ({ time: stage.changed_at, title: `${statusText(stage.from_status)} → ${statusText(stage.to_status)}`, actor: undefined, copy: undefined, notes: undefined })),
   ].sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
@@ -153,6 +154,7 @@ export default function ReviewWorkspace({ data, onBack, onSibling, onNext, onDec
   const needsRedline = !identityOk || banned.length > 0;
   const reviewable = data.item.status === "rd_review" || data.item.status === "compliance_review" || data.item.status === "ia_review";
   const returnTeam = [...data.reviews].reverse().find((event) => event.decision === "revisions_requested")?.reviewer_role ?? (pathA ? "R&D" : "Compliance");
+  const returnTeamLabel = teamLabel(returnTeam);
   async function submit(decision: Decision | "resubmit") {
     if (submitting.current) return;
     const changed = copy.trim() !== data.item.proposed_copy.trim();
@@ -179,7 +181,7 @@ export default function ReviewWorkspace({ data, onBack, onSibling, onNext, onDec
       <h1>Review the details.<br /><em>Make the call.</em></h1><p>A clear view of the claim, evidence and decisions in one place.</p></div>
       <div className="rw-intro-mark"><ClipboardCheck size={25} /><span>Evidence<br />before action</span></div></div>
       {data.item.similar_to_claim_id && <p>Similar claim reference: {data.item.similar_to_claim_id}</p>}
-      {data.item.channel_approval_only && <p role="status">Channel approval only · Existing approved wording · Path C · R&amp;D skipped.</p>}
+      {data.item.channel_approval_only && <p role="status">Channel approval only · Existing approved wording · Path C · Academic Studies skipped.</p>}
       <div className="rw-layout"><main className="rw-main">
         <section className="rw-card rw-claim"><SectionTitle icon={FileText} eyebrow="THE CLAIM" title="Claim under review" />
           <blockquote>“{data.item.proposed_copy}”</blockquote><div className="rw-context"><span>SUBMITTER&apos;S CLAIM INTENT · AI SUMMARY</span>
@@ -208,10 +210,10 @@ export default function ReviewWorkspace({ data, onBack, onSibling, onNext, onDec
             {graphStudies.map((node) => { const dose = doses.find((entry) => entry.id === node.id); const url = sourceUrl(node.source_url); return <article className="rw-study" key={node.id}><h3>{node.label}</h3>{url && <a href={url} target="_blank" rel="noreferrer">View source <ArrowUpRight size={13} /></a>}
               <p><strong>Design / n</strong> {text(node.properties.design)} · {text(node.properties.sample_size)}</p><p><strong>Ingredient / dose</strong> {dose?.ingredients.join(", ") || "Not reported"} · {text(node.properties.dose)}</p><span className="rw-form-badge">{dose ? formCompatibilityLabel(dose.compatibility) : "Form needs review"}</span></article>; })}
             {generalSources.map((entry, index) => <article className="rw-study" key={`general-${index}`}><h3>{text(entry.title)}</h3><a href={sourceUrl(entry.url) || undefined} target="_blank" rel="noreferrer">View source <ArrowUpRight size={13} /></a><p>General study source · Details not reported</p></article>)}</div>
-            : supporting ? <div className="rw-study"><h3>Supporting study notes</h3><p className="rw-supporting">{supporting}</p></div> : <div className="rw-empty"><FlaskConical size={18} /> No matching clinical studies retrieved — R&amp;D formulation review required.</div>}</section>
+            : supporting ? <div className="rw-study"><h3>Supporting study notes</h3><p className="rw-supporting">{supporting}</p></div> : <div className="rw-empty"><FlaskConical size={18} /> No matching clinical studies retrieved — Academic Studies formulation review required.</div>}</section>
         </> : data.item.channel_approval_only ? <section className="rw-card rw-compliance">
           <SectionTitle icon={ShieldCheck} eyebrow="COMPLIANCE REVIEW" title="Path C · Channel approval only" />
-          <p>Review the requested channels for the existing approved wording. R&amp;D substantiation review is not required. Any wording changes must be submitted as a new claim.</p>
+          <p>Review the requested channels for the existing approved wording. Academic Studies substantiation review is not required. Any wording changes must be submitted as a new claim.</p>
         </section> : <section className="rw-card rw-compliance"><div className="rw-title-row"><SectionTitle icon={ShieldCheck} eyebrow="COMPLIANCE REVIEW" title="Path C Compliance & Identity Check" />
           <span className={`rw-assessment ${needsRedline ? "is-flag" : ""}`}>{needsRedline ? "Needs Redline" : "In Scope"}</span></div>
           <p className="rw-disclaimer">Automated check of the copy under review against company Path C redlines · not an approval.</p>
@@ -248,7 +250,7 @@ export default function ReviewWorkspace({ data, onBack, onSibling, onNext, onDec
         <section className="rw-side-card"><span className="rw-eyebrow">IN THIS PACKAGE</span><h2>Sibling items</h2><p>Each claim moves independently.</p>
           <div className="rw-siblings">{data.siblings.map((sibling) => <button key={sibling.id} type="button" disabled={busy} className={sibling.id === data.item.id ? "is-current" : ""} onClick={() => onSibling(sibling.id)}><span><strong>{sibling.item_code}</strong><small>{sibling.path_type}</small></span><span className={`rw-status is-${sibling.status}`}>{statusText(sibling.status)}</span></button>)}</div></section>
         <section className="rw-side-card rw-action"><span className="rw-eyebrow">REVIEW & SIGN-OFF</span><h2>{reviewable && onDecision ? "Your decision" : data.item.status === "revisions_requested" && onResubmit ? "Revise this claim" : "Review status"}</h2>
-          <p>{reviewable && onDecision ? `This item is assigned to ${data.item.assigned_team}. Your decision will be recorded in the audit history.` : data.item.status === "revisions_requested" && onResubmit ? `Return your revision to ${returnTeam} for review.` : "No action is available to your account at this stage."}</p>
+          <p>{reviewable && onDecision ? `This item is assigned to ${teamLabel(data.item.assigned_team)}. Your decision will be recorded in the audit history.` : data.item.status === "revisions_requested" && onResubmit ? `Return your revision to ${returnTeamLabel} for review.` : "No action is available to your account at this stage."}</p>
           {(reviewable && onDecision || data.item.status === "revisions_requested" && onResubmit) && <><label>Revised copy / redline<textarea value={copy} disabled={busy} maxLength={500} onChange={(event) => setCopy(event.target.value)} /></label>
             {reviewable && onDecision && <p className="rw-redline-note">A redline is recorded in the review history; it does not replace the current claim. Request revisions to have the submitter update it.</p>}
             <label>Review notes / rationale<textarea value={notes} disabled={busy} maxLength={5000} onChange={(event) => setNotes(event.target.value)} placeholder="Share context for the next reviewer…" /></label>

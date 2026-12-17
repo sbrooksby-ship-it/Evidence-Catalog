@@ -116,7 +116,7 @@ export function DualTrackOptions({ track, graph, product = null, selectedSubmiss
         <span className="gp-copy-badges"><span className="gp-copy-kicker">Option 1A · Path {general.path}</span>
           {primaryAvailable && <span className="gp-copy-type">{general.claim_type}</span>}</span>
       </div>
-      <h4>{general.path === "A" ? "Needs R&D review" : generalReady ? "Ready to advance to review" : "Evidence review needed"}</h4>
+      <h4>{general.path === "A" ? "Needs Academic Studies review" : generalReady ? "Ready to advance to review" : "Evidence review needed"}</h4>
       {track.path_c_status === "copy_unavailable"
         ? <p className="gp-copy-availability">Marketing copy could not be generated or pass compliance screening. Retry the audit or ask Ivy for a revised draft.</p>
         : track.path_c_status === "label_unavailable" && /^Product label facts could not be verified/.test(track.path_c.copy)
@@ -158,7 +158,7 @@ export function DualTrackOptions({ track, graph, product = null, selectedSubmiss
         <span className="gp-copy-badges"><span className="gp-copy-kicker">Option 2 · Path {targeted.path}</span>
           <span className="gp-copy-type">{targeted.claim_type}</span></span>
       </div>
-      <h4>{nutrientClaim ? labelVerified ? "Label-verified" : "Label review needed" : originalLabelClaim ? "Ready for review" : "Needs R&D review"}</h4>
+      <h4>{nutrientClaim ? labelVerified ? "Label-verified" : "Label review needed" : originalLabelClaim ? "Ready for review" : "Needs Academic Studies review"}</h4>
       <p className="gp-copy-headline">{track.path_a.copy}</p>
       {!nutrientClaim && <p className="gp-copy-explanation"><strong>Proposed rationale:</strong> {track.path_a.why}</p>}
       {nutrientClaim ? <p className="gp-copy-explanation">{!claimFacts(track) || (nutrition ? !ingredients.length : !labelAvailable)
@@ -171,7 +171,7 @@ export function DualTrackOptions({ track, graph, product = null, selectedSubmiss
         {doses.length > 3 && <details className="gp-more-trials"><summary>Show {doses.length - 3} more matched trials</summary>{doseList(doses.slice(3))}</details>}
       </> : <p className="gp-copy-availability">No ingredient-matched human trials found.</p>
         : <p className="gp-copy-availability">Trial matches are unavailable until the graph is loaded.</p>}
-      <p className="gp-copy-explanation">R&amp;D must compare the private formulation and ingredient forms with each trial dose.</p></>}
+      <p className="gp-copy-explanation">Academic Studies must compare the private formulation and ingredient forms with each trial dose.</p></>}
       {onToggleSubmissionClaim && <OptionFooter copy={track.path_a.copy} label="Option 2" selected={isSelected(track.path_a.copy)} onToggle={onToggleSubmissionClaim} />}
     </article>
   </div>;
@@ -309,7 +309,7 @@ export default function EvidenceChainPanel({ supabase, submissionId, claimStatus
     {(dualTrack || graph) && <section className="gp-summary" aria-labelledby="gp-summary-heading">
       <div className="gp-summary-heading">
         <h3 id="gp-summary-heading">Marketing Summary</h3>
-        {summary && !nutrientClaim && <span className={`gp-summary-badge ${summary.status === "Needs R&D Study Match" ? "is-needs-match" : "is-ready"}`}>{summary.status}</span>}
+        {summary && !nutrientClaim && <span className={`gp-summary-badge ${summary.status === "Needs Academic Studies Study Match" ? "is-needs-match" : "is-ready"}`}>{summary.status}</span>}
       </div>
       {dualTrack && <p className="gp-summary-helper">Select one or more claim options below to add them to the Send Submission Form on the right.</p>}
       {graph?.nodes.filter((node) => node.node_type === "Product" && node.review_status !== "rejected")
@@ -325,10 +325,10 @@ export default function EvidenceChainPanel({ supabase, submissionId, claimStatus
         : <p className="gp-summary-note">Recommended copy options are unavailable for this dossier.</p>}
       <ol className="gp-checklist" aria-label="Review steps">
         <li><span>1</span> Label check</li>
-        <li><span>2</span> {nutrientClaim ? "Ingredient and label conditions check" : "R&D dose & form check"}</li>
+        <li><span>2</span> {nutrientClaim ? "Ingredient and label conditions check" : "Academic Studies dose & form check"}</li>
         <li><span>3</span> Legal sign-off</li>
       </ol>
-      <p className="gp-summary-footer">AI-generated summary — verify label facts and obtain {nutrientClaim ? "Compliance/Legal" : "R&D/Legal"} sign-off before publishing.</p>
+      <p className="gp-summary-footer">AI-generated summary — verify label facts and obtain {nutrientClaim ? "Compliance/Legal" : "Academic Studies/Legal"} sign-off before publishing.</p>
     </section>}
     {!supabase ? <p>Supabase is not configured.</p> : authLoading ? <p role="status">Checking your session…</p> : !session
       ? <p>Sign in with an authorized Google account (button at the top of the page) to view and review the evidence chain.</p>
@@ -338,7 +338,7 @@ export default function EvidenceChainPanel({ supabase, submissionId, claimStatus
         {waiting && <p role="status">The AI is building the evidence chain for this claim. It will appear here automatically.</p>}
         {graph && summary && <>
           {showTechnical && <details className="gp-technical">
-            <summary>View Full Technical Evidence Graph (R&amp;D / Legal)</summary>
+            <summary>View Full Technical Evidence Graph (Academic Studies / Legal)</summary>
           <div>
             <p>{hasLegacyRejections ? "This older graph contains rejected facts. " : ""}Regenerating uses the dossier's studies and creates a new graph without carrying over previous reviews.</p>
             <button type="button" disabled={busy} onClick={() => void regenerate()}>Refresh evidence matches</button>

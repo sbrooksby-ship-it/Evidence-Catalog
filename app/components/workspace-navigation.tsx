@@ -33,13 +33,13 @@ export function ClaimsGuide() {
         <div className="fd-guide-card">
           <span className="fd-guide-tag">Path A</span>
           <h4>Targeted / substantiated claims</h4>
-          <p>Structure/function or other physiological benefit claims need study, ingredient, form and dose verification by R&amp;D. Nutrient claims without a verified label also require review.</p>
-          <strong>R&amp;D → Compliance → IA</strong>
+          <p>Structure/function or other physiological benefit claims need study, ingredient, form and dose verification by Academic Studies. Nutrient claims without a verified label also require review.</p>
+          <strong>Academic Studies → Compliance → IA</strong>
         </div>
         <div className="fd-guide-card">
           <span className="fd-guide-tag">Path C</span>
           <h4>Routine / lifestyle &amp; label-verified claims</h4>
-          <p>Identity, taste, texture, convenience and process claims, plus qualifying nutrient content claims backed by the specific variety’s Nutrition Facts, can bypass R&amp;D. Compliance verifies the label and wording.</p>
+          <p>Identity, taste, texture, convenience and process claims, plus qualifying nutrient content claims backed by the specific variety’s Nutrition Facts, can bypass Academic Studies. Compliance verifies the label and wording.</p>
           <strong>Compliance → IA</strong>
         </div>
       </div>
@@ -49,7 +49,7 @@ export function ClaimsGuide() {
       <h3 id="guide-duplicates-heading">Duplicate claims and privacy</h3>
       <p>Drafts and review packages are private to their submitter and admins; assigned reviewers can access their review stage.</p>
       <p>Submitting identical wording for the same product links you to the existing claim and its progress, not the original package or notes. Similar wording requires your acknowledgment before a separate private claim is created.</p>
-      <p>Approved copy may appear as an optional Ivy shortcut. Direct linking requires approval for every selected channel. Unknown or unapproved channels go directly to Compliance on Path C for channel approval only, skipping R&amp;D. Only admins can import legacy copy.</p>
+      <p>Approved copy may appear as an optional Ivy shortcut. Direct linking requires approval for every selected channel. Unknown or unapproved channels go directly to Compliance on Path C for channel approval only, skipping Academic Studies. Only admins can import legacy copy.</p>
     </section>
 
     <section className="fd-guide-section" aria-labelledby="guide-types-heading">

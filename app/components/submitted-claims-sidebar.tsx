@@ -11,7 +11,7 @@ export type SubmittedClaim = {
 
 const stages: Record<string, { label: string; a: number | null; c: number | null }> = {
   draft: { label: "Draft", a: 15, c: 20 },
-  rd_review: { label: "In R&D Review", a: 35, c: null },
+  rd_review: { label: "In Academic Studies Review", a: 35, c: null },
   compliance_review: { label: "In Compliance Review", a: 60, c: 50 },
   ia_review: { label: "In IA Review", a: 85, c: 80 },
   revisions_requested: { label: "Revisions Requested", a: 50, c: 50 },

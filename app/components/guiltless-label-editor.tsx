@@ -92,7 +92,7 @@ export default function GuiltlessLabelEditor({ onClose, headers, initialVariety 
   }
 
   return <dialog ref={dialog} className="gl-dialog" onCancel={(event) => { event.preventDefault(); onClose(); }} aria-labelledby="gl-heading">
-    <header><div><h2 id="gl-heading">Attach / Edit Label Facts</h2><p>Guiltless Snacks · R&amp;D and Admin</p></div>
+    <header><div><h2 id="gl-heading">Attach / Edit Label Facts</h2><p>Guiltless Snacks · Academic Studies and Admin</p></div>
       <button type="button" onClick={onClose} aria-label="Close label editor">×</button></header>
     <p>Live-synced labels are read-only. Add a manual fallback only when a live label is missing.</p>
     {error && <p className="gp-error" role="alert">{error}</p>}

@@ -1,4 +1,5 @@
 "use client";
+import { teamLabel } from "./team-label";
 
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, ArrowRight, Clock, Hourglass, Inbox, Lock, RefreshCw, Search, X } from "lucide-react";
@@ -11,7 +12,7 @@ type Package = { id: string; package_code: string; sku: string; submitter_name: 
 type Data = { items: Item[]; packages: Package[]; teams: string[]; pendingSync: Array<{ claim_item_id: string | null; package_id: string; failed: boolean }>; nextOffset: number | null };
 type Props = { headers: () => Promise<Record<string, string>>; onClose: () => void; view: "board" | "queue"; initialItemId?: string };
 type SharedClaim = { watching: true; item: Item; product: string };
-const columns = [["draft", "Draft"], ["rd_review", "In R&D Review"], ["compliance_review", "In Compliance Review"], ["ia_review", "In IA Review"], ["revisions_requested", "Revisions Requested"], ["approved", "Approved & Locked"]] as const;
+const columns = [["draft", "Draft"], ["rd_review", "In Academic Studies Review"], ["compliance_review", "In Compliance Review"], ["ia_review", "In IA Review"], ["revisions_requested", "Revisions Requested"], ["approved", "Approved & Locked"]] as const;
 
 function skuStyle(sku?: string): React.CSSProperties {
   let hash = 0;
@@ -239,11 +240,11 @@ export default function ClaimPipeline({ headers, onClose, view, initialItemId }:
         <select className="rq-sort" value={sort} aria-label="Sort queue" onChange={(event) => setSort(event.target.value === "newest" ? "newest" : "oldest")}><option value="oldest">Oldest first</option><option value="newest">Newest first</option></select></div>
       <div className="rq-list">{queue.map((item) => { const pkg = data.packages.find((entry) => entry.id === item.package_id); const elapsed = age(item.stage_entered_at, now); const actionable = tabs.needs(item);
         return <article className={`rq-row ${elapsed.color}`} key={item.id}><span className="rq-bar" />
-          <div className="rq-main"><div className="rq-meta"><strong>{item.item_code}</strong><span className="rq-initial" aria-hidden="true">{(pkg?.sku ?? "?").charAt(0)}</span><span className={`cp-path ${item.path_type === "Path A" ? "is-a" : "is-c"}`}>{item.path_type}</span><span className="rq-team">{item.assigned_team}</span><span className="rq-sku">{pkg?.sku ?? "SKU unavailable"}</span></div>
+          <div className="rq-main"><div className="rq-meta"><strong>{item.item_code}</strong><span className="rq-initial" aria-hidden="true">{(pkg?.sku ?? "?").charAt(0)}</span><span className={`cp-path ${item.path_type === "Path A" ? "is-a" : "is-c"}`}>{item.path_type}</span><span className="rq-team">{teamLabel(item.assigned_team)}</span><span className="rq-sku">{pkg?.sku ?? "SKU unavailable"}</span></div>
             <p>{item.proposed_copy}</p><div className="rq-sub"><span>Submitted by <strong>{pkg?.submitter_name ?? "Unknown"}</strong></span><button type="button" className="cp-package-link" onClick={() => setPackageFilter(item.package_id)}>{pkg?.package_code ?? "Package"} <ArrowRight size={12} /></button></div></div>
           <div className="rq-side"><span className={`rw-status is-${item.status}`}>{item.status.replaceAll("_", " ")}</span><span className={`cp-age ${elapsed.color || (now - Date.parse(item.stage_entered_at) >= 86_400_000 ? "is-warm" : "")}`}>{elapsed.text} in stage</span>
             <button type="button" className={actionable ? "rq-open is-primary" : "rq-open"} onClick={() => void open(item.id)}>{actionable ? "Review" : "View"} <ArrowRight size={13} /></button></div></article>; })}
-        {!queue.length && <div className="rq-empty"><Inbox size={22} /><strong>{tab === "needs" ? "Nothing is waiting on you" : "No claims match"}</strong><span>{tab === "needs" ? "New R&D and Compliance submissions will appear here, oldest first." : "Try another tab, path or search."}</span></div>}</div></div>}
+        {!queue.length && <div className="rq-empty"><Inbox size={22} /><strong>{tab === "needs" ? "Nothing is waiting on you" : "No claims match"}</strong><span>{tab === "needs" ? "New Academic Studies and Compliance submissions will appear here, oldest first." : "Try another tab, path or search."}</span></div>}</div></div>}
     {view === "board" && <div className={`cp-board-layout${sidebarOpen ? "" : " is-collapsed"}`}>
       <SubmittedClaimsSidebar claims={(mine?.items ?? []).map((item) => ({
         ...item, sku: mine?.packages.find((pkg) => pkg.id === item.package_id)?.sku ?? "SKU unavailable",
@@ -278,7 +279,7 @@ export default function ClaimPipeline({ headers, onClose, view, initialItemId }:
           <div className="cp-card-footer"><button type="button" className="cp-package-link" onClick={() => setPackageFilter(item.package_id)}>{pkg?.package_code ?? "Package"}</button><span className="cp-submitter" title={pkg?.submitter_name}>{pkg?.submitter_name ?? "Unknown"}</span><span className={`cp-sync ${pending ? "is-pending" : ""}`} title={pending ? "Sync pending" : "Synced"}><i /> {pending ? "Pending" : "Synced"}</span></div>
           {isAdmin && item.status === "draft" && <label className="cp-route"><span>Route</span><select aria-label={`Route ${item.item_code}`} disabled={routing === item.id} value="" onChange={(event) => { const target = event.target.value; if (target === "R&D" || target === "Compliance" || target === "IA") void route(item, target); }}>
             <option value="">{routing === item.id ? "Routing…" : "Choose team…"}</option>
-            {item.path_type === "Path A" && <option value="R&D">Route to R&D</option>}<option value="Compliance">Route to Compliance</option><option value="IA">Route to IA</option></select></label>}</article>;
+            {item.path_type === "Path A" && <option value="R&D">Route to Academic Studies</option>}<option value="Compliance">Route to Compliance</option><option value="IA">Route to IA</option></select></label>}</article>;
       })}</section></div>; })}</div>
     </div>}
     {data?.nextOffset !== null && data?.nextOffset !== undefined && <button className="cp-button" type="button" onClick={() => void load(data.nextOffset ?? 0)}>Load more</button>}

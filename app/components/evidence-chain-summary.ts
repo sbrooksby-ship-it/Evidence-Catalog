@@ -148,7 +148,7 @@ export function summarizeEvidenceChain(nodes: SummaryNode[], edges: SummaryEdge[
   const doseGap = missingDose || warnings.some((warning) => /dose|formulation|forms differ/i.test(warning));
   const labelGap = !ingredients.size || warnings.some((warning) => /multiple public images|label.*missing/i.test(warning));
   const studyCount = studies.length;
-  const status = matchedHumanTrials.size ? "Candidate Studies Matched — Pending R&D Dose & Form Review" : "Needs R&D Study Match";
+  const status = matchedHumanTrials.size ? "Candidate Studies Matched — Pending Academic Studies Dose & Form Review" : "Needs Academic Studies Study Match";
   const conventional = Array.from(activeNodes.values()).some((node) => node.node_type === "Product" && node.properties.product_category === "conventional_food");
   const labelSentence = ingredients.size
     ? conventional
@@ -156,15 +156,15 @@ export function summarizeEvidenceChain(nodes: SummaryNode[], edges: SummaryEdge[
       : `${ingredients.size} label ingredient${ingredients.size === 1 ? " was" : "s were"} extracted from official images; ${relevantIngredients.size} ${relevantIngredients.size === 1 ? "has" : "have"} a candidate link to the claim outcome.`
     : "No label ingredients were extracted, so a product match cannot be assessed.";
   const trialSentence = matchedHumanTrials.size
-    ? `${matchedHumanTrials.size} ingredient-matched human trial${matchedHumanTrials.size === 1 ? " was" : "s were"} identified; R&D and Legal must review the evidence and its fit before use.`
-    : `${studyCount} stud${studyCount === 1 ? "y is" : "ies are"} available for matching, but no ingredient-matched human trial for the claim outcome was identified; R&D should investigate the gap.`;
+    ? `${matchedHumanTrials.size} ingredient-matched human trial${matchedHumanTrials.size === 1 ? " was" : "s were"} identified; Academic Studies and Legal must review the evidence and its fit before use.`
+    : `${studyCount} stud${studyCount === 1 ? "y is" : "ies are"} available for matching, but no ingredient-matched human trial for the claim outcome was identified; Academic Studies should investigate the gap.`;
   const actions: Array<{ label: string; text: string }> = [];
   if (labelGap) actions.push({ label: "Label check", text: ingredients.size ? "Confirm the current label image and extracted details." : "Locate and verify the official label ingredients." });
   actions.push({ label: "Study match", text: matchedHumanTrials.size
     ? "Review the ingredient-matched human trial and its relevance to this claim."
     : "Find human trials testing label ingredients against the claim outcome." });
-  if (doseGap) actions.push({ label: "Dosage check", text: `${blendTotals.length ? `Label blend total${blendTotals.length === 1 ? "" : "s"}: ${blendTotals.join(", ")}. ` : ""}R&D should compare ingredient amounts and forms with the studies.` });
-  actions.push({ label: "Review", text: "R&D and Legal should verify AI-extracted facts and approve or reject the study links before marketing use." });
+  if (doseGap) actions.push({ label: "Dosage check", text: `${blendTotals.length ? `Label blend total${blendTotals.length === 1 ? "" : "s"}: ${blendTotals.join(", ")}. ` : ""}Academic Studies should compare ingredient amounts and forms with the studies.` });
+  actions.push({ label: "Review", text: "Academic Studies and Legal should verify AI-extracted facts and approve or reject the study links before marketing use." });
   return { status, bottomLine: `${labelSentence} ${trialSentence}`, actions: actions.slice(0, 4), ingredients: Array.from(relevantIngredients.values())
     .map(({ label, trials }) => ({ label, count: trials.size }))
     .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)).slice(0, 5) };

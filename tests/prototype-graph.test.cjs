@@ -951,7 +951,7 @@ test("marketing summary groups gaps and does not present unrelated reviews as in
   input.studies[0].design = "systematic review of clinical trials";
   const graph = buildPrototypeGraph(input);
   const summary = summarizeEvidenceChain(graph.nodes, graph.edges, graphWarnings(graph.nodes, graph.edges));
-  assert.equal(summary.status, "Needs R&D Study Match");
+  assert.equal(summary.status, "Needs Academic Studies Study Match");
   assert.match(summary.bottomLine, /2 label ingredients were extracted/);
   assert.match(summary.bottomLine, /no ingredient-matched human trial/);
   assert.deepEqual(summary.ingredients, []);
@@ -965,16 +965,16 @@ test("marketing summary counts only active human trials tied to the claim and la
   input.studies[0].design = "randomized controlled trial";
   const graph = buildPrototypeGraph(input);
   let summary = summarizeEvidenceChain(graph.nodes, graph.edges, graphWarnings(graph.nodes, graph.edges));
-  assert.equal(summary.status, "Candidate Studies Matched — Pending R&D Dose & Form Review");
+  assert.equal(summary.status, "Candidate Studies Matched — Pending Academic Studies Dose & Form Review");
   assert.match(summary.bottomLine, /1 ingredient-matched human trial/);
   assert.doesNotMatch(summary.bottomLine, /substantiated|verified/i);
   graph.edges.find((edge) => edge.relation_type === "MEASURED_OUTCOME").review_status = "rejected";
   summary = summarizeEvidenceChain(graph.nodes, graph.edges, graphWarnings(graph.nodes, graph.edges));
-  assert.equal(summary.status, "Needs R&D Study Match");
+  assert.equal(summary.status, "Needs Academic Studies Study Match");
   assert.deepEqual(summary.ingredients, []);
   graph.edges.find((edge) => edge.relation_type === "MEASURED_OUTCOME").review_status = "unverified";
   graph.nodes.find((node) => node.node_type === "Study").properties.design = "No human trials found";
-  assert.equal(summarizeEvidenceChain(graph.nodes, graph.edges, []).status, "Needs R&D Study Match");
+  assert.equal(summarizeEvidenceChain(graph.nodes, graph.edges, []).status, "Needs Academic Studies Study Match");
 });
 
 test("trial doses retain study and source and exclude rejected or nonhuman links", () => {
@@ -1020,7 +1020,7 @@ test("marketing options show sourced trial doses and honest missing-evidence sta
   assert.match(panel, /Select one or more claim options below to add them to the Send Submission Form on the right\./);
   assert.match(panel, /<div class="gp-embedded-header"><h4 id="evidence-chain-heading">Evidence chain<\/h4><button>Ask Ivy<\/button><\/div>/);
   assert.equal((panel.match(/AI-generated summary/g) || []).length, 1);
-  for (const step of ["Label check", "R&amp;D dose &amp; form check", "Legal sign-off"]) assert.ok(panel.includes(step));
+  for (const step of ["Label check", "Academic Studies dose &amp; form check", "Legal sign-off"]) assert.ok(panel.includes(step));
   assert.doesNotMatch(panel, /Label Verified|Public-Label Safe/);
 });
 
@@ -1066,8 +1066,8 @@ test("topical routes and title preparation cues are flagged without removing mat
   const html = renderToStaticMarkup(React.createElement(DualTrackOptions, { track, graph }));
   assert.match(html, /Route Mismatch \(Topical — Not Oral\)/);
   assert.match(html, /Concentrated Extract \/ Juice/);
-  assert.doesNotMatch(html, /R&amp;D should compare study and product forms and doses/);
-  assert.equal((html.match(/R&amp;D must compare the private formulation/g) || []).length, 1);
+  assert.doesNotMatch(html, /Academic Studies should compare study and product forms and doses/);
+  assert.equal((html.match(/Academic Studies must compare the private formulation/g) || []).length, 1);
 });
 
 test("Path C format checks reject beverage wording, embellished label names, and overlong sentence counts", () => {
@@ -1150,7 +1150,7 @@ test("normalized ingredient and cognitive endpoint matches produce candidate pat
   const graph = buildPrototypeGraph(input);
   assert.doesNotMatch(graphWarnings(graph.nodes, graph.edges).join("\n"), /chain is incomplete/);
   const summary = summarizeEvidenceChain(graph.nodes, graph.edges, []);
-  assert.equal(summary.status, "Candidate Studies Matched — Pending R&D Dose & Form Review");
+  assert.equal(summary.status, "Candidate Studies Matched — Pending Academic Studies Dose & Form Review");
   assert.deepEqual(summary.ingredients, [{ label: "Wild Blueberry", count: 2 }, { label: "Grape", count: 1 }]);
   const memoryEdge = graph.edges.find((edge) => edge.properties.measured_outcome === "episodic memory");
   assert.equal(graph.nodes.find((node) => node.id === memoryEdge.target_id).label, "Cognitive function");

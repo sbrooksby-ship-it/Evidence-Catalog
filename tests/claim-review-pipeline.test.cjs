@@ -97,7 +97,7 @@ test("workspace navigation exposes the current section and switches each view", 
 test("claim education explains routing and label and supplement safeguards", () => {
   const html = renderToStaticMarkup(React.createElement(ClaimsGuide));
   assert.match(html, /<h2[^>]*>Claim Education<\/h2>/);
-  for (const text of ["R&amp;D → Compliance → IA", "Compliance → IA", "10% to less than 20%", "20% or more",
+  for (const text of ["Academic Studies → Compliance → IA", "Compliance → IA", "10% to less than 20%", "20% or more",
     "0 g added sugars", "101.60(c)(2)", "Structure/function", "Disease claims", "not exhaustive",
     "DSHEA disclaimer", "proprietary blends", "Guiltless Snacks", "21 CFR Part 101"]) {
     assert.ok(html.includes(text), text);
@@ -814,7 +814,7 @@ test("workspace labels the approval by stage and shows R&D substantiation to dow
   const render = (data, extra = {}) => renderToStaticMarkup(React.createElement(ReviewWorkspace, { data, onBack() {}, onSibling() {}, onDecision() {}, ...extra }));
   const ia = render(base);
   assert.ok(ia.includes("Approve &amp; Lock"));
-  for (const text of ["R&amp;D Substantiation &amp; Study Upload", "study.pdf", "Trial citation", "Primary study"]) assert.ok(ia.includes(text), text);
+  for (const text of ["Academic Studies Substantiation &amp; Study Upload", "study.pdf", "Trial citation", "Primary study"]) assert.ok(ia.includes(text), text);
   assert.ok(!ia.includes("Drop a study"));
   assert.ok(render({ ...base, item: { ...base.item, status: "compliance_review" } }).includes("Approve &amp; Send to IA"));
   const rd = render({ ...base, item: { ...base.item, status: "rd_review" } }, { substantiation: { canEdit: true, onUpload: async () => {}, onLink: async () => {}, onDownload: async () => {} } });
