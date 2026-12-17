@@ -9,7 +9,7 @@ const jetbrainsMono = JetBrains_Mono({ subsets: ["latin"], weight: ["400", "500"
 
 export const metadata: Metadata = {
   title: "Ivy Evergreen | Claims workspace",
-  description: "Workshop campaign claims with Ivy and connect them to supporting evidence.",
+  description: "Workshop claim ideas with Ivy and connect them to supporting evidence.",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

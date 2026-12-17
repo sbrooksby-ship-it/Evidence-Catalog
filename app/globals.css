@@ -1348,7 +1348,10 @@ h1 { font-family: var(--font-newsreader), Georgia, serif; font-size: clamp(36px,
 .fd-sidebar .fd-thread-remove { color: #627e4a; }
 .fd-workspace .fd-main { max-width: 1400px; padding: 0; }
 .fd-workspace .fd-topline { min-height: 0; margin-bottom: 12px; }
-.fd-workspace .fd-breadcrumb { color: #536b46; font-family: var(--font-jetbrains-mono), monospace; }
+.fd-workspace .fd-breadcrumb { color: #465e3c; font-family: var(--font-jetbrains-mono), monospace; font-size: 12px; font-weight: 600; letter-spacing: .01em; }
+.fd-workspace .fd-breadcrumb b, .fd-workspace .fd-breadcrumb strong { font-family: var(--font-jetbrains-mono), monospace; }
+.fd-workspace .stage-brand-text strong { font-weight: 600; }
+.fd-workspace .stage-brand-text small { color: #4f6846; font-size: 11px; font-weight: 600; letter-spacing: .015em; }
 .fd-workspace .fd-stats { min-height: 0; background: rgba(246, 248, 248, .85); backdrop-filter: blur(12px); }
 .fd-workspace .fd-stat { padding: 14px; }
 .fd-workspace .fd-metric-label, .fd-workspace .fd-results, .fd-workspace .fd-field-label { font-family: var(--font-jetbrains-mono), monospace; }

@@ -1355,7 +1355,7 @@ export default function MarketingWorkspace() {
       <main className="fd-main">
         {pipelineOpen ? <ClaimPipeline key={`${pipelineView}-${pipelineItemId ?? ""}`} initialItemId={pipelineItemId} view={reviewAccess ? pipelineView : "board"} headers={authenticatedHeaders} onClose={() => { setPipelineOpen(false); setPipelineItemId(undefined); }} /> : <>
         <div className="fd-topline">
-          <div className="fd-breadcrumb"><span>Campaign workspace</span><b>/</b><strong>01</strong></div>
+          <div className="fd-breadcrumb"><span>Claim workspace</span><b>/</b><strong>01</strong></div>
           <div className="fd-user-area">
             {rdAccess && <button className="rd-portal-trigger" type="button" onClick={() => setRdPortalOpen(true)}>
               <Beaker aria-hidden="true" /><span>Academic Studies Portal</span><i>Academic</i>
