@@ -28,8 +28,9 @@ type Screening = { path: "A" | "C"; copy: string; verdict: "related" | "new_sear
 type SimilarClaim = { copy: string; status: string };
 type DuplicateWarning = { signature: string; confirmation: string; claims: SimilarClaim[]; checked: boolean[] };
 
-export function DuplicateClaimWarning({ product, claims, checked, onCheck }: {
+export function DuplicateClaimWarning({ product, claims, checked, onCheck, onTrack, tracking = false }: {
   product: string | null; claims: SimilarClaim[]; checked: boolean[]; onCheck: (index: number, checked: boolean) => void;
+  onTrack?: () => void; tracking?: boolean;
 }) {
   return <div className="fd-duplicate-warning" role="alert">
     {claims.map((claim, index) => <div key={`${index}-${claim.copy}`}>
@@ -37,6 +38,10 @@ export function DuplicateClaimWarning({ product, claims, checked, onCheck }: {
       <label><input type="checkbox" checked={checked[index] ?? false} required
         onChange={(event) => onCheck(index, event.target.checked)} /> I acknowledge a similar claim is already in review and confirm my wording is distinct enough to push through.</label>
     </div>)}
+    {onTrack && <div className="fd-duplicate-track">
+      <button type="button" className="fd-track-claim" disabled={tracking} onClick={onTrack}>{tracking ? "Adding…" : "+ Add to my pipeline"}</button>
+      <small>Follow the existing claim in your pipeline instead of filing a new one.</small>
+    </div>}
   </div>;
 }
 
@@ -211,6 +216,27 @@ export default function ReviewPackageForm({ submissionId, track, product = null,
     }
   }
 
+  async function trackSimilar() {
+    setBusy(true);
+    setMessage("");
+    try {
+      const response = await fetch("/api/review-package", {
+        method: "POST", headers: await headers(),
+        body: JSON.stringify({ requestId: crypto.randomUUID(), submissionId, name, department, channel, rawInput, variations, trackSimilar: true }),
+      });
+      const payload: unknown = await response.json().catch(() => null);
+      const tracked = payload && typeof payload === "object" && "tracked" in payload && Array.isArray(payload.tracked)
+        ? payload.tracked.filter((id: unknown): id is string => typeof id === "string") : [];
+      if (!response.ok || !tracked.length) throw new Error(payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string" ? payload.error : "The claim could not be added to your pipeline.");
+      setDuplicateWarning(null);
+      setMessage("Added to your pipeline. Look for the red 1 on the claim and click it to follow its progress.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "The claim could not be added to your pipeline.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return <form className="fd-review-package" onSubmit={submit}>
     <h4>Send Submission Form <span aria-live="polite"><span key={handoff?.sequence ?? 0} className={`fd-submission-count${handoff ? " is-handoff" : ""}`}>{variations.length} selected</span></span></h4>
     <p>Choose the potential claim you want reviewed. Automated categories and routing are drafts, not regulatory approval; reviewers must verify the copy and label.</p>
@@ -257,7 +283,7 @@ export default function ReviewPackageForm({ submissionId, track, product = null,
       <p className="fd-review-intent-note">{track?.marketing_context?.trim()
         ? "Your Workshop description will be summarized for reviewers; any theme added here is saved separately."
         : "If you add a theme, it will be summarized for reviewers."}</p>
-      {warning && <DuplicateClaimWarning product={product} claims={warning.claims} checked={warning.checked}
+      {warning && <DuplicateClaimWarning product={product} claims={warning.claims} checked={warning.checked} onTrack={() => void trackSimilar()} tracking={busy}
         onCheck={(index, checked) => setDuplicateWarning((current) => current && current.signature === signature
           ? { ...current, checked: current.checked.map((value, position) => position === index ? checked : value) } : current)} />}
       <button className="fd-find-studies" type="submit" disabled={submitted || Boolean(warning && !warning.checked.every(Boolean))}>

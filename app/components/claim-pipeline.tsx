@@ -6,7 +6,7 @@ import { AlertTriangle, ArrowRight, Clock, Hourglass, Inbox, Lock, RefreshCw, Se
 import ReviewWorkspace, { type ReviewDetail } from "./review-workspace";
 import SubmittedClaimsSidebar, { claimProgress } from "./submitted-claims-sidebar";
 
-type Item = { id: string; package_id: string; item_code: string; path_type: "Path A" | "Path C"; assigned_team: "R&D" | "Compliance" | "IA" | "Submitter"; proposed_copy: string; status: string; stage_entered_at: string };
+type Item = { id: string; package_id: string; item_code: string; path_type: "Path A" | "Path C"; assigned_team: "R&D" | "Compliance" | "IA" | "Submitter"; proposed_copy: string; status: string; stage_entered_at: string; is_new?: boolean };
 type Team = "R&D" | "Compliance" | "IA";
 type Package = { id: string; package_code: string; sku: string; submitter_name: string };
 type Data = { items: Item[]; packages: Package[]; teams: string[]; pendingSync: Array<{ claim_item_id: string | null; package_id: string; failed: boolean }>; nextOffset: number | null };
@@ -119,7 +119,12 @@ export default function ClaimPipeline({ headers, onClose, view, initialItemId }:
       if (request === detailRequest.current) {
         if (isSharedClaim(incoming)) { setShared(incoming); setDetail(null); }
         else { setDetail(incoming as ReviewDetail); setShared(null); }
-        setError(""); return true;
+        setError("");
+        if (data?.items.some((entry) => entry.id === id && entry.is_new)) {
+          setData((previous) => previous ? { ...previous, items: previous.items.map((entry) => entry.id === id ? { ...entry, is_new: false } : entry) } : previous);
+          void (async () => fetch(`/api/claim-pipeline?id=${encodeURIComponent(id)}`, { method: "POST", headers: await headers(), body: JSON.stringify({ action: "mark_seen" }) }))().catch(() => undefined);
+        }
+        return true;
       }
       return false;
     } catch (reason) { if (request === detailRequest.current) setError(reason instanceof Error ? reason.message : "Could not load this item."); return false; }
@@ -240,7 +245,7 @@ export default function ClaimPipeline({ headers, onClose, view, initialItemId }:
         <select className="rq-sort" value={sort} aria-label="Sort queue" onChange={(event) => setSort(event.target.value === "newest" ? "newest" : "oldest")}><option value="oldest">Oldest first</option><option value="newest">Newest first</option></select></div>
       <div className="rq-list">{queue.map((item) => { const pkg = data.packages.find((entry) => entry.id === item.package_id); const elapsed = age(item.stage_entered_at, now); const actionable = tabs.needs(item);
         return <article className={`rq-row ${elapsed.color}`} key={item.id}><span className="rq-bar" />
-          <div className="rq-main"><div className="rq-meta"><strong>{item.item_code}</strong><span className="rq-initial" aria-hidden="true">{(pkg?.sku ?? "?").charAt(0)}</span><span className={`cp-path ${item.path_type === "Path A" ? "is-a" : "is-c"}`}>{item.path_type}</span><span className="rq-team">{teamLabel(item.assigned_team)}</span><span className="rq-sku">{pkg?.sku ?? "SKU unavailable"}</span></div>
+          <div className="rq-main"><div className="rq-meta"><strong>{item.item_code}</strong>{item.is_new && <span className="cp-new-badge" title="Newly added to your pipeline" aria-label="New claim added to your pipeline">1</span>}<span className="rq-initial" aria-hidden="true">{(pkg?.sku ?? "?").charAt(0)}</span><span className={`cp-path ${item.path_type === "Path A" ? "is-a" : "is-c"}`}>{item.path_type}</span><span className="rq-team">{teamLabel(item.assigned_team)}</span><span className="rq-sku">{pkg?.sku ?? "SKU unavailable"}</span></div>
             <p>{item.proposed_copy}</p><div className="rq-sub"><span>Submitted by <strong>{pkg?.submitter_name ?? "Unknown"}</strong></span><button type="button" className="cp-package-link" onClick={() => setPackageFilter(item.package_id)}>{pkg?.package_code ?? "Package"} <ArrowRight size={12} /></button></div></div>
           <div className="rq-side"><span className={`rw-status is-${item.status}`}>{item.status.replaceAll("_", " ")}</span><span className={`cp-age ${elapsed.color || (now - Date.parse(item.stage_entered_at) >= 86_400_000 ? "is-warm" : "")}`}>{elapsed.text} in stage</span>
             <button type="button" className={actionable ? "rq-open is-primary" : "rq-open"} onClick={() => void open(item.id)}>{actionable ? "Review" : "View"} <ArrowRight size={13} /></button></div></article>; })}
@@ -274,7 +279,7 @@ export default function ClaimPipeline({ headers, onClose, view, initialItemId }:
         return <article id={`pipeline-card-${item.id}`} style={skuStyle(pkg?.sku)} className={`cp-card${located?.id === item.id ? " is-located" : ""}${draggable ? " is-draggable" : ""}${dragging?.id === item.id ? " is-dragging" : ""}`} key={item.id} draggable={draggable}
           onDragStart={draggable ? (event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", item.id); setDragging(item); } : undefined}
           onDragEnd={() => { setDragging(null); setDropTarget(null); }}><button type="button" className="cp-card-open" onClick={() => void open(item.id)}>
-          <span className="cp-card-top"><strong>{item.item_code}</strong><span className="cp-sku" style={skuStyle(pkg?.sku)}>{pkg?.sku ?? "SKU unavailable"}</span><span className={`cp-path ${item.path_type === "Path A" ? "is-a" : "is-c"}`}>{item.path_type.replace("Path ", "Path ")}</span><span className={`cp-age ${elapsed.color}`}>{elapsed.text}</span></span>
+          <span className="cp-card-top"><strong>{item.item_code}</strong>{item.is_new && <span className="cp-new-badge" title="Newly added to your pipeline" aria-label="New claim added to your pipeline">1</span>}<span className="cp-sku" style={skuStyle(pkg?.sku)}>{pkg?.sku ?? "SKU unavailable"}</span><span className={`cp-path ${item.path_type === "Path A" ? "is-a" : "is-c"}`}>{item.path_type.replace("Path ", "Path ")}</span><span className={`cp-age ${elapsed.color}`}>{elapsed.text}</span></span>
           <span className="cp-preview" title={item.proposed_copy}>{item.proposed_copy}</span></button>
           <div className="cp-card-footer"><button type="button" className="cp-package-link" onClick={() => setPackageFilter(item.package_id)}>{pkg?.package_code ?? "Package"}</button><span className="cp-submitter" title={pkg?.submitter_name}>{pkg?.submitter_name ?? "Unknown"}</span><span className={`cp-sync ${pending ? "is-pending" : ""}`} title={pending ? "Sync pending" : "Synced"}><i /> {pending ? "Pending" : "Synced"}</span></div>
           {isAdmin && item.status === "draft" && <label className="cp-route"><span>Route</span><select aria-label={`Route ${item.item_code}`} disabled={routing === item.id} value="" onChange={(event) => { const target = event.target.value; if (target === "R&D" || target === "Compliance" || target === "IA") void route(item, target); }}>

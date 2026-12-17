@@ -4,7 +4,7 @@ import type { LabelPanel, StudyFacts } from "./prototype-graph";
 import { claimFacts, parseDiscussionVariations, parseDualTrack, type DualTrack } from "./app/components/dossier-utils";
 import { buildReviewRow, parseReviewScreen, type ReviewVariation } from "./review-package";
 import { COMPLIANCE_INSTRUCTIONS, hasProductIdentity, isCalibrationCopy, parseChannels, pathCRulesFor, prohibitedCopyTerms, removeCalibrationCopy } from "./compliance-policy";
-import { findDuplicateReviewClaims, handleApprovedClaimOptions, handleClaimImport, handleClaimReview, handlePipeline, handleSheetReview, pipelineActor, PipelineError, processReviewOutbox, replayDeduplicatedReviewPackage, submitDeduplicatedReviewPackage } from "./review-pipeline";
+import { findDuplicateReviewClaims, trackSimilarClaims, handleApprovedClaimOptions, handleClaimImport, handleClaimReview, handlePipeline, handleSheetReview, pipelineActor, PipelineError, processReviewOutbox, replayDeduplicatedReviewPackage, submitDeduplicatedReviewPackage } from "./review-pipeline";
 import { isConventionalFood, productCategory } from "./product-registry";
 import { classifyClaimOption } from "./claim-classification";
 import { CONVENTIONAL_FALLBACK_TEMPLATES, CONVENTIONAL_FOOD_INSTRUCTIONS, CONVENTIONAL_FOOD_SYSTEM_PROMPT, claimNeedsVariety, conventionalHeadlineIssues, detectUniqueVariety, detectVarieties, labelSupportsNutrientClaim, nutritionClaimCandidates, parseNutritionFacts, resolveCatalogVariety, screenConventionalClaim, type GuiltlessVariety, type NutritionFacts } from "./conventional-food";
@@ -3289,6 +3289,12 @@ async function handleReviewPackage(request: Request, env: WorkerEnvironment): Pr
       texts.map((text) => ({ text, dimensions: 768 as const })), env.GEMINI_API_KEY!, "RETRIEVAL_DOCUMENT",
     ), parseChannels(body.channel) ?? []);
     const similar = duplicates.matches.filter((match) => match.kind === "similar");
+    if (body.trackSimilar === true) {
+      const ids = Array.from(new Set(duplicates.matches.flatMap((match) => (match.kind === "similar" || match.kind === "exact") && match.id ? [match.id] : [])));
+      if (!ids.length) return jsonResponse({ error: "No similar claim was found to track." }, 409);
+      const tracked = await trackSimilarClaims(env, actor, ids);
+      return jsonResponse({ ok: true, tracked });
+    }
     if (similar.length) {
       if (!env.SUPABASE_SERVICE_ROLE_KEY) throw new PipelineError("Duplicate claim confirmation is not configured.", 503);
       const token = await duplicateConfirmationToken(env.SUPABASE_SERVICE_ROLE_KEY, {
@@ -3303,7 +3309,7 @@ async function handleReviewPackage(request: Request, env: WorkerEnvironment): Pr
     if (duplicates.matches.every((match) => match.kind === "exact" || match.kind === "channel_approval")) {
       const channelScreening = duplicates.matches.flatMap((match, index) => match.kind === "channel_approval" ? [{
         path: "C" as const, copy: variations[index].copy, verdict: "related" as const,
-        explanation: "Channel approval only. Existing approved wording; R&D review is not required.",
+        explanation: "Channel approval only. Existing approved wording; Academic Studies review is not required.",
       }] : []);
       const row = buildReviewRow({ id: body.submissionId, date: new Date().toISOString(), name: body.name.trim(),
         department: body.department.trim(), channel: packageData.channel, rawInput: originalInput, claim: context.claim,

@@ -28,7 +28,7 @@ type Item = {
   id: string; package_id: string; item_code: string; path_type: "Path A" | "Path C";
   assigned_team: "R&D" | "Compliance" | "IA" | "Submitter"; proposed_copy: string; status: string;
   stage_entered_at: string; review_token: string; created_at: string; substantiation_attachments: Attachment[];
-  watcher_emails: string[]; similar_to_claim_id: string | null;
+  watcher_emails: string[]; tracked_unseen: string[]; similar_to_claim_id: string | null;
   source: "pipeline" | "legacy_approved"; legacy_notes: string | null; approved_channels: string[] | null; claim_type: string | null; approved_date: string | null;
   channel_approval_only: boolean;
 };
@@ -44,7 +44,7 @@ export const ITEM_SHEET_HEADERS = ["Item_Code", "Package_Code", "SKU", "Path", "
   "Reviewer_Email", "Reviewed_At", "Sync_Status"] as const;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const itemCode = /^CLM-\d+-[AC]\d+$/;
-const itemColumns = "id,package_id,item_code,path_type,assigned_team,proposed_copy,status,stage_entered_at,review_token,created_at,substantiation_attachments,watcher_emails,similar_to_claim_id,source,legacy_notes,approved_channels,claim_type,approved_date,channel_approval_of";
+const itemColumns = "id,package_id,item_code,path_type,assigned_team,proposed_copy,status,stage_entered_at,review_token,created_at,substantiation_attachments,watcher_emails,tracked_unseen,similar_to_claim_id,source,legacy_notes,approved_channels,claim_type,approved_date,channel_approval_of";
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
 
@@ -101,6 +101,7 @@ function parseItem(value: unknown): Item {
     stage_entered_at: value.stage_entered_at, review_token: value.review_token, created_at: value.created_at,
     substantiation_attachments: Array.isArray(value.substantiation_attachments) ? value.substantiation_attachments.filter(record) as Attachment[] : [],
     watcher_emails: Array.isArray(value.watcher_emails) ? value.watcher_emails.filter((entry): entry is string => typeof entry === "string") : [],
+    tracked_unseen: Array.isArray(value.tracked_unseen) ? value.tracked_unseen.filter((entry): entry is string => typeof entry === "string") : [],
     similar_to_claim_id: typeof value.similar_to_claim_id === "string" && uuid.test(value.similar_to_claim_id) ? value.similar_to_claim_id : null,
     source: value.source === "legacy_approved" ? "legacy_approved" : "pipeline",
     legacy_notes: typeof value.legacy_notes === "string" ? value.legacy_notes : null,
@@ -137,8 +138,8 @@ async function getPackage(env: Environment, id: string): Promise<Package> {
   return parsePackage(rows[0]);
 }
 
-function safeItem(item: Item): Omit<Item, "review_token" | "substantiation_attachments" | "watcher_emails" | "similar_to_claim_id"> {
-  const { review_token: _token, substantiation_attachments: _attachments, watcher_emails: _watchers, similar_to_claim_id: _similar, ...safe } = item;
+function safeItem(item: Item): Omit<Item, "review_token" | "substantiation_attachments" | "watcher_emails" | "tracked_unseen" | "similar_to_claim_id"> {
+  const { tracked_unseen: _unseen, review_token: _token, substantiation_attachments: _attachments, watcher_emails: _watchers, similar_to_claim_id: _similar, ...safe } = item;
   return safe;
 }
 
@@ -475,7 +476,7 @@ export async function handlePipeline(request: Request, env: Environment): Promis
       })) : [];
       return json({ items: items.map((item) => {
         const copy = watchedCopies.find((entry) => entry.id === item.id)?.copy;
-        return { ...safeItem(item), ...(typeof copy === "string" ? { proposed_copy: copy } : {}) };
+        return { ...safeItem(item), ...(item.tracked_unseen.includes(actor.email) ? { is_new: true } : {}), ...(typeof copy === "string" ? { proposed_copy: copy } : {}) };
       }), packages, teams: actor.teams,
         pendingSync: pending,
         nextOffset: rows.length > 500 ? offset + 500 : null });
@@ -505,6 +506,11 @@ export async function handlePipeline(request: Request, env: Environment): Promis
       return uploadSubstantiation(request, env, item, actor);
     }
     const body = await bodyJson(request);
+    if (body.action === "mark_seen") {
+      if (!canView(actor, item, pkg)) throw new PipelineError("Review item not found.", 404);
+      await db(env, "rpc/clear_tracked_unseen", { method: "POST", body: JSON.stringify({ p_id: item.id, p_email: actor.email }) });
+      return json({ ok: true });
+    }
     if (body.action === "attach_link") {
       if (!canView(actor, item, pkg) || isWatcherOnly(actor, item, pkg)) throw new PipelineError("Review item not found.", 404);
       const link = requireText(body.url, "a study URL", 2000);
@@ -771,6 +777,14 @@ export async function handleApprovedClaimOptions(request: Request, env: Environm
     console.error("Approved claim matching failed.", error);
     return json({ error: "Approved claims could not be matched." }, 502);
   }
+}
+
+export async function trackSimilarClaims(env: Environment, actor: Actor, ids: string[]): Promise<string[]> {
+  const result = await db(env, "rpc/track_similar_claims", { method: "POST", body: JSON.stringify({ p_email: actor.email, p_ids: ids }) });
+  if (!Array.isArray(result) || !result.length || !result.every((id: unknown) => typeof id === "string" && uuid.test(id))) {
+    throw new PipelineError("The claim could not be added to your pipeline.", 502);
+  }
+  return result;
 }
 
 export async function submitDeduplicatedReviewPackage(

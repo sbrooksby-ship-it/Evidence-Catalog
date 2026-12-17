@@ -1927,3 +1927,10 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .gp-market-examples li { display: grid; gap: 1px; }
 .gp-market-examples a { color: #3b5243; font-weight: 600; }
 .gp-market-examples li span { color: #6b6554; }
+
+.fd-duplicate-track { display: grid; gap: 4px; margin-top: 10px; }
+.fd-track-claim { justify-self: start; padding: 8px 14px; border: 1.5px solid #3b5243; border-radius: 8px; color: #3b5243; background: #edf2ee; font: 600 13px var(--font-inter), sans-serif; cursor: pointer; }
+.fd-track-claim:hover:not(:disabled) { background: #dfe9e2; }
+.fd-track-claim:disabled { opacity: 0.6; cursor: default; }
+.fd-duplicate-track small { color: #7a6a4f; }
+.cp-new-badge { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; color: #fff; background: #d92d20; font: 700 11px/1 var(--font-inter), sans-serif; }
