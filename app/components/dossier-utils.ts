@@ -30,7 +30,7 @@ export function parseDiscussionVariations(content: string, productCategory: Prod
     return `“${copy}”`;
   }).replace(/\[\s*REVIEW_COPY\b[^\]\r\n]*(?:\]|$)/gim, "(Copy unavailable for selection) ")
     .replace(/\[\s*\/\s*REVIEW_COPY\b[^\]\r\n]*(?:\]|$)/gim, "")
-    .replace(/\[(?:AUDIT_READY|AUDIT_READINESS):[^\]]*\]/gi, "");
+    .replace(/\[AUDIT_READ(?:Y|INESS)?:[^\]]*\]/gi, "");
   return { text, variations };
 }
 
@@ -63,6 +63,7 @@ export type DualTrack = {
   path_a: { copy: string; why: string; claim_type?: ClaimType };
   path_a_title?: string;
   marketing_context?: string;
+  pre_approved?: boolean;
   conventional_variety?: string | null;
   conventional_nutrition?: { facts: NutritionFacts; source_url: string; scraped_at: string; source_kind?: "manual" } | null;
   supplement_nutrients?: LabelNutrient[];
@@ -108,6 +109,7 @@ export function parseDualTrack(value: unknown): DualTrack | null {
   if (record.selected_track !== undefined && record.selected_track !== "path_c" && record.selected_track !== "path_a") return null;
   if (record.path_c_status !== undefined && record.path_c_status !== "available" && record.path_c_status !== "label_unavailable" && record.path_c_status !== "copy_unavailable") return null;
   return { path_c, path_a, general_sources, general_search_status: status,
+    ...(record.pre_approved === true ? { pre_approved: true } : {}),
     ...(typeof record.path_a_title === "string" && record.path_a_title.trim() ? { path_a_title: record.path_a_title.trim() } : {}),
     ...(typeof record.marketing_context === "string" && record.marketing_context.trim() ? { marketing_context: record.marketing_context } : {}),
     ...(typeof record.conventional_variety === "string" || record.conventional_variety === null ? { conventional_variety: record.conventional_variety } : {}),

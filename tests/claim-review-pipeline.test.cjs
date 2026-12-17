@@ -1204,6 +1204,10 @@ test("approved options return only minimal approved-copy data", async () => {
       return Response.json([{ id: itemId, copy: "Approved copy",
         path_type: "Path C", source: "legacy_approved", approved_channels: null }]);
     }
+    if (target.includes("generativelanguage.googleapis.com")) {
+      assert.match(JSON.parse(init.body).contents[0].parts[0].text, /SAME specific benefit/);
+      return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ verdicts: [{ index: 0, same_benefit: true, shared_benefit: "supports focus" }] }) }] } }] });
+    }
     throw new Error(`Unexpected request: ${target}`);
   };
   try {

@@ -294,7 +294,7 @@ export default function MarketingWorkspace() {
   const [chatLoading, setChatLoading] = useState(false);
   const [claimStudySearching, setClaimStudySearching] = useState(false);
   const [filedClaim, setFiledClaim] = useState<{ id: string; copy: string; product: string; status: ClaimStatus } | null>(null);
-  const [claimProduct, setClaimProduct] = useState<string>("Fruits & Veggies");
+  const [claimProduct, setClaimProduct] = useState<string>("Whole Health System");
   const [claimThreads, setClaimThreads] = useState<ClaimThread[]>([]);
   const [threadsLoading, setThreadsLoading] = useState(true);
   const [recentThreadIds, setRecentThreadIds] = useState<string[]>([]);
@@ -981,6 +981,40 @@ export default function MarketingWorkspace() {
     }
   }
 
+  // Already-approved wording needs no study search: stage it in a completed dossier and go straight to Review and Submit.
+  async function checkOutApprovedClaim(copy: string) {
+    const approvedCopy = copy.trim();
+    if (!supabase || !approvedCopy || approvedCopy.length > 180 || !CLAIM_PRODUCTS.some((product) => product === claimProduct) || claimStudySearching) return;
+    setClaimStudySearching(true);
+    try {
+      await verifiedHeaders();
+      const context = marketingContext(chatMessages);
+      const variety = claimProduct === "Guiltless Snacks" ? resolveVariety(approvedCopy, context ?? "") : null;
+      const why = "Company-approved wording already on file; no new study search was run.";
+      const { data, error } = await supabase.from("claim_submissions").insert({
+        proposed_claim: approvedCopy, product: claimProduct, topic_title: claimTopicTitle(approvedCopy), target_tier: "T2",
+        supporting_study: null, work_email: null, user_id: signedInUserId, created_by_email: signedInEmail.trim().toLowerCase(), status: "completed",
+        dual_track: { path_c: { copy: approvedCopy, why }, path_a: { copy: approvedCopy, why }, general_sources: [], general_search_status: "not_requested",
+          pre_approved: true, path_c_status: "available", selected_track: "path_c", path_a_title: claimTopicTitle(approvedCopy),
+          ...(context ? { marketing_context: context } : {}), ...(variety ? { conventional_variety: variety } : {}) },
+      }).select(CLAIM_THREAD_COLUMNS).single();
+      const thread = error ? null : parseClaimThread(data);
+      if (error || !thread) {
+        toast.error("The approved claim could not be opened", { description: error?.message ?? "Please try again." });
+        return;
+      }
+      if (signedInUserIdRef.current !== signedInUserId) return;
+      trackClaimThread(thread);
+      setSubmissionCarts((current) => ({ ...current, [thread.id]: addSubmissionClaims(current[thread.id] ?? [], [approvedCopy]) }));
+      selectThread(thread.id);
+      toast.success("Approved claim staged", { description: "Choose channels and send the submission form." });
+    } catch (error) {
+      toast.error("The approved claim could not be opened", { description: error instanceof Error ? error.message : "Check your connection and try again." });
+    } finally {
+      setClaimStudySearching(false);
+    }
+  }
+
   async function sendChatTurn(messageText: string) {
     const content = messageText.trim();
     if (!content || chatLoading) return;
@@ -1051,7 +1085,7 @@ export default function MarketingWorkspace() {
       setFirstMarketingMessage((first) => first || content);
       setChatMessages([...conversation, assistantMessage].slice(-20));
       const optionKey = assistantMessage.optionKey;
-      const matchCopy = replyWorkshoppedClaim || assistantContent;
+      const matchCopy = replyWorkshoppedClaim;
       if (optionKey && matchCopy) void findApprovedOptions(claimProduct, matchCopy, resolveVariety(content, matchCopy), [replyWorkshoppedClaim || assistantContent])
         .then((options) => setChatMessages((current) => current.map((item) => item.optionKey === optionKey ? { ...item, approvedOptions: options } : item)))
         .catch((error) => console.warn("Optional approved claim lookup failed.", error));
@@ -1202,7 +1236,7 @@ export default function MarketingWorkspace() {
         throw new Error(typeof payload.error === "string" ? payload.error : "The chat request failed.");
       }
 
-      const assistantContent = payload.reply.replace(/\s*\[(?:AUDIT_READY|AUDIT_READINESS):\s*[^\]]+\]\s*$/, "").trim();
+      const assistantContent = payload.reply.replace(/\s*\[AUDIT_READ(?:Y|INESS)?:\s*[^\]]+\]\s*$/, "").trim();
       if (!assistantContent) return;
       const { data: assistantData, error: assistantError } = await supabase
         .from("claim_chat_messages")
@@ -1219,9 +1253,9 @@ export default function MarketingWorkspace() {
           ? previous
           : [...previous, savedAssistantMessage].sort((left, right) => left.created_at.localeCompare(right.created_at)));
         const options = parseDiscussionVariations(assistantContent, productCategory(selectedClaim?.product), selectedFacts).variations;
-        const matchCopy = options[0]?.copy || assistantContent;
+        const matchCopy = options[0]?.copy;
         if (selectedClaim?.product && matchCopy) void findApprovedOptions(selectedClaim.product, matchCopy,
-          resolveVariety(selectedClaim.proposed_claim, assistantContent), options.length ? options.map((option) => option.copy) : [assistantContent])
+          resolveVariety(selectedClaim.proposed_claim, assistantContent), options.map((option) => option.copy))
           .then((matches) => {
             if (activeThreadIdRef.current === submissionId) setThreadApprovedOptions((current) => ({ ...current, [savedAssistantMessage.id]: matches }));
           })
@@ -1360,10 +1394,7 @@ export default function MarketingWorkspace() {
                       setClaim(selectedClaim); setIvyLoadedClaim(selectedClaim);
                       setClaimHandoffPulse((pulse) => pulse + 1); setClaimHandoffScroll((scroll) => scroll + 1);
                     }} />}
-                  {message.approvedOptions && <ApprovedClaimOptions options={message.approvedOptions} onUse={(copy) => {
-                    setClaim(copy); setIvyLoadedClaim(copy);
-                    setClaimHandoffPulse((pulse) => pulse + 1); setClaimHandoffScroll((scroll) => scroll + 1);
-                  }} />}
+                  {message.approvedOptions && <ApprovedClaimOptions options={message.approvedOptions} onUse={(copy) => void checkOutApprovedClaim(copy)} />}
                   {message.studySources?.map((source) => <a
                     className="fd-chat-source"
                     href={source.url}

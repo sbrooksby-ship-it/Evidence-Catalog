@@ -2,7 +2,7 @@ const normalize = (value: string) => value.replace(/["'“”‘’\s]+/g, " ").
 
 // Parses one message at a time with a fresh non-global regex so no lastIndex state leaks between messages.
 export function parseAuditReady(text: string): { claim: string; body: string } | null {
-  const match = /\[(?:AUD|AUDIT)_READ(?:Y|INESS):\s*([^\]]+)\]/i.exec(text);
+  const match = /\[(?:AUD|AUDIT)_READ(?:Y|INESS)?:\s*([^\]]+)\]/i.exec(text);
   if (!match) return null;
   const claim = match[1].trim();
   const lines = text.slice(0, match.index).trimEnd().split("\n");

@@ -71,6 +71,18 @@ export function DualTrackOptions({ track, graph, product = null, selectedSubmiss
   selectedSubmissionClaims?: string[]; onToggleSubmissionClaim?: (copy: string) => void;
 }) {
   const conventional = isConventionalFood(product);
+  if (track.pre_approved) {
+    const selected = selectedSubmissionClaims.includes(track.path_c.copy.trim());
+    return <div className="gp-copy-options">
+      <article className={`gp-copy-card${selected ? " is-selected" : ""}`}>
+        <div className="gp-copy-header"><span className="gp-copy-badges"><span className="gp-copy-kicker">Pre-Approved · Approved &amp; Locked</span></span></div>
+        <h4>Already approved — no new study search needed</h4>
+        <p className="gp-copy-headline">{track.path_c.copy}</p>
+        <p className="gp-copy-explanation">{track.path_c.why}</p>
+        {onToggleSubmissionClaim && <OptionFooter copy={track.path_c.copy} label="Approved Claim" selected={selected} onToggle={onToggleSubmissionClaim} />}
+      </article>
+    </div>;
+  }
   const classify = (option: { copy: string }) =>
     classifyClaimOption({ claimText: option.copy, productCategory: productCategory(product), storedNutritionFacts: claimFacts(track) });
   const general = classify(track.path_c);
