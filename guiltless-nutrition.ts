@@ -71,7 +71,8 @@ function discoverProduct(value: unknown): DiscoveredProduct | null {
 async function discoverGuiltlessProducts(): Promise<DiscoveredProduct[]> {
   const products: DiscoveredProduct[] = [];
   for (let page = 1; page <= 20; page++) {
-    const response = await fetch(`https://balanceofnature.com/products.json?limit=250&page=${page}`, { signal: AbortSignal.timeout(20_000) });
+    const response = await fetch(`https://balanceofnature.com/products.json?limit=250&page=${page}`, {
+      headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0 (compatible; EvidenceCatalogBot/1.0)" }, signal: AbortSignal.timeout(20_000) });
     if (!response.ok) throw new Error(`Guiltless product discovery failed (HTTP ${response.status}).`);
     const payload: unknown = await response.json();
     if (!payload || typeof payload !== "object" || !Array.isArray((payload as { products?: unknown }).products)) throw new Error("Guiltless product discovery returned invalid data.");
@@ -228,7 +229,7 @@ export async function lookupGuiltlessNutrition(env: NutritionEnvironment, ...tex
   try {
     products = await discoverGuiltlessProducts();
   } catch (error) {
-    console.error("Could not discover Guiltless products for label lookup.", error);
+    console.error("Could not discover Guiltless products for label lookup.", error instanceof Error ? `${error.name}: ${error.message}` : error);
     discoveryWarning = true;
   }
   for (const product of products) {
