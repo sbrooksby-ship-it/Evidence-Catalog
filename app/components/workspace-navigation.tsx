@@ -25,6 +25,11 @@ export function ClaimsGuide() {
       <span className="fd-guide-kicker">Internal reference</span>
       <h2 id="claims-guide-heading">Claim Education</h2>
       <p>A starting point for developing claims. Automated research, screening and routing assist the process but never approve a claim; this guide is not legal advice.</p>
+      <div className="fd-guide-path-key" aria-label="Path routing quick reference">
+        <span><b>Path A</b> → Academic Studies</span>
+        <span><b>Path C</b> → Compliance</span>
+        <small>Path A starts with Academic Studies; Path C starts with Compliance.</small>
+      </div>
     </header>
 
     <section className="fd-guide-section" aria-labelledby="guide-paths-heading">
