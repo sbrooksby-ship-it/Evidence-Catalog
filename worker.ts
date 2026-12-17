@@ -2446,6 +2446,26 @@ General nutrition search (candidate sources, not proof of product benefit):\n${g
   }
 }
 
+// An audit whose Worker was cut off never reaches its own failure handler, so the claim would say "Processing" forever.
+async function failStaleAudits(env: WorkerEnvironment): Promise<void> {
+  const supabaseUrl = env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL;
+  if (!supabaseUrl || !env.SUPABASE_SERVICE_ROLE_KEY) return;
+  try {
+    const url = new URL("/rest/v1/claim_submissions", supabaseUrl);
+    url.searchParams.set("status", "in.(pending,processing)");
+    url.searchParams.set("created_at", `lt.${new Date(Date.now() - 20 * 60_000).toISOString()}`);
+    const response = await fetch(url, {
+      method: "PATCH",
+      headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`, "Content-Type": "application/json", Prefer: "return=minimal" },
+      body: JSON.stringify({ status: "failed", ai_evaluation: "Audit failed: the review timed out before it finished. Please file the claim again." }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) console.error("Could not clear stale audits.", { status: response.status });
+  } catch (error) {
+    console.error("Could not clear stale audits.", error instanceof Error ? error.message : error);
+  }
+}
+
 async function handleAuditQueue(
   batch: AuditQueueBatch,
   env: WorkerEnvironment,
@@ -4458,6 +4478,7 @@ export default {
       ctx.waitUntil(syncGuiltlessLabels(env));
       return;
     }
+    ctx.waitUntil(failStaleAudits(env));
     ctx.waitUntil(processReviewOutbox(env, { googleToken: getGoogleSheetsAccessToken,
       embedding: (text, key) => generateEmbedding(text, key, "RETRIEVAL_DOCUMENT", 768) }));
   },
