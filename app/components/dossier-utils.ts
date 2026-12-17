@@ -64,7 +64,7 @@ export type DualTrack = {
   path_a_title?: string;
   marketing_context?: string;
   pre_approved?: boolean;
-  market_examples?: Array<{ url: string; title: string; snippet: string }>;
+  market_references?: Array<{ copy: string; examples: Array<{ url: string; title: string; snippet: string }> }>;
   conventional_variety?: string | null;
   conventional_nutrition?: { facts: NutritionFacts; source_url: string; scraped_at: string; source_kind?: "manual" } | null;
   supplement_nutrients?: LabelNutrient[];
@@ -99,15 +99,21 @@ export function parseDualTrack(value: unknown): DualTrack | null {
     general_sources.push({ url: url.toString(), title: item.title,
       authoritativeScore: typeof item.authoritativeScore === "number" && Number.isFinite(item.authoritativeScore) ? item.authoritativeScore : null });
   }
-  const market_examples = Array.isArray(record.market_examples) ? record.market_examples.flatMap((item) => {
-    if (!item || typeof item !== "object" || Array.isArray(item)) return [];
-    const entry = item as Record<string, unknown>;
-    try {
-      const url = new URL(String(entry.url));
-      return ["http:", "https:"].includes(url.protocol) && typeof entry.title === "string" && entry.title.trim()
-        ? [{ url: url.toString(), title: entry.title, snippet: typeof entry.snippet === "string" ? entry.snippet : "" }] : [];
-    } catch { return []; }
-  }).slice(0, 3) : [];
+  const market_references = Array.isArray(record.market_references) ? record.market_references.flatMap((group) => {
+    if (!group || typeof group !== "object" || Array.isArray(group)) return [];
+    const entry = group as Record<string, unknown>;
+    if (typeof entry.copy !== "string" || !Array.isArray(entry.examples)) return [];
+    const examples = entry.examples.flatMap((item) => {
+      if (!item || typeof item !== "object" || Array.isArray(item)) return [];
+      const example = item as Record<string, unknown>;
+      try {
+        const url = new URL(String(example.url));
+        return ["http:", "https:"].includes(url.protocol) && typeof example.title === "string" && example.title.trim()
+          ? [{ url: url.toString(), title: example.title, snippet: typeof example.snippet === "string" ? example.snippet : "" }] : [];
+      } catch { return []; }
+    }).slice(0, 3);
+    return [{ copy: entry.copy.trim(), examples }];
+  }).slice(0, 3) : undefined;
   const path_c_alternatives = Array.isArray(record.path_c_alternatives)
     ? record.path_c_alternatives.map(option).filter((item): item is { copy: string; why: string } => item !== null).slice(0, 2)
     : [];
@@ -120,7 +126,7 @@ export function parseDualTrack(value: unknown): DualTrack | null {
   if (record.path_c_status !== undefined && record.path_c_status !== "available" && record.path_c_status !== "label_unavailable" && record.path_c_status !== "copy_unavailable") return null;
   return { path_c, path_a, general_sources, general_search_status: status,
     ...(record.pre_approved === true ? { pre_approved: true } : {}),
-    ...(market_examples.length ? { market_examples } : {}),
+    ...(market_references ? { market_references } : {}),
     ...(typeof record.path_a_title === "string" && record.path_a_title.trim() ? { path_a_title: record.path_a_title.trim() } : {}),
     ...(typeof record.marketing_context === "string" && record.marketing_context.trim() ? { marketing_context: record.marketing_context } : {}),
     ...(typeof record.conventional_variety === "string" || record.conventional_variety === null ? { conventional_variety: record.conventional_variety } : {}),
