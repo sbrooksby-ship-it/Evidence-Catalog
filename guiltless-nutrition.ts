@@ -257,7 +257,7 @@ export async function lookupGuiltlessNutrition(env: NutritionEnvironment, ...tex
     try {
       facts = await extractSyncedLabel(env, product);
     } catch (error) {
-      console.error("On-demand Guiltless label lookup failed.", { variety, error });
+      console.error(`On-demand Guiltless label lookup failed for ${variety}: ${error instanceof Error ? error.message : String(error)}`);
     }
     if (facts) {
       const saved = await fetch(`${url}/rest/v1/${TABLE}?on_conflict=variety`, {
