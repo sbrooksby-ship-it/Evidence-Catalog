@@ -106,6 +106,10 @@ test("claim education explains routing and label and supplement safeguards", () 
     "Unrecognized domains receive no default authoritative score"]) {
     assert.ok(html.includes(text), text);
   }
+  assert.match(html, /src="\/images\/fruits-veggies\.png"/);
+  assert.match(html, /src="\/images\/guiltless-snacks\.png"/);
+  assert.match(html, /fd-guide-flow-row.*Path A.*Academic Studies.*Compliance.*IA Lock/s);
+  assert.match(html, /fd-guide-product-badge is-food.*21 CFR Part 101 · Conventional Food/s);
 });
 
 test("workshop product dropdown restores the previous order and keeps individual bottles selectable", () => {

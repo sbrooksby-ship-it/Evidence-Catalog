@@ -1308,7 +1308,7 @@ export default function MarketingWorkspace() {
 
   return (
     <div className={`fd-workspace${started ? " is-started" : ""}`}>
-      <div className={`workspace-stage${started ? " is-started" : ""}`}>
+      <div className={`workspace-stage${started ? " is-started" : ""}${workspaceTab === "guide" && !pipelineOpen ? " is-guide" : ""}`}>
         <div className="stage-sky" aria-hidden="true" />
         <div className="stage-grass" aria-hidden="true" />
         <svg width="0" height="0" aria-hidden="true" focusable="false">
@@ -1323,9 +1323,10 @@ export default function MarketingWorkspace() {
       <header className="stage-nav">
         <button type="button" className="stage-brand" onClick={() => { setStarted(false); window.scrollTo({ top: 0, behavior: "auto" }); }} aria-label="Return to Claims Portal home"><span><Leaf aria-hidden="true" /></span><span className="stage-brand-text"><strong>Claims Portal</strong><small>Ivy Evergreen</small></span></button>
         <nav className="stage-switcher" aria-label="Workspace navigation">
-          <button type="button" className={started && !pipelineOpen ? "is-active" : ""} onClick={() => { setPipelineOpen(false); changeWorkspaceTab("workshop"); setStarted(true); }} aria-current={started && !pipelineOpen ? "page" : undefined}>Workspace</button>
+          <button type="button" className={started && !pipelineOpen && workspaceTab !== "guide" ? "is-active" : ""} onClick={() => { setPipelineOpen(false); changeWorkspaceTab("workshop"); setStarted(true); }} aria-current={started && !pipelineOpen && workspaceTab !== "guide" ? "page" : undefined}>Workspace</button>
           <button type="button" className={started && pipelineOpen && pipelineView === "board" ? "is-active" : ""} onClick={() => { setPipelineItemId(undefined); setPipelineView("board"); setPipelineOpen(true); setStarted(true); }} aria-current={started && pipelineOpen && pipelineView === "board" ? "page" : undefined}>Claims Pipeline</button>
           {reviewAccess && <button type="button" className={started && pipelineOpen && pipelineView === "queue" ? "is-active" : ""} onClick={() => { setPipelineItemId(undefined); setPipelineView("queue"); setPipelineOpen(true); setStarted(true); }} aria-current={started && pipelineOpen && pipelineView === "queue" ? "page" : undefined}>Review Queue</button>}
+          <button type="button" className={started && !pipelineOpen && workspaceTab === "guide" ? "is-active" : ""} onClick={() => { setPipelineOpen(false); changeWorkspaceTab("guide"); setStarted(true); }} aria-current={started && !pipelineOpen && workspaceTab === "guide" ? "page" : undefined}>Claim Education</button>
         </nav>
         <button className="stage-account" type="button" onClick={() => void toggleGoogleSignIn()} title={signedInEmail}>
           <span className="stage-account-avatar">{(signedInName || signedInEmail).charAt(0).toUpperCase()}</span><span className="stage-account-name">{signedInName || signedInEmail}</span><span>Sign out</span>
@@ -1349,12 +1350,12 @@ export default function MarketingWorkspace() {
       </div>
 
         <div className="stage-workspace" inert={!started} aria-hidden={!started}>
-      {!pipelineOpen && workspaceTab !== "workshop" && <div ref={workspaceTabsRef} className="fd-workspace-tabs-slot">
+      {!pipelineOpen && workspaceTab === "dossier" && <div ref={workspaceTabsRef} className="fd-workspace-tabs-slot">
         <WorkspaceNavigation active={workspaceTab} onChange={changeWorkspaceTab} />
       </div>}
       <main className="fd-main">
         {pipelineOpen ? <ClaimPipeline key={`${pipelineView}-${pipelineItemId ?? ""}`} initialItemId={pipelineItemId} view={reviewAccess ? pipelineView : "board"} headers={authenticatedHeaders} onClose={() => { setPipelineOpen(false); setPipelineItemId(undefined); }} /> : <>
-        <div className="fd-topline">
+        {workspaceTab !== "guide" && <div className="fd-topline">
           <div className="fd-breadcrumb"><span>Claim workspace</span><b>/</b><strong>01</strong></div>
           <div className="fd-user-area">
             {rdAccess && <button className="rd-portal-trigger" type="button" onClick={() => setRdPortalOpen(true)}>
@@ -1364,7 +1365,7 @@ export default function MarketingWorkspace() {
               <Upload aria-hidden="true" /><span>Import Claims</span><i>Admin</i>
             </button>}
           </div>
-        </div>
+        </div>}
 
         {filedBanner && <div className="fd-filed-banner" role="status">
           <div><strong>✓ Your claim was filed and is processing</strong>

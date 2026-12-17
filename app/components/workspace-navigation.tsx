@@ -29,31 +29,53 @@ export function ClaimsGuide() {
 
     <section className="fd-guide-section" aria-labelledby="guide-paths-heading">
       <h3 id="guide-paths-heading">Path A vs. Path C</h3>
-      <div className="fd-guide-grid">
-        <div className="fd-guide-card">
-          <span className="fd-guide-tag">Path A</span>
-          <h4>Targeted / substantiated claims</h4>
-          <p>Structure/function or other physiological benefit claims need study, ingredient, form and dose verification by Academic Studies. Nutrient claims without a verified label also require review.</p>
-          <strong>Academic Studies → Compliance → IA</strong>
+      <div className="fd-guide-grid fd-guide-path-grid">
+        <div className="fd-guide-card fd-guide-path-card">
+          <div className="fd-guide-path-copy">
+            <span className="fd-guide-tag">Path A</span>
+            <h4>Targeted / substantiated claims</h4>
+            <p>Structure/function or other physiological benefit claims need study, ingredient, form and dose verification by Academic Studies. Nutrient claims without a verified label also require review.</p>
+            <strong>Academic Studies → Compliance → IA</strong>
+          </div>
+          <div className="fd-guide-product-thumb fd-guide-product-thumb-duo" aria-label="Fruits and Veggies and Fiber and Spice product examples">
+            <img src="/images/fruits-veggies.png" alt="Fruits and Veggies supplement bottle" />
+            <img src="/images/fiber-spice.png" alt="Fiber and Spice supplement bottle" />
+          </div>
         </div>
-        <div className="fd-guide-card">
-          <span className="fd-guide-tag">Path C</span>
-          <h4>Routine / lifestyle &amp; label-verified claims</h4>
-          <p>Identity, taste, texture, convenience and process claims, plus qualifying nutrient content claims backed by the specific variety’s Nutrition Facts, can bypass Academic Studies. Compliance verifies the label and wording.</p>
-          <strong>Compliance → IA</strong>
+        <div className="fd-guide-card fd-guide-path-card">
+          <div className="fd-guide-path-copy">
+            <span className="fd-guide-tag">Path C</span>
+            <h4>Routine / lifestyle &amp; label-verified claims</h4>
+            <p>Identity, taste, texture, convenience and process claims, plus qualifying nutrient content claims backed by the specific variety’s Nutrition Facts, can bypass Academic Studies. Compliance verifies the label and wording.</p>
+            <strong>Compliance → IA</strong>
+          </div>
+          <div className="fd-guide-product-thumb fd-guide-product-thumb-food" aria-label="Guiltless Snacks product examples">
+            <img src="/images/guiltless-snacks.png" alt="Guiltless Snacks packages" />
+          </div>
         </div>
       </div>
     </section>
 
     <section className="fd-guide-section" aria-labelledby="guide-process-heading">
       <h3 id="guide-process-heading">How a claim moves through review</h3>
-      <ol>
-        <li><strong>Develop and select copy.</strong> Add options from the Marketing Summary or Ivy, or paste additional variations, then submit the Send Submission Form.</li>
-        <li><strong>Drafts are created by claim.</strong> Ordinary Path A and Path C submissions remain private drafts for Admin routing. Identical wording may link to an existing private or approved claim instead.</li>
-        <li><strong>Route by path.</strong> Path A goes to Academic Studies → Compliance → IA. Path C goes directly to Compliance → IA. Reviewers may approve, reject or request revisions.</li>
-        <li><strong>Lock the final wording.</strong> IA is the final approval and lock step. A wording change creates a new review or revision cycle; it does not silently replace the approved claim.</li>
-      </ol>
-      <p>Existing approved wording requested for a new or unknown channel is a Path C channel-approval-only item: it goes directly to Compliance, skips Academic Studies, and cannot change the approved wording.</p>
+      <p className="fd-guide-section-copy">Develop and select copy, submit a private draft, then route the claim by path. Reviewers may approve, reject or request revisions.</p>
+      <div className="fd-guide-flow">
+        <div className="fd-guide-flow-row" aria-label="Path A review flow">
+          <span className="is-path">Path A</span><b>→</b><span className="is-academic">Academic Studies</span><b>→</b><span className="is-compliance">Compliance</span><b>→</b><span className="is-lock">IA Lock</span>
+        </div>
+        <div className="fd-guide-flow-row" aria-label="Path C review flow">
+          <span className="is-path">Path C</span><b>→</b><span className="is-compliance">Compliance</span><b>→</b><span className="is-lock">IA Lock</span>
+        </div>
+      </div>
+      <details className="fd-guide-details">
+        <summary>Full process details</summary>
+        <ol>
+          <li><strong>Develop and select copy.</strong> Add options from the Marketing Summary or Ivy, or paste additional variations, then submit the Send Submission Form.</li>
+          <li><strong>Drafts are created by claim.</strong> Ordinary Path A and Path C submissions remain private drafts for Admin routing. Identical wording may link to an existing private or approved claim instead.</li>
+          <li><strong>Lock the final wording.</strong> IA is the final approval and lock step. A wording change creates a new review or revision cycle; it does not silently replace the approved claim.</li>
+        </ol>
+        <p>Existing approved wording requested for a new or unknown channel is a Path C channel-approval-only item: it goes directly to Compliance, skips Academic Studies, and cannot change the approved wording.</p>
+      </details>
     </section>
 
     <section className="fd-guide-section" aria-labelledby="guide-duplicates-heading">
@@ -110,14 +132,28 @@ export function ClaimsGuide() {
 
     <section className="fd-guide-section" aria-labelledby="guide-products-heading">
       <h3 id="guide-products-heading">Supplements vs. conventional foods</h3>
-      <div className="fd-guide-grid">
-        <div className="fd-guide-card">
-          <h4>Dietary supplements</h4>
-          <p>Fruits &amp; Veggies, Fiber &amp; Spice and Whole Health System are supplements. Supplement structure/function claims require the DSHEA disclaimer. Check proprietary blends, ingredient identity, study form and dose; a blend total alone does not establish an individual ingredient dose.</p>
+      <div className="fd-guide-grid fd-guide-product-grid">
+        <div className="fd-guide-card fd-guide-product-card">
+          <div className="fd-guide-product-copy">
+            <h4>Dietary supplements</h4>
+            <p>Fruits &amp; Veggies, Fiber &amp; Spice and Whole Health System are supplements. Supplement structure/function claims require the DSHEA disclaimer. Check proprietary blends, ingredient identity, study form and dose; a blend total alone does not establish an individual ingredient dose.</p>
+            <span className="fd-guide-product-badge is-supplement">Requires DSHEA disclaimer</span>
+          </div>
+          <div className="fd-guide-product-strip">
+            <img src="/images/fruits-veggies.png" alt="Fruits and Veggies supplement bottles" />
+            <img src="/images/fiber-spice.png" alt="Fiber and Spice supplement bottle" />
+            <img src="/images/whole-health-system.png" alt="Whole Health System supplements" />
+          </div>
         </div>
-        <div className="fd-guide-card">
-          <h4>Guiltless Snacks</h4>
-          <p>These are conventional foods, not supplements. Use the specific variety’s Nutrition Facts and applicable FDA food-labeling rules under <a href="https://www.ecfr.gov/current/title-21/chapter-I/subchapter-B/part-101" target="_blank" rel="noreferrer">21 CFR Part 101</a>; do not use the supplement DSHEA disclaimer.</p>
+        <div className="fd-guide-card fd-guide-product-card">
+          <div className="fd-guide-product-copy">
+            <h4>Guiltless Snacks</h4>
+            <p>These are conventional foods, not supplements. Use the specific variety’s Nutrition Facts and applicable FDA food-labeling rules under <a href="https://www.ecfr.gov/current/title-21/chapter-I/subchapter-B/part-101" target="_blank" rel="noreferrer">21 CFR Part 101</a>; do not use the supplement DSHEA disclaimer.</p>
+            <span className="fd-guide-product-badge is-food">21 CFR Part 101 · Conventional Food</span>
+          </div>
+          <div className="fd-guide-product-strip is-food">
+            <img src="/images/guiltless-snacks.png" alt="Guiltless Snacks packages" />
+          </div>
         </div>
       </div>
     </section>
