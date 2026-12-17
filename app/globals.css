@@ -1850,6 +1850,30 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   height: auto;
   min-height: 100dvh;
 }
+.workspace-stage.is-started .stage-intro {
+  transition: opacity 500ms cubic-bezier(.22, 1, .36, 1), transform 700ms cubic-bezier(.22, 1, .36, 1);
+}
+.fd-workspace.is-started .stage-intro-content {
+  animation: stage-intro-compact 700ms cubic-bezier(.22, 1, .36, 1) both;
+}
+.fd-workspace.is-started .stage-workspace {
+  animation: stage-workspace-rise 850ms cubic-bezier(.22, 1, .36, 1) both;
+}
+.fd-workspace.is-started .fd-draft, .fd-workspace.is-started .scenic-catalog {
+  animation: stage-card-rise 700ms cubic-bezier(.22, 1, .36, 1) both;
+}
+@keyframes stage-intro-compact {
+  from { top: 43%; transform: translateY(-50%) scale(1); }
+  to { top: 130px; transform: translateY(-50%) scale(.78); }
+}
+@keyframes stage-workspace-rise {
+  from { opacity: 0; transform: translateY(120px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes stage-card-rise {
+  from { opacity: 0; transform: translateY(100vh); }
+  to { opacity: 1; transform: translateY(0); }
+}
 .stage-sky, .workspace-stage.is-started .stage-sky { position: fixed; inset: 0; z-index: -2; transform: scale(1.035); }
 .stage-grass { position: fixed; z-index: -1; height: 32%; opacity: 1; transform: none; transition: transform 700ms cubic-bezier(.22, 1, .36, 1); }
 .workspace-stage.is-started .stage-grass { opacity: 1; transform: translateY(16px); }
@@ -1950,6 +1974,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 @media (prefers-reduced-motion: reduce) {
   .stage-grass, .stage-grass-fringe, .stage-intro-content, .stage-intro h1, .stage-badge, .stage-start, .stage-preview,
   .stage-workspace, .fd-workspace .fd-draft, .fd-workspace .scenic-catalog { transition: none; }
+  .stage-intro-content, .stage-workspace, .fd-workspace .fd-draft, .fd-workspace .scenic-catalog { animation: none; }
 }
 .fd-approved-option {
   display: grid;
