@@ -15,6 +15,7 @@ const { ITEM_SHEET_HEADERS, handleApprovedClaimOptions, handleClaimImport, handl
 const { REVIEW_HEADERS } = require("../review-package.ts");
 const { DossierContent } = require("../app/components/print-dossier.tsx");
 const ReviewWorkspace = require("../app/components/review-workspace.tsx").default;
+const { detectProductMismatch } = require("../app/components/product-mismatch.ts");
 const RecentClaimsSidebar = require("../app/components/recent-claims-sidebar.tsx").default;
 const { default: SubmittedClaimsSidebar, claimProgress } = require("../app/components/submitted-claims-sidebar.tsx");
 const { WorkspaceNavigation, ClaimsGuide } = require("../app/components/workspace-navigation.tsx");
@@ -92,6 +93,7 @@ test("workspace navigation exposes the current section and switches each view", 
   assert.deepEqual(selected, ["workshop", "dossier", "guide"]);
   const dossier = renderToStaticMarkup(React.createElement(WorkspaceNavigation, { ...props, active: "dossier" }));
   assert.match(dossier, /aria-current="page"[^>]*>Review and Submit/);
+  assert.match(dossier, />Claim Education</);
 });
 
 test("claim education explains routing and label and supplement safeguards", () => {
@@ -166,6 +168,20 @@ test("workshop claim review signals an Ivy draft and gates study search", () => 
   for (const overrides of [{ claim: " " }, { productSelected: false }, { searching: true }]) {
     assert.match(renderToStaticMarkup(React.createElement(WorkshopClaimReview, { ...props, ...overrides })), /<button[^>]*disabled/);
   }
+});
+
+test("Workshop detects product mismatch and component-combo switches", () => {
+  assert.deepEqual(detectProductMismatch("This should describe Guiltless Snacks Mango.", "Fiber & Spice"), {
+    detectedProduct: "Guiltless Snacks", selectedProduct: "Fiber & Spice",
+    sourceText: "This should describe Guiltless Snacks Mango.", reason: "mismatch",
+  });
+  assert.equal(detectProductMismatch("Use Fiber & Spice to support regularity.", "Fiber & Spice"), null);
+  assert.deepEqual(detectProductMismatch("Pair Fruits & Veggies with Fiber & Spice.", "Fruits & Veggies"), {
+    detectedProduct: "Whole Health System", selectedProduct: "Fruits & Veggies",
+    sourceText: "Pair Fruits & Veggies with Fiber & Spice.", reason: "combo",
+  });
+  assert.equal(detectProductMismatch("For WHS, keep the full system context.", "Fiber & Spice")?.detectedProduct, "Whole Health System");
+  assert.equal(detectProductMismatch("A Bananas snack claim for this variety.", "Fruits & Veggies")?.detectedProduct, "Guiltless Snacks");
 });
 
 test("workshop filing confirmation reflects live status and makes repeat filing explicit", () => {

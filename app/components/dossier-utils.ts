@@ -144,6 +144,7 @@ export type DualTrack = {
   conventional_nutrition?: { facts: NutritionFacts; source_url: string; scraped_at: string; source_kind?: "manual" } | null;
   supplement_nutrients?: LabelNutrient[];
   selected_track?: "path_c" | "path_a";
+  component_products?: Array<{ product: string; ingredient_count: number; blend_weights: string[]; saved_at: string }>;
   general_sources: StudySourceDisplay[];
   general_search_status: "completed" | "failed" | "not_requested";
 };
@@ -209,6 +210,14 @@ export function parseDualTrack(value: unknown): DualTrack | null {
     ? record.path_c_alternatives.map(option).filter((item): item is { copy: string; why: string } => item !== null).slice(0, 2)
     : [];
   const status = record.general_search_status;
+  const component_products = Array.isArray(record.component_products) ? record.component_products.flatMap((entry) => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return [];
+    const item = entry as Record<string, unknown>;
+    if (typeof item.product !== "string" || typeof item.ingredient_count !== "number" || !Number.isInteger(item.ingredient_count)
+      || item.ingredient_count < 0 || !Array.isArray(item.blend_weights) || typeof item.saved_at !== "string") return [];
+    const blendWeights = item.blend_weights.filter((value): value is string => typeof value === "string" && value.trim().length > 0);
+    return [{ product: item.product, ingredient_count: item.ingredient_count, blend_weights: blendWeights, saved_at: item.saved_at }];
+  }) : undefined;
   const nutrition = record.conventional_nutrition && typeof record.conventional_nutrition === "object" && !Array.isArray(record.conventional_nutrition)
     ? record.conventional_nutrition as Record<string, unknown> : null;
   const nutritionFacts = nutrition && typeof record.conventional_variety === "string" ? parseNutritionFacts(nutrition.facts, record.conventional_variety) : null;
@@ -226,6 +235,7 @@ export function parseDualTrack(value: unknown): DualTrack | null {
         ...(nutrition.source_kind === "manual" ? { source_kind: "manual" as const } : {}) } } : {}),
     ...(parseNutrients(record.supplement_nutrients).length ? { supplement_nutrients: parseNutrients(record.supplement_nutrients) } : {}),
     ...(record.selected_track ? { selected_track: record.selected_track } : {}),
+    ...(component_products?.length ? { component_products } : {}),
     ...(path_c_alternatives.length ? { path_c_alternatives } : {}),
     ...(record.path_c_status ? { path_c_status: record.path_c_status } : {}) };
 }

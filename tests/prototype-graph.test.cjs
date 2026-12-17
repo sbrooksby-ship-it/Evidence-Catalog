@@ -1152,6 +1152,11 @@ test("compliance redlines enforce banned wording and SKU-specific supplement ide
   assert.equal(validPathCHeadline("Fiber and spice supplements contain dietary fiber.", [], "Fiber & Spice"), true);
   assert.equal(validPathCHeadline("Dietary fiber", [], "Fiber & Spice"), false);
   assert.equal(validPathCHeadline("Nutrients", [], "Fruits & Veggies"), false);
+  assert.equal(validPathCHeadline("Whole health system supplements for your daily routine.", [], "Whole Health System"), false);
+  assert.equal(validPathCHeadline("Whole Health System fruit, vegetable, fiber, and spice supplements for your daily routine.", [], "Whole Health System"), true);
+  assert.equal(validPathCHeadline("Fruit, vegetable, fiber, and spice supplements for your day.", [], "Whole Health System"), true);
+  assert.equal(validPathCHeadline("Fruit and vegetable supplements for your day.", [], "Whole Health System"), false);
+  assert.equal(validPathCHeadline("Nourish your day with the Whole Health System.", [], "Whole Health System"), false);
   for (const [product, headline] of [
     ["Fruits & Veggies", "Make ingredients of fruit and vegetable powder supplements part of a busy afternoon."],
     ["Fruits", "Keep powdered fruit supplements on hand for your routine."],
@@ -1162,6 +1167,69 @@ test("compliance redlines enforce banned wording and SKU-specific supplement ide
   assert.equal(validPathCHeadline("Make ingredients of fruit and vegetable supplements part of your daily routine.", [], "Fruits & Veggies"), true);
   assert.equal(validPathCHeadline("Try powdered vegetable supplements.", [], "Fruits"), false);
   assert.equal(validPathCHeadline("Our fruit powder is convenient.", [], "Fruits"), false);
+});
+
+test("Whole Health System composes both cached component labels without scraping", async () => {
+  const originalFetch = global.fetch;
+  const calls = [];
+  const componentRows = {
+    "Fruits & Veggies": [{
+      image_urls: ["https://example.test/fruits.png"],
+      extracted_at: "2026-12-01T00:00:00Z",
+      extracted_facts: [
+        { name: "Fruit Blend", source_image_url: "https://example.test/fruits.png", serving_size: "3 capsules", blend_total: "1,000 mg",
+          proprietary_blend: true, form: "powder", ingredients: [{ name: "Apple" }, { name: "Blueberry" }, { name: "Mango" }] },
+        { name: "Vegetable Blend", source_image_url: "https://example.test/fruits.png", serving_size: "3 capsules", blend_total: "1,000 mg",
+          proprietary_blend: true, form: "powder", ingredients: [{ name: "Spinach" }] },
+      ],
+    }],
+    "Fiber & Spice": [{
+      image_urls: ["https://example.test/fiber.png"],
+      extracted_at: "2026-12-02T00:00:00Z",
+      extracted_facts: [
+        { name: "Fiber Blend", source_image_url: "https://example.test/fiber.png", serving_size: "2 scoops", blend_total: "10 g",
+          proprietary_blend: true, form: "powder", ingredients: [{ name: "Psyllium" }, { name: "Cinnamon" }, { name: "Flax" }] },
+      ],
+    }],
+  };
+  global.fetch = async (url, init = {}) => {
+    const target = String(url);
+    calls.push({ target, init });
+    if (target.includes("/rest/v1/prototype_label_extractions")) {
+      const component = target.includes("fruits-veggies") ? "Fruits & Veggies" : "Fiber & Spice";
+      return Response.json(componentRows[component]);
+    }
+    if (target.includes(":generateContent")) {
+      const prompt = JSON.parse(init.body).contents[0].parts[0].text;
+      if (prompt.startsWith("Select 2 or 3 ingredients from Fruits & Veggies")) {
+        assert.match(prompt, /Fruits & Veggies ingredients/);
+        assert.match(prompt, /Fiber & Spice ingredients/);
+        return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({
+          ingredients: ["Apple", "Spinach", "Blueberry", "Psyllium", "Cinnamon", "Flax"],
+          outcomes: ["digestive regularity"],
+        }) }] } }] });
+      }
+    }
+    throw new Error(`Unexpected request: ${target}`);
+  };
+  try {
+    const plan = await prepareClaimResearch({
+      SUPABASE_URL: "https://db.example.test",
+      SUPABASE_SERVICE_ROLE_KEY: "test",
+      GEMINI_API_KEY: "test",
+    }, "Supports digestion", "Whole Health System");
+    assert.equal(calls.some(({ target }) => target.includes("api.firecrawl.dev")), false);
+    assert.equal(plan.panels.filter((panel) => panel.source_product === "Fruits & Veggies").length, 2);
+    assert.equal(plan.panels.filter((panel) => panel.source_product === "Fiber & Spice").length, 1);
+    assert.deepEqual(plan.component_products.map((entry) => [entry.product, entry.ingredient_count, entry.blend_weights]), [
+      ["Fruits & Veggies", 4, ["1,000 mg", "1,000 mg"]],
+      ["Fiber & Spice", 3, ["10 g"]],
+    ]);
+    assert.ok(plan.ingredients.includes("Apple") && plan.ingredients.includes("Spinach"));
+    assert.ok(plan.ingredients.includes("Psyllium") && plan.ingredients.includes("Cinnamon"));
+  } finally {
+    global.fetch = originalFetch;
+  }
 });
 
 test("old Path C copy that violates current redlines is withheld, not presented as ready", () => {

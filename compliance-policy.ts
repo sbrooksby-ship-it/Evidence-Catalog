@@ -15,6 +15,15 @@ export const pathCComplianceRules = {
     Fruits: { identities: ["fruit-powder supplements", "powdered fruit supplements", "ingredients of fruit powder supplements", "ingredients of fruit supplements"], ingredientCount: 16, blendMg: 2011 },
     Veggies: { identities: ["vegetable-powder supplements", "powdered vegetable supplements", "ingredients of vegetable powder supplements", "ingredients of vegetable supplements"], ingredientCount: 15, blendMg: 2010 },
     "Fiber & Spice": { identities: ["fiber and spice supplements"], ingredientCount: null, blendMg: null },
+    "Whole Health System": {
+      identities: [
+        "fruit, vegetable, fiber, and spice supplements",
+        "combined fruit, vegetable, fiber, and spice supplements",
+        "whole health system fruit, vegetable, fiber, and spice supplements",
+      ],
+      ingredientCount: null,
+      blendMg: null,
+    },
   },
   bannedTerms: [
     "easy-to-take", "easy to swallow", "smooth capsules", "vibrant", "colorful", "bright",
@@ -33,7 +42,7 @@ export function pathCRulesFor(product: string | null): { identities: readonly st
 export const COMPLIANCE_INSTRUCTIONS = `Compliance Officer's product-specific redlines for Path C only (company policy; all copy still requires human R&D and legal review). Do not apply these Path C wording restrictions to Path A:
 - Fruits, Veggies, and Fruits & Veggies Set have less than 1% DV carbohydrates and 0% RDI vitamins/minerals and do not meet the 10% DV threshold for any recognized essential nutrient. Do not characterize them as supplying nutrients, plant nutrients, or nourishment; do not rely on essential-nutrient exemptions or food puffery case law such as Spivey.
 - Only Fiber & Spice meets the 10% DV threshold for dietary fiber; do not apply this exception to other SKUs or infer other nutrient levels.
-- Each Path C option must include one exact identity for the selected SKU: ${JSON.stringify(Object.fromEntries(Object.entries(pathCComplianceRules.products).map(([name, rules]) => [name, rules.identities])))}. Use only supplied label facts and confirm them against the official label.
+- Each Path C option must include one exact identity for the selected SKU: ${JSON.stringify(Object.fromEntries(Object.entries(pathCComplianceRules.products).map(([name, rules]) => [name, rules.identities])))}. For Whole Health System, explicitly identify the combined fruit, vegetable, fiber, and spice system; never describe it as only one bottle or only Fruits & Veggies. Use only supplied label facts and confirm them against the official label.
 - The fruit and vegetable products are harvested, cut, dried, powdered and blended inside a synthetic capsule shell. Do not call the finished capsule natural, wholesome, plant-based, whole-food fruits, whole-food capsules or whole-fruit capsules. Never imply fresh-produce serving equivalence or substitution. Assess the net impression in context; a DSHEA disclaimer cannot cure a misleading impression.
 - For Fruits, Veggies and the Set, never use these terms or phrases in Path C copy: ${JSON.stringify(pathCComplianceRules.bannedTerms)}. The existing company redlines also apply to Fiber & Spice. Replace "daily wellness routine" with "daily routine" or "everyday routine".
 - Path C must not claim physiological effects. Write original copy, not stock calibration examples. Do not infer ingredients or attributes.`;
@@ -80,7 +89,7 @@ const ADDITIONAL_PROHIBITED: RegExp[] = [
 const FRUIT_PROHIBITED = /\b(?:nourish\w*|nutrients?|vitality|foundation)\b/i;
 
 export function isFruitProduct(product: string | null): boolean {
-  return product === "Fruits" || product === "Veggies" || product === "Fruits & Veggies";
+  return product === "Fruits" || product === "Veggies" || product === "Fruits & Veggies" || product === "Whole Health System";
 }
 
 const CONVENTIONAL_DISEASE_TERMS = /\b(?:treat(?:s|ing|ment)?|cur(?:e|es|ing)|prevent(?:s|ing|ion)?|heal(?:s|ing)?|diagnos\w*|cancer|diabetes|heart\s+disease)\b/i;
@@ -109,6 +118,13 @@ export function hasProductIdentity(copy: string, product: string | null): boolea
   const rules = pathCRulesFor(product);
   if (!rules) return true;
   const text = copy.toLowerCase().replace(/[‐‑‒–—]/g, "-").replace(/\s+/g, " ");
+  if (product === "Whole Health System") {
+    return rules.identities.some((identity) => text.includes(identity))
+      || (/\bwhole health system\b/.test(text)
+        && /\bfruit\b/.test(text) && /\bvegetable\b/.test(text)
+        && /\bfiber\b/.test(text) && /\bspice\b/.test(text));
+  }
   // "powder" is optional in the combined-SKU identity so existing and new claims both pass.
-  return rules.identities.some((identity) => text.includes(identity)) || (product === "Fruits & Veggies" && /ingredients of fruit and vegetable (?:powder )?supplements/.test(text));
+  return rules.identities.some((identity) => text.includes(identity))
+    || (product === "Fruits & Veggies" && /ingredients of fruit and vegetable (?:powder )?supplements/.test(text));
 }

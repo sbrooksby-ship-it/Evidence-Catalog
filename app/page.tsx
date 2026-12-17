@@ -42,6 +42,7 @@ import SubmissionClaimButton from "./components/submission-claim-button";
 import { ClaimsGuide, WorkspaceNavigation, type WorkspaceTab } from "./components/workspace-navigation";
 import { addSubmissionClaims, auditAvailabilityWarnings, claimFacts, marketingContext, parseDiscussionVariations, parseDualTrack, parseStudySources, readableAuditReport, reportField, splitStudySources, toggleSubmissionClaim, type DualTrack, type StudySourceDisplay } from "./components/dossier-utils";
 import type { LabelNutrient } from "../supplement-nutrients";
+import { detectProductMismatch, type ProductMention } from "./components/product-mismatch";
 
 type ChatMessage = {
   role: "user" | "assistant" | "system";
@@ -50,6 +51,7 @@ type ChatMessage = {
   studySources?: StudySourceDisplay[];
   optionKey?: string;
   approvedOptions?: ApprovedClaimOption[];
+  productMismatch?: ProductMention;
 };
 
 type ClaimStatus = "pending" | "processing" | "completed" | "failed";
@@ -1029,8 +1031,9 @@ export default function MarketingWorkspace() {
       toast.error("Select a product before workshopping a claim.");
       return;
     }
+    const productMismatch = detectProductMismatch(content, claimProduct);
 
-    const userMessage: ChatMessage = { role: "user", content };
+    const userMessage: ChatMessage = { role: "user", content, ...(productMismatch ? { productMismatch } : {}) };
     const conversation = [...chatMessages.slice(-19), userMessage];
     setChatMessages(conversation);
     setChatInput("");
@@ -1083,6 +1086,7 @@ export default function MarketingWorkspace() {
         optionKey: crypto.randomUUID(),
         ...(replyWorkshoppedClaim ? { workshoppedClaim: replyWorkshoppedClaim } : {}),
         ...(studySources.length > 0 ? { studySources } : {}),
+        ...(productMismatch ? { productMismatch } : {}),
       };
       if (replyWorkshoppedClaim) {
         setClaim(replyWorkshoppedClaim);
@@ -1111,6 +1115,16 @@ export default function MarketingWorkspace() {
     event.preventDefault();
     await sendChatTurn(chatInput);
   }
+
+  const switchMismatchedProduct = (mismatch: ProductMention) => {
+    setClaimProduct(mismatch.detectedProduct);
+    setChatInput(mismatch.sourceText);
+    setIvyLoadedClaim(null);
+    toast.info(`Switched to ${mismatch.detectedProduct}`, {
+      description: "Your prompt is ready in the message box. Send it again to use the selected product rules.",
+    });
+    requestAnimationFrame(() => document.getElementById("claim-chat-input")?.focus());
+  };
 
   async function findStudiesForClaim() {
     const proposedClaim = claim.trim().replace(/\s+/g, " ");
@@ -1326,7 +1340,6 @@ export default function MarketingWorkspace() {
           <button type="button" className={started && !pipelineOpen && workspaceTab !== "guide" ? "is-active" : ""} onClick={() => { setPipelineOpen(false); changeWorkspaceTab("workshop"); setStarted(true); }} aria-current={started && !pipelineOpen && workspaceTab !== "guide" ? "page" : undefined}>Workspace</button>
           <button type="button" className={started && pipelineOpen && pipelineView === "board" ? "is-active" : ""} onClick={() => { setPipelineItemId(undefined); setPipelineView("board"); setPipelineOpen(true); setStarted(true); }} aria-current={started && pipelineOpen && pipelineView === "board" ? "page" : undefined}>Claims Pipeline</button>
           {reviewAccess && <button type="button" className={started && pipelineOpen && pipelineView === "queue" ? "is-active" : ""} onClick={() => { setPipelineItemId(undefined); setPipelineView("queue"); setPipelineOpen(true); setStarted(true); }} aria-current={started && pipelineOpen && pipelineView === "queue" ? "page" : undefined}>Review Queue</button>}
-          <button type="button" className={started && !pipelineOpen && workspaceTab === "guide" ? "is-active" : ""} onClick={() => { setPipelineOpen(false); changeWorkspaceTab("guide"); setStarted(true); }} aria-current={started && !pipelineOpen && workspaceTab === "guide" ? "page" : undefined}>Claim Education</button>
         </nav>
         <button className="stage-account" type="button" onClick={() => void toggleGoogleSignIn()} title={signedInEmail}>
           <span className="stage-account-avatar">{(signedInName || signedInEmail).charAt(0).toUpperCase()}</span><span className="stage-account-name">{signedInName || signedInEmail}</span><span>Sign out</span>
@@ -1350,7 +1363,7 @@ export default function MarketingWorkspace() {
       </div>
 
         <div className="stage-workspace" inert={!started} aria-hidden={!started}>
-      {!pipelineOpen && workspaceTab === "dossier" && <div ref={workspaceTabsRef} className="fd-workspace-tabs-slot">
+      {!pipelineOpen && (workspaceTab === "dossier" || workspaceTab === "guide") && <div ref={workspaceTabsRef} className="fd-workspace-tabs-slot">
         <WorkspaceNavigation active={workspaceTab} onChange={changeWorkspaceTab} />
       </div>}
       <main className="fd-main">
@@ -1406,6 +1419,14 @@ export default function MarketingWorkspace() {
                   const isCurrent = Boolean(cardClaim) && ivyLoadedClaim === claim && claim.trim() === cardClaim?.trim();
                   return <div className={`fd-chat-message ${message.role === "user" ? "is-user" : "is-assistant"}`} key={`${index}-${message.role}`}>
                   {message.role === "assistant" && <Sparkles aria-hidden="true" />}
+                  {message.role === "assistant" && message.productMismatch && <div className="fd-product-mismatch" role="status">
+                    <p>{message.productMismatch.reason === "combo"
+                      ? `It looks like you're referencing both Fruits & Veggies and Fiber & Spice, but ${message.productMismatch.selectedProduct} is currently selected.`
+                      : `It looks like you're referencing ${message.productMismatch.detectedProduct}, but ${message.productMismatch.selectedProduct} is currently selected.`}</p>
+                    <button type="button" onClick={() => switchMismatchedProduct(message.productMismatch!)}>
+                      Switch to {message.productMismatch.detectedProduct}
+                    </button>
+                  </div>}
                   <p>{body}</p>
                   {cardClaim && <IvyRecommendedClaim claim={cardClaim} selected={isCurrent} onUse={(selectedClaim) => {
                       setClaim(selectedClaim); setIvyLoadedClaim(selectedClaim);
@@ -1425,6 +1446,15 @@ export default function MarketingWorkspace() {
                 })}
                 {chatLoading && <div className="fd-chat-message is-assistant" role="status"><Sparkles aria-hidden="true" /><p>Thinking through the claim…</p></div>}
               </div>
+              {!chatLoading && chatInput.trim() && detectProductMismatch(chatInput, claimProduct) && (() => {
+                const mismatch = detectProductMismatch(chatInput, claimProduct)!;
+                return <div className="fd-product-mismatch fd-product-mismatch-live" role="status">
+                  <p>{mismatch.reason === "combo"
+                    ? `It looks like you're referencing both Fruits & Veggies and Fiber & Spice, but ${claimProduct} is currently selected.`
+                    : `It looks like you're referencing ${mismatch.detectedProduct}, but ${claimProduct} is currently selected.`}</p>
+                  <button type="button" onClick={() => switchMismatchedProduct(mismatch)}>Switch to {mismatch.detectedProduct}</button>
+                </div>;
+              })()}
               <form className="fd-chat-compose" onSubmit={(event) => { setCatalogQuery(catalogText); void sendChatMessage(event); }}>
                 <label className="fd-sr-only" htmlFor="claim-chat-input">Message Ivy</label>
                 <textarea id="claim-chat-input" onBlur={() => setCatalogQuery(catalogText)} value={chatInput} onChange={(event) => setChatInput(event.target.value)} placeholder="Describe the product benefit or claim you want to explore..." maxLength={3000} required />
@@ -1442,6 +1472,15 @@ export default function MarketingWorkspace() {
                   {match.status === "approved" && <button type="button" className="is-secondary" onClick={() => setCatalogDismissed(`${claimProduct}|${catalogQuery}`)}>Generate New Variant Anyway</button>}</div>
               </div>)}
             </div>}
+            {claim && detectProductMismatch(claim, claimProduct) && (() => {
+              const mismatch = detectProductMismatch(claim, claimProduct)!;
+              return <div className="fd-product-mismatch fd-product-mismatch-draft" role="status">
+                <p>{mismatch.reason === "combo"
+                  ? `It looks like this draft references both Fruits & Veggies and Fiber & Spice, but ${claimProduct} is currently selected.`
+                  : `It looks like this draft references ${mismatch.detectedProduct}, but ${claimProduct} is currently selected.`}</p>
+                <button type="button" onClick={() => switchMismatchedProduct(mismatch)}>Switch to {mismatch.detectedProduct}</button>
+              </div>;
+            })()}
             {(claim || (!chatLoading && chatMessages.some((message) => message.role === "user"))) && <WorkshopClaimReview
               claim={claim} ivyLoaded={ivyLoadedClaim !== null && ivyLoadedClaim === claim} searching={claimStudySearching}
               productSelected={Boolean(claimProduct)} pulse={claimHandoffPulse} containerRef={claimReviewRef} filedStatus={filedStatus}

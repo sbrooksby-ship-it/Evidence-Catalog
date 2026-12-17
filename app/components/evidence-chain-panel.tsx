@@ -319,6 +319,10 @@ export default function EvidenceChainPanel({ supabase, submissionId, claimStatus
           .map(([nutrient, value]) => `${nutrient} ${value}% DV`).join(", ") || "No %DV values available"}.
         {" "}{dualTrack.conventional_nutrition.source_kind === "manual" ? "Manually entered" : "AI-extracted"}; verify the {sourceLink(dualTrack.conventional_nutrition.source_url, "official label") || "official label"} and applicable FDA conditions.
       </p>}
+      {product === "Whole Health System" && dualTrack?.component_products?.length === 2 && <p className="gp-summary-note">
+        Whole Health System label facts combined from {dualTrack.component_products.map((component) =>
+          `${component.product} (${component.ingredient_count} ingredients; ${component.blend_weights.join(" + ") || "blend weight not reported"})`).join(" and ")}.
+      </p>}
       {dualTrack ? <DualTrackOptions track={dualTrack} graph={graph} product={product} selectedSubmissionClaims={selectedSubmissionClaims} onToggleSubmissionClaim={onToggleSubmissionClaim} />
         : <p className="gp-summary-note">Recommended copy options are unavailable for this dossier.</p>}
       <ol className="gp-checklist" aria-label="Review steps">

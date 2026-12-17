@@ -2574,6 +2574,7 @@ General nutrition search (candidate sources, not proof of product benefit):\n${g
           ...(claim.marketing_context ? { marketing_context: claim.marketing_context } : {}),
           ...(title ? { path_a_title: title } : {}),
           ...(options ? { selected_track: selectedTrack } : {}),
+          ...(plan?.component_products?.length ? { component_products: plan.component_products } : {}),
           general_sources: generalEvidence?.studySources ?? [],
           ...(marketReferences ? { market_references: marketReferences } : {}),
           general_study_excerpts: (generalEvidence?.graphStudies || []).map((study) => ({ ...study, content: study.content.slice(0, 6000) })),

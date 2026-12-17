@@ -28,6 +28,7 @@ export interface GraphEdge {
 export interface LabelPanel {
   name: string;
   source_image_url: string;
+  source_product?: string;
   verification_warning?: string;
   serving_size: string | null;
   blend_total: string | null;
