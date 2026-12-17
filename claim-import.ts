@@ -3,7 +3,8 @@ export const IMPORT_VARIETIES = ["All", "Mangos", "Strawberries", "Pineapple", "
 export const IMPORT_PATHS = ["Path C", "Path A"] as const;
 export const MAX_IMPORT_CLAIMS = 500;
 
-export type ImportClaim = { sku: string; variety: string; path: "A" | "C"; copy: string };
+export type ImportClaim = { sku: string; variety: string; path: "A" | "C"; copy: string;
+  claim_type?: string; approved_date?: string; legacy_notes?: string; approved_channels?: string[] };
 export type ImportDefaults = { productLine: string; variety: string; path: string };
 
 const VARIETY_ALIASES: Record<string, string> = {
@@ -84,11 +85,19 @@ export function parseCsvClaims(text: string, defaults: ImportDefaults): ParsedIm
   const header = rows[0]?.map((entry) => entry.trim().toLowerCase().replace(/[\s-]+/g, "_")) ?? [];
   const hasHeader = header.includes("claim_text");
   const column = (name: string, fallback: number) => hasHeader ? header.indexOf(name) : fallback;
-  const [product, variety, copy, path] = [column("product_line", 0), column("variety", 1), column("claim_text", 2), column("path_type", 3)];
+  const [product, variety, copy, path] = [hasHeader && header.includes("product") ? column("product", 0) : column("product_line", 0),
+    column("variety", 1), column("claim_text", 2), hasHeader && header.includes("path") ? column("path", 3) : column("path_type", 3)];
   rows.slice(hasHeader ? 1 : 0).forEach((row, index) => {
     const label = `Row ${index + (hasHeader ? 2 : 1)}`;
     const claim = build(row[product]?.trim() || defaults.productLine, row[variety] ?? "", row[path]?.trim() || defaults.path, row[copy] ?? "", label, errors);
-    if (claim) claims.push(claim);
+    if (claim) {
+      const field = (name: string) => hasHeader ? (row[header.indexOf(name)] ?? "").trim() : "";
+      const channels = field("approved_channels");
+      claims.push({ ...claim, ...(field("claim_type") ? { claim_type: field("claim_type") } : {}),
+        ...(field("approved_date") ? { approved_date: field("approved_date") } : {}),
+        ...(field("legacy_notes") ? { legacy_notes: field("legacy_notes") } : {}),
+        ...(channels ? { approved_channels: channels.split(/[;|]/).map((value) => value.trim()).filter(Boolean) } : {}) });
+    }
   });
   return { claims, errors };
 }

@@ -1,6 +1,6 @@
-import { dedupeImportClaims, importSummary, MAX_IMPORT_CLAIMS, parsePastedClaims, type ImportClaim } from "./claim-import";
+import { dedupeImportClaims, importSummary, MAX_IMPORT_CLAIMS, parseCsvClaims, parsePastedClaims, type ImportClaim } from "./claim-import";
 import { isConventionalFood } from "./product-registry";
-import { hasProductIdentity, pathCRulesFor, prohibitedCopyTerms } from "./compliance-policy";
+import { hasProductIdentity, pathCRulesFor, prohibitedCopyTerms, REVIEW_CHANNELS } from "./compliance-policy";
 import { parseStudySources } from "./app/components/dossier-utils";
 import { REVIEW_HEADERS } from "./review-package";
 import { conventionalClaimPath, detectVarieties, parseNutritionFacts, resolveCatalogVariety } from "./conventional-food";
@@ -29,6 +29,7 @@ type Item = {
   assigned_team: "R&D" | "Compliance" | "IA" | "Submitter"; proposed_copy: string; status: string;
   stage_entered_at: string; review_token: string; created_at: string; substantiation_attachments: Attachment[];
   watcher_emails: string[]; similar_to_claim_id: string | null;
+  source: "pipeline" | "legacy_approved"; legacy_notes: string | null; approved_channels: string[] | null; claim_type: string | null; approved_date: string | null;
 };
 type Package = {
   id: string; package_code: string; source_submission_id: string; sku: string;
@@ -42,7 +43,7 @@ export const ITEM_SHEET_HEADERS = ["Item_Code", "Package_Code", "SKU", "Path", "
   "Reviewer_Email", "Reviewed_At", "Sync_Status"] as const;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const itemCode = /^CLM-\d+-[AC]\d+$/;
-const itemColumns = "id,package_id,item_code,path_type,assigned_team,proposed_copy,status,stage_entered_at,review_token,created_at,substantiation_attachments,watcher_emails,similar_to_claim_id";
+const itemColumns = "id,package_id,item_code,path_type,assigned_team,proposed_copy,status,stage_entered_at,review_token,created_at,substantiation_attachments,watcher_emails,similar_to_claim_id,source,legacy_notes,approved_channels,claim_type,approved_date";
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
 
@@ -99,7 +100,12 @@ function parseItem(value: unknown): Item {
     stage_entered_at: value.stage_entered_at, review_token: value.review_token, created_at: value.created_at,
     substantiation_attachments: Array.isArray(value.substantiation_attachments) ? value.substantiation_attachments.filter(record) as Attachment[] : [],
     watcher_emails: Array.isArray(value.watcher_emails) ? value.watcher_emails.filter((entry): entry is string => typeof entry === "string") : [],
-    similar_to_claim_id: typeof value.similar_to_claim_id === "string" && uuid.test(value.similar_to_claim_id) ? value.similar_to_claim_id : null };
+    similar_to_claim_id: typeof value.similar_to_claim_id === "string" && uuid.test(value.similar_to_claim_id) ? value.similar_to_claim_id : null,
+    source: value.source === "legacy_approved" ? "legacy_approved" : "pipeline",
+    legacy_notes: typeof value.legacy_notes === "string" ? value.legacy_notes : null,
+    approved_channels: Array.isArray(value.approved_channels) ? value.approved_channels.filter((entry): entry is string => typeof entry === "string") : null,
+    claim_type: typeof value.claim_type === "string" ? value.claim_type : null,
+    approved_date: typeof value.approved_date === "string" ? value.approved_date : null };
 }
 
 function parsePackage(value: unknown): Package {
@@ -183,7 +189,8 @@ function canReview(actor: Actor, item: Item): boolean {
 }
 
 function canView(actor: Actor, item: Item, pkg: Package): boolean {
-  return pkg.submitter_email.trim().toLowerCase() === actor.email || canReview(actor, item) || item.watcher_emails.includes(actor.email);
+  return pkg.submitter_email.trim().toLowerCase() === actor.email || canReview(actor, item) || item.watcher_emails.includes(actor.email)
+    || item.source === "legacy_approved" && item.status === "approved";
 }
 
 function canResubmit(actor: Actor, pkg: Package): boolean {
@@ -191,7 +198,7 @@ function canResubmit(actor: Actor, pkg: Package): boolean {
 }
 
 function isWatcherOnly(actor: Actor, item: Item, pkg: Package): boolean {
-  return item.watcher_emails.includes(actor.email)
+  return (item.watcher_emails.includes(actor.email) || item.source === "legacy_approved" && item.status === "approved")
     && pkg.submitter_email.trim().toLowerCase() !== actor.email && !canReview(actor, item);
 }
 
@@ -372,16 +379,36 @@ export async function handleClaimImport(request: Request, env: Environment, deps
     const text = await request.text();
     if (new TextEncoder().encode(text).length > 600_000) throw new PipelineError("The import is too large.", 413);
     let body: unknown;
-    try { body = JSON.parse(text); } catch { throw new PipelineError("Send a valid JSON import.", 400); }
+    if (request.headers.get("content-type")?.includes("text/csv")) {
+      const parsed = parseCsvClaims(text, { productLine: "", variety: "All", path: "" });
+      if (parsed.errors.length) throw new PipelineError(parsed.errors.slice(0, 3).join(" "), 400);
+      body = { claims: parsed.claims };
+    } else {
+      try { body = JSON.parse(text); } catch { throw new PipelineError("Send a valid JSON or CSV import.", 400); }
+      if (Array.isArray(body)) body = { claims: body };
+    }
     if (!record(body) || !Array.isArray(body.claims) || !body.claims.length || body.claims.length > MAX_IMPORT_CLAIMS) {
       throw new PipelineError(`Import between 1 and ${MAX_IMPORT_CLAIMS} claims.`, 400);
     }
     const errors: string[] = [];
     const claims = dedupeImportClaims(body.claims.flatMap((entry: unknown, index: number): ImportClaim[] => {
       if (!record(entry)) { errors.push(`Claim ${index + 1} is invalid.`); return []; }
-      const parsed = parsePastedClaims(String(entry.copy ?? ""), { productLine: String(entry.sku ?? ""), variety: String(entry.variety ?? ""), path: String(entry.path ?? "") });
+      const parsed = parsePastedClaims(String(entry.claim_text ?? entry.copy ?? ""), { productLine: String(entry.product ?? entry.sku ?? ""), variety: String(entry.variety ?? ""), path: String(entry.path ?? "") });
       errors.push(...parsed.errors.map((error) => `Claim ${index + 1}: ${error}`));
-      return parsed.claims.length === 1 ? parsed.claims : [];
+      if (parsed.claims.length !== 1) { errors.push(`Claim ${index + 1} needs exactly one claim text.`); return []; }
+      const validText = (value: unknown, max: number) => value === undefined || value === null || typeof value === "string" && value.length <= max;
+      const date = entry.approved_date;
+      const channels = entry.approved_channels;
+      if (!validText(entry.claim_type, 150) || !validText(entry.legacy_notes, 3000)
+        || !validText(date, 10) || typeof date === "string" && date !== "" && (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`)) || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date)
+        || !(channels === undefined || channels === null || Array.isArray(channels) && channels.length > 0
+          && channels.every((channel: unknown) => typeof channel === "string" && (REVIEW_CHANNELS as readonly string[]).includes(channel)))) {
+        errors.push(`Claim ${index + 1} has invalid approval metadata.`); return [];
+      }
+      return [{ ...parsed.claims[0], ...(typeof entry.claim_type === "string" && entry.claim_type.trim() ? { claim_type: entry.claim_type.trim() } : {}),
+        ...(typeof date === "string" && date ? { approved_date: date } : {}),
+        ...(typeof entry.legacy_notes === "string" && entry.legacy_notes.trim() ? { legacy_notes: entry.legacy_notes.trim() } : {}),
+        ...(Array.isArray(channels) ? { approved_channels: channels } : {}) }];
     }));
     if (errors.length) throw new PipelineError(errors.slice(0, 3).join(" "), 400);
     const items: Array<ImportClaim & { embedding: number[] }> = [];
@@ -394,12 +421,13 @@ export async function handleClaimImport(request: Request, env: Environment, deps
         items.push({ ...chunk[index], embedding: vector });
       });
     }
-    const result = await db(env, "rpc/import_approved_claims", { method: "POST", body: JSON.stringify({ p_email: actor.email, p_items: items }) });
+    const result = await db(env, "rpc/import_legacy_approved_claims", { method: "POST", body: JSON.stringify({ p_email: actor.email, p_items: items }) });
     if (!record(result) || typeof result.imported !== "number" || typeof result.duplicates !== "number") throw new PipelineError("The import could not be confirmed.", 502);
     const duplicates = result.duplicates + (body.claims.length - claims.length);
     return json({ imported: result.imported, duplicates, message: importSummary(result.imported, duplicates) });
   } catch (error) {
     if (error instanceof PipelineError) return json({ error: error.message }, error.status);
+    console.error("Approved claim import failed.", error);
     return json({ error: "The claims could not be imported." }, 500);
   }
 }
@@ -424,9 +452,9 @@ export async function handlePipeline(request: Request, env: Environment): Promis
       }) }));
       const items = rows.slice(0, 500).map(parseItem);
       const packageIds = Array.from(new Set(items.map((item) => item.package_id)));
-      const restrictedPackageIds = new Set(items.filter((item) => item.watcher_emails.includes(actor.email) && !canReview(actor, item))
+      const restrictedPackageIds = new Set(items.filter((item) => (item.watcher_emails.includes(actor.email) || item.source === "legacy_approved" && item.status === "approved") && !canReview(actor, item))
         .map((item) => item.package_id));
-      const watchedItems = items.filter((item) => item.watcher_emails.includes(actor.email) && !canReview(actor, item));
+      const watchedItems = items.filter((item) => (item.watcher_emails.includes(actor.email) || item.source === "legacy_approved" && item.status === "approved") && !canReview(actor, item));
       const watchedCopies = watchedItems.length ? requireRows(await db(env, "rpc/list_watched_claim_copies", {
         method: "POST", body: JSON.stringify({ p_ids: watchedItems.map((item) => item.id) }),
       })) : [];
@@ -615,14 +643,12 @@ export type DuplicateMatch = {
   copy?: string;
   status?: string;
 };
-export type DuplicateVariation = { path: "A" | "C"; copy: string; embedding: number[] };
+export type DuplicateVariation = { path: "A" | "C"; copy: string; embedding: number[]; channels?: string[]; variety?: string | null };
 
-export async function findDuplicateReviewClaims(
-  env: Environment, product: string, variations: Array<{ path: "A" | "C"; copy: string }>,
-  embed: (texts: string[]) => Promise<Array<number[] | null>>,
-): Promise<{ variations: DuplicateVariation[]; matches: DuplicateMatch[] }> {
-  const validVector = (vector: number[] | null): vector is number[] => Boolean(vector && vector.length === 768
-    && vector.every(Number.isFinite) && vector.some((value) => value !== 0));
+const validDuplicateVector = (vector: number[] | null): vector is number[] => Boolean(vector && vector.length === 768
+  && vector.every(Number.isFinite) && vector.some((value) => value !== 0));
+
+async function indexDuplicateClaims(env: Environment, product: string, embed: (texts: string[]) => Promise<Array<number[] | null>>) {
   for (let batches = 0; ; batches++) {
     if (batches >= 10000) throw new PipelineError("Duplicate claim indexing could not be completed. Try again.", 503);
     const missing = requireRows(await db(env, "rpc/missing_claim_duplicate_embeddings", {
@@ -634,7 +660,7 @@ export async function findDuplicateReviewClaims(
       throw new PipelineError("The duplicate claim index returned invalid records.", 502);
     }
     const vectors = await embed(missing.map((entry) => String(entry.copy)));
-    if (vectors.length !== missing.length || !vectors.every(validVector)) {
+    if (vectors.length !== missing.length || !vectors.every(validDuplicateVector)) {
       throw new PipelineError("Similar claims could not be checked. Nothing was submitted.", 503);
     }
     await db(env, "rpc/cache_claim_duplicate_embeddings", {
@@ -643,11 +669,18 @@ export async function findDuplicateReviewClaims(
       })) }),
     });
   }
+}
+
+export async function findDuplicateReviewClaims(
+  env: Environment, product: string, variations: Array<{ path: "A" | "C"; copy: string; variety?: string | null }>,
+  embed: (texts: string[]) => Promise<Array<number[] | null>>, channels?: string[],
+): Promise<{ variations: DuplicateVariation[]; matches: DuplicateMatch[] }> {
+  await indexDuplicateClaims(env, product, embed);
   const vectors = await embed(variations.map((entry) => entry.copy));
-  if (vectors.length !== variations.length || !vectors.every(validVector)) {
+  if (vectors.length !== variations.length || !vectors.every(validDuplicateVector)) {
     throw new PipelineError("Similar claims could not be checked. Nothing was submitted.", 503);
   }
-  const indexed = variations.map((entry, index) => ({ ...entry, embedding: vectors[index]! }));
+  const indexed = variations.map((entry, index) => ({ ...entry, embedding: vectors[index]!, ...(channels ? { channels } : {}) }));
   const result = await db(env, "rpc/find_duplicate_review_claims", {
     method: "POST", body: JSON.stringify({ p_sku: product, p_variations: indexed }),
   });
@@ -665,6 +698,33 @@ export async function findDuplicateReviewClaims(
     return { index, kind: entry.kind, id: entry.id, copy: entry.copy, status: entry.status };
   });
   return { variations: indexed, matches };
+}
+
+export async function handleApprovedClaimOptions(request: Request, env: Environment, embed: (texts: string[]) => Promise<Array<number[] | null>>): Promise<Response> {
+  try {
+    if (request.method !== "POST") throw new PipelineError("Use POST to find approved claims.", 405);
+    await pipelineActor(request, env);
+    const body = await bodyJson(request);
+    const product = requireText(body.product, "a product", 80);
+    const copy = requireText(body.copy, "claim text", 500);
+    const variety = typeof body.variety === "string" ? body.variety : null;
+    await indexDuplicateClaims(env, product, embed);
+    const vectors = await embed([copy]);
+    if (vectors.length !== 1 || !validDuplicateVector(vectors[0])) throw new PipelineError("Approved claims could not be matched.", 503);
+    const rows = requireRows(await db(env, "rpc/match_approved_claim_options", { method: "POST",
+      body: JSON.stringify({ p_sku: product, p_copy: copy, p_embedding: JSON.stringify(vectors[0]), p_variety: variety }) }));
+    if (rows.length > 2 || !rows.every((row) => typeof row.id === "string" && uuid.test(row.id)
+      && typeof row.copy === "string" && (row.path_type === "Path A" || row.path_type === "Path C")
+      && (row.source === "pipeline" || row.source === "legacy_approved")
+      && (row.approved_channels === null || Array.isArray(row.approved_channels) && row.approved_channels.every((channel: unknown) => typeof channel === "string")))) {
+      throw new PipelineError("Approved claim matching returned invalid results.", 502);
+    }
+    return json({ matches: rows });
+  } catch (error) {
+    if (error instanceof PipelineError) return json({ error: error.message }, error.status);
+    console.error("Approved claim matching failed.", error);
+    return json({ error: "Approved claims could not be matched." }, 502);
+  }
 }
 
 export async function submitDeduplicatedReviewPackage(

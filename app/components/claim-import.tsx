@@ -51,7 +51,7 @@ export default function ClaimImport({ getHeaders, onClose }: { getHeaders: () =>
       <textarea value={pasted} onChange={(event) => setPasted(event.target.value)} rows={7} placeholder="Mouthwatering Mangos™ made with our tailored vacuum-cold process" /></label>
     <div className="ci-csv">
       <button type="button" onClick={() => fileInput.current?.click()}><Upload aria-hidden="true" /> Upload CSV</button>
-      <span>{csvName || "Columns: product_line, variety, claim_text, path_type"}</span>
+      <span>{csvName || "Columns: product, claim_text, path, claim_type, approved_date, legacy_notes, approved_channels (separate channels with ;), variety"}</span>
       <input ref={fileInput} type="file" accept=".csv,text/csv" hidden onChange={async (event) => {
         const file = event.target.files?.[0]; event.target.value = "";
         if (!file) return;
@@ -59,6 +59,7 @@ export default function ClaimImport({ getHeaders, onClose }: { getHeaders: () =>
         setCsv(await file.text()); setCsvName(file.name);
       }} />
     </div>
+    <p className="ci-preview">If approved channels are omitted, a new review is required before using the claim in a channel.</p>
     <p className="ci-preview"><strong>{parsed.claims.length}</strong> claim{parsed.claims.length === 1 ? "" : "s"} ready to import{parsed.errors.length > 0 && <em> · {parsed.errors.length} row{parsed.errors.length === 1 ? "" : "s"} skipped</em>}</p>
     {parsed.errors.length > 0 && <ul className="ci-errors">{parsed.errors.slice(0, 4).map((error) => <li key={error}>{error}</li>)}</ul>}
     {result && <p className={result.ok ? "ci-result" : "ci-result ci-fail"} role="status">{result.text}</p>}

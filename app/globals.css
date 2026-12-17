@@ -1891,3 +1891,24 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .stage-grass, .stage-grass-fringe, .stage-intro-content, .stage-intro h1, .stage-badge, .stage-start, .stage-preview,
   .stage-workspace, .fd-workspace .fd-draft, .fd-workspace .scenic-catalog { transition: none; }
 }
+.fd-approved-option {
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 0.65rem;
+  padding: 0.75rem;
+  border: 1px solid #cbd9ce;
+  border-radius: 0.65rem;
+  background: #f3f7f4;
+  color: #3b5243;
+}
+.fd-approved-option strong, .fd-approved-option span, .fd-approved-option small { font-size: 0.75rem; }
+.fd-approved-option p { margin: 0; color: #263c30; }
+.fd-approved-option button {
+  justify-self: start;
+  border: 1px solid #3b5243;
+  border-radius: 0.4rem;
+  padding: 0.35rem 0.55rem;
+  color: #3b5243;
+  background: white;
+  cursor: pointer;
+}

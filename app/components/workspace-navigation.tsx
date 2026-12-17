@@ -49,6 +49,7 @@ export function ClaimsGuide() {
       <h3 id="guide-duplicates-heading">Duplicate claims and privacy</h3>
       <p>Drafts and review packages are private to their submitter and admins; assigned reviewers can access their review stage.</p>
       <p>Submitting identical wording for the same product links you to the existing claim and its progress, not the original package or notes. Similar wording requires your acknowledgment before a separate private claim is created.</p>
+      <p>Approved copy may appear as an optional Ivy shortcut. Imported legacy copy with no recorded channel approval, or a channel outside its approved list, requires a new review for that channel.</p>
     </section>
 
     <section className="fd-guide-section" aria-labelledby="guide-types-heading">

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ClaimImport from "./components/claim-import";
+import { ApprovedClaimOptions, type ApprovedClaimOption } from "./components/approved-claim-options";
 import GuiltlessLabelEditor from "./components/guiltless-label-editor";
 import { grassOverlapClip } from "./components/grass-overlap";
 import IvyPrompt from "./components/ivy-prompt";
@@ -48,6 +49,8 @@ type ChatMessage = {
   content: string;
   workshoppedClaim?: string;
   studySources?: StudySourceDisplay[];
+  optionKey?: string;
+  approvedOptions?: ApprovedClaimOption[];
 };
 
 type ClaimStatus = "pending" | "processing" | "completed" | "failed";
@@ -256,6 +259,26 @@ async function verifiedHeaders(): Promise<Record<string, string>> {
   return headers;
 }
 
+async function findApprovedOptions(product: string, copy: string, variety: string | null, existing: string[]): Promise<ApprovedClaimOption[]> {
+  const response = await fetch("/api/approved-claim-options", { method: "POST", headers: await authenticatedHeaders(),
+    body: JSON.stringify({ product, copy: copy.slice(0, 500), variety }) });
+  const body: unknown = await response.json();
+  if (!response.ok || !isRecord(body) || !Array.isArray(body.matches)) {
+    throw new Error(isRecord(body) && typeof body.error === "string" ? body.error : "Approved claim options could not be loaded.");
+  }
+  const normalize = (value: string) => value.toLowerCase().trim().replace(/[\s.,;:!?'"()]+$/g, "");
+  const shown = new Set(existing.map(normalize));
+  return body.matches.flatMap((item: unknown): ApprovedClaimOption[] => {
+    if (!isRecord(item) || typeof item.id !== "string" || typeof item.copy !== "string"
+      || (item.path_type !== "Path A" && item.path_type !== "Path C")
+      || (item.source !== "pipeline" && item.source !== "legacy_approved")
+      || !(item.approved_channels === null || Array.isArray(item.approved_channels) && item.approved_channels.every((channel: unknown) => typeof channel === "string"))
+      || shown.has(normalize(item.copy))) return [];
+    shown.add(normalize(item.copy));
+    return [{ id: item.id, copy: item.copy, path_type: item.path_type, source: item.source, approved_channels: item.approved_channels }];
+  });
+}
+
 export default function MarketingWorkspace() {
   const [started, setStarted] = useState(false);
   const [search, setSearch] = useState("");
@@ -300,6 +323,7 @@ export default function MarketingWorkspace() {
   const receiveLabelNutrients = useCallback((submissionId: string, nutrients: LabelNutrient[]) => setLabelNutrients({ submissionId, nutrients }), []);
   const [unreadThreadIds, setUnreadThreadIds] = useState<Set<string>>(new Set());
   const [threadMessages, setThreadMessages] = useState<ClaimChatMessage[]>([]);
+  const [threadApprovedOptions, setThreadApprovedOptions] = useState<Record<string, ApprovedClaimOption[]>>({});
   const [threadInput, setThreadInput] = useState("");
   const [threadSending, setThreadSending] = useState(false);
   const [ivyExpanded, setIvyExpanded] = useState(false);
@@ -1020,6 +1044,7 @@ export default function MarketingWorkspace() {
       const assistantMessage: ChatMessage = {
         role: "assistant",
         content: assistantContent || "This claim is ready to prepare for review.",
+        optionKey: crypto.randomUUID(),
         ...(replyWorkshoppedClaim ? { workshoppedClaim: replyWorkshoppedClaim } : {}),
         ...(studySources.length > 0 ? { studySources } : {}),
       };
@@ -1030,6 +1055,11 @@ export default function MarketingWorkspace() {
       }
       setFirstMarketingMessage((first) => first || content);
       setChatMessages([...conversation, assistantMessage].slice(-20));
+      const optionKey = assistantMessage.optionKey;
+      const matchCopy = replyWorkshoppedClaim || assistantContent;
+      if (optionKey && matchCopy) void findApprovedOptions(claimProduct, matchCopy, resolveVariety(content, matchCopy), [replyWorkshoppedClaim || assistantContent])
+        .then((options) => setChatMessages((current) => current.map((item) => item.optionKey === optionKey ? { ...item, approvedOptions: options } : item)))
+        .catch((error) => console.warn("Optional approved claim lookup failed.", error));
     } catch (error) {
       setChatMessages(chatMessages);
       setChatInput(content);
@@ -1193,6 +1223,14 @@ export default function MarketingWorkspace() {
         setThreadMessages((previous) => previous.some((item) => item.id === savedAssistantMessage.id)
           ? previous
           : [...previous, savedAssistantMessage].sort((left, right) => left.created_at.localeCompare(right.created_at)));
+        const options = parseDiscussionVariations(assistantContent, productCategory(selectedClaim?.product), selectedFacts).variations;
+        const matchCopy = options[0]?.copy || assistantContent;
+        if (selectedClaim?.product && matchCopy) void findApprovedOptions(selectedClaim.product, matchCopy,
+          resolveVariety(selectedClaim.proposed_claim, assistantContent), options.length ? options.map((option) => option.copy) : [assistantContent])
+          .then((matches) => {
+            if (activeThreadIdRef.current === submissionId) setThreadApprovedOptions((current) => ({ ...current, [savedAssistantMessage.id]: matches }));
+          })
+          .catch((error) => console.warn("Optional approved claim lookup failed.", error));
       }
     } catch (error) {
       toast.error("Could not generate a claim discussion reply", {
@@ -1329,6 +1367,10 @@ export default function MarketingWorkspace() {
                       setClaim(selectedClaim); setIvyLoadedClaim(selectedClaim);
                       setClaimHandoffPulse((pulse) => pulse + 1); setClaimHandoffScroll((scroll) => scroll + 1);
                     }} />}
+                  {message.approvedOptions && <ApprovedClaimOptions options={message.approvedOptions} onUse={(copy) => {
+                    setClaim(copy); setIvyLoadedClaim(copy);
+                    setClaimHandoffPulse((pulse) => pulse + 1); setClaimHandoffScroll((scroll) => scroll + 1);
+                  }} />}
                   {message.studySources?.map((source) => <a
                     className="fd-chat-source"
                     href={source.url}
@@ -1499,6 +1541,7 @@ export default function MarketingWorkspace() {
             <div className="fd-dossier-actions">
               {selectedClaim.status === "completed"
                 ? <ReviewPackageForm key={selectedClaim.id} defaultName={signedInName} defaultDepartment={teams.find((team) => team !== "Admin") ?? ""} submissionId={selectedClaim.id} track={selectedClaim.dual_track} product={selectedClaim.product} storedFacts={selectedFacts} headers={authenticatedHeaders} selectedSubmissionClaims={selectedSubmissionClaims} onRemoveClaim={(copy) => removeCartClaims([copy])} onAddClaims={addCartClaims} onRemoveClaims={removeCartClaims}
+                  approvedClaims={threadMessages.flatMap((message) => threadApprovedOptions[message.id] ?? [])}
                   onOpenSharedClaim={(id) => { setPipelineView("board"); setPipelineItemId(id); setPipelineOpen(true); }} />
                 : <div className="fd-review-package"><h4>Send Submission Form</h4><p>{selectedClaim.status === "failed" ? "The dossier could not be completed. Retry the study search before sending it for review." : "The dossier is still being prepared. Review options will appear here when the results are ready."}</p></div>}
               <div ref={ivyPanelRef} id="ivy-refinement-panel" className="fd-ivy-expanded" hidden={!ivyExpanded}>
@@ -1513,6 +1556,7 @@ export default function MarketingWorkspace() {
                           <p>{option.copy}</p><span className="fd-claim-path" data-path={option.path}>Path {option.path} · {option.claim_type}</span>
                           <SubmissionClaimButton copy={option.copy} selected={selectedSubmissionClaims.includes(option.copy.trim())} onToggle={toggleCartClaim} />
                         </div>)}
+                        {threadApprovedOptions[message.id] && <ApprovedClaimOptions options={threadApprovedOptions[message.id]} onUse={(copy) => addCartClaims([copy])} />}
                       </div>;
                     })}
                     {threadSending && <p className="fd-thread-empty" role="status">Preparing a reply…</p>}

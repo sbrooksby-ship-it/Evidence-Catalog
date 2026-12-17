@@ -11,7 +11,7 @@ require.extensions[".tsx"] = (module, filename) => {
   const source = fs.readFileSync(filename, "utf8");
   module._compile(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText, filename);
 };
-const { ITEM_SHEET_HEADERS, handleClaimReview, handlePipeline, handleSheetReview, processReviewOutbox, claimOverlap } = require("../review-pipeline.ts");
+const { ITEM_SHEET_HEADERS, handleApprovedClaimOptions, handleClaimImport, handleClaimReview, handlePipeline, handleSheetReview, processReviewOutbox, claimOverlap } = require("../review-pipeline.ts");
 const { REVIEW_HEADERS } = require("../review-package.ts");
 const { DossierContent } = require("../app/components/print-dossier.tsx");
 const ReviewWorkspace = require("../app/components/review-workspace.tsx").default;
@@ -23,6 +23,7 @@ const ClaimProductSelect = require("../app/components/claim-product-select.tsx")
 const { default: WorkshopClaimReview, IvyRecommendedClaim } = require("../app/components/workshop-claim-review.tsx");
 const GlassEvidenceFolder = require("../app/components/glass-evidence-folder.tsx").default;
 const { grassOverlapClip } = require("../app/components/grass-overlap.ts");
+const { ApprovedClaimOptions } = require("../app/components/approved-claim-options.tsx");
 const React = require("react");
 const { renderToStaticMarkup } = require("react-dom/server");
 const reviewTemplateHeaders = [
@@ -1161,4 +1162,70 @@ test("claim importer parses paste and CSV, validates, and dedupes", () => {
   assert.deepEqual([csv.claims[0].sku, csv.claims[0].variety, csv.claims[0].path, csv.claims[0].copy], ["Fiber & Spice", "All", "A", "Good source of fiber, really"]);
   assert.equal(csv.errors.length, 2);
   assert.equal(importSummary(21, 0), "Imported 21 claims (0 duplicates skipped)");
+  const legacy = parseCsvClaims('product,claim_text,path,claim_type,approved_date,legacy_notes,approved_channels\nFruits,Good fruit,Path C,Identity,2025-01-02,Old approval,Web; Social', defaults);
+  assert.deepEqual(legacy.claims[0], { sku: "Fruits", variety: "All", path: "C", copy: "Good fruit", claim_type: "Identity",
+    approved_date: "2025-01-02", legacy_notes: "Old approval", approved_channels: ["Web", "Social"] });
+});
+
+test("legacy import is admin-only and preserves approval metadata", async () => {
+  const originalFetch = global.fetch;
+  let team = "Admin";
+  let saved;
+  global.fetch = async (url, init = {}) => {
+    const target = String(url);
+    if (target.includes("/auth/v1/user")) return Response.json({ email: "admin@example.test", email_confirmed_at: "yes", app_metadata: { providers: ["google"] } });
+    if (target.includes("/review_team_memberships?")) return Response.json([{ team }]);
+    if (target.includes("/rpc/import_legacy_approved_claims")) { saved = JSON.parse(init.body); return Response.json({ imported: 1, duplicates: 0 }); }
+    throw new Error(`Unexpected request: ${target}`);
+  };
+  const body = [{ product: "Fruits", claim_text: "Good fruit", path: "C", approved_date: "2025-01-02", legacy_notes: "Approved", approved_channels: ["Web"] }];
+  const request = () => new Request("https://portal.test/api/claim-import", { method: "POST",
+    headers: { authorization: `Bearer ${token("oauth")}`, "content-type": "application/json" }, body: JSON.stringify(body) });
+  try {
+    const imported = await handleClaimImport(request(), { ...env, GEMINI_API_KEY: "test" }, { embedding: async () => Array(768).fill(1) });
+    assert.equal(imported.status, 200);
+    assert.equal(saved.p_items[0].legacy_notes, "Approved");
+    assert.deepEqual(saved.p_items[0].approved_channels, ["Web"]);
+    team = "Marketing";
+    assert.equal((await handleClaimImport(request(), { ...env, GEMINI_API_KEY: "test" }, { embedding: async () => Array(768).fill(1) })).status, 403);
+    team = "Admin"; body[0].approved_channels = ["Invalid"];
+    assert.equal((await handleClaimImport(request(), { ...env, GEMINI_API_KEY: "test" }, { embedding: async () => Array(768).fill(1) })).status, 400);
+  } finally { global.fetch = originalFetch; }
+});
+
+test("approved options return only minimal approved-copy data", async () => {
+  const originalFetch = global.fetch;
+  global.fetch = async (url, init = {}) => {
+    const target = String(url);
+    if (target.includes("/auth/v1/user")) return Response.json({ email: "user@example.test", email_confirmed_at: "yes", app_metadata: { providers: ["google"] } });
+    if (target.includes("/review_team_memberships?") || target.includes("/rpc/missing_claim_duplicate_embeddings")) return Response.json([]);
+    if (target.includes("/rpc/match_approved_claim_options")) {
+      assert.equal(typeof JSON.parse(init.body).p_embedding, "string");
+      return Response.json([{ id: itemId, copy: "Approved copy",
+        path_type: "Path C", source: "legacy_approved", approved_channels: null }]);
+    }
+    throw new Error(`Unexpected request: ${target}`);
+  };
+  try {
+    const response = await handleApprovedClaimOptions(new Request("https://portal.test/api/approved-claim-options", {
+      method: "POST", headers: { authorization: `Bearer ${token("oauth")}` }, body: JSON.stringify({ product: "Fruits", copy: "A creative option" }),
+    }), env, async () => [Array(768).fill(1)]);
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).matches[0], { id: itemId, copy: "Approved copy", path_type: "Path C",
+      source: "legacy_approved", approved_channels: null });
+  } finally { global.fetch = originalFetch; }
+});
+
+test("approved shortcut shows channel limitations and loads the selected copy", () => {
+  const selected = [];
+  const props = { options: [{ id: itemId, copy: "Approved wording", path_type: "Path C",
+    source: "legacy_approved", approved_channels: null }], onUse: (copy) => selected.push(copy) };
+  const html = renderToStaticMarkup(React.createElement(ApprovedClaimOptions, props));
+  assert.match(html, /Pre-Approved Option Already on File/);
+  assert.match(html, /Approved &amp; Locked/);
+  assert.match(html, /Channel approval not recorded/);
+  const card = React.Children.toArray(ApprovedClaimOptions(props).props.children)[0];
+  const button = React.Children.toArray(card.props.children).find((child) => child.type === "button");
+  button.props.onClick();
+  assert.deepEqual(selected, ["Approved wording"]);
 });

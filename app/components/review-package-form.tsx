@@ -5,6 +5,7 @@ import { claimFacts, marketingOptionLabels, parsePastedSubmissionClaims, type Du
 import { REVIEW_CHANNELS, hasProductIdentity, prohibitedCopyTerms } from "../../compliance-policy";
 import { isConventionalFood, productCategory } from "../../product-registry";
 import { classifyClaimOption, type ClaimClassification, type ClaimFacts } from "../../claim-classification";
+import type { ApprovedClaimOption } from "./approved-claim-options";
 
 type Props = {
   submissionId: string;
@@ -19,6 +20,7 @@ type Props = {
   defaultName?: string;
   defaultDepartment?: string;
   onOpenSharedClaim?: (id: string) => void;
+  approvedClaims?: ApprovedClaimOption[];
 };
 
 type Screening = { path: "A" | "C"; copy: string; verdict: "related" | "new_search"; explanation: string };
@@ -66,7 +68,7 @@ function parseScreening(value: unknown): Screening[] {
   });
 }
 
-export default function ReviewPackageForm({ submissionId, track, product = null, selectedSubmissionClaims, onRemoveClaim, onAddClaims, onRemoveClaims, storedFacts, headers, defaultName = "", defaultDepartment = "", onOpenSharedClaim }: Props) {
+export default function ReviewPackageForm({ submissionId, track, product = null, selectedSubmissionClaims, onRemoveClaim, onAddClaims, onRemoveClaims, storedFacts, headers, defaultName = "", defaultDepartment = "", onOpenSharedClaim, approvedClaims = [] }: Props) {
   const classify = (copy: string) => ({ copy, ...classifyClaimOption({ claimText: copy, productCategory: productCategory(product), storedNutritionFacts: storedFacts ?? claimFacts(track) }) });
   const variations = selectedSubmissionClaims.map(classify);
   const optionLabels = marketingOptionLabels(track, product);
@@ -181,8 +183,15 @@ export default function ReviewPackageForm({ submissionId, track, product = null,
         : <ul ref={listRef} className="fd-submission-list">{variations.map((option) => {
           const needsRevision = option.path === "C" && (prohibitedCopyTerms(option.copy, product).length > 0 || !hasProductIdentity(option.copy, product));
           const label = optionLabels.get(option.copy.trim());
+          const approved = approvedClaims.find((item) => item.copy.trim() === option.copy.trim());
           return <li className={`fd-submission-item${handoff?.copies.includes(option.copy) ? " is-new" : ""}`} key={option.copy}>
             <div>{label && <span className="fd-submission-option">{label}</span>}<strong>{option.copy}</strong><span className="fd-claim-path" data-path={option.path}>Path {option.path} · {option.claim_type}</span>
+              {approved && <span className="fd-claim-path">Approved &amp; Locked{approved.source === "legacy_approved"
+                ? approved.approved_channels?.length ? ` · ${approved.approved_channels.join(", ")}` : " · Channel approval unknown"
+                : ""}</span>}
+              {approved?.source === "legacy_approved" && channels.length > 0
+                && (!approved.approved_channels?.length || channels.some((channel) => !approved.approved_channels?.includes(channel)))
+                && <span className="fd-submission-warning">A new review is required for the selected channels.</span>}
               {needsRevision && <span className="fd-submission-warning">Path C wording or product identity needs revision before submission.</span>}</div>
             <button type="button" onClick={() => onRemoveClaim(option.copy)} aria-label={`Remove ${option.copy} from submission`}>× Remove</button>
           </li>;

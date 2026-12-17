@@ -1875,8 +1875,7 @@ test("nutrient food audit resolves variety without study searches", async () => 
     await Promise.all(background);
     assert.ok(acked);
     assert.ok(calls.some(({ target }) => target.includes("guiltless_nutrition_facts?variety=eq.Bananas")));
-    assert.ok(calls.some(({ target }) => target.includes("/claim_items?") && new URL(target).searchParams.get("variety") === "in.(Bananas,All)"));
-    assert.ok(calls.some(({ target }) => target.includes("/claim_items?") && new URL(target).searchParams.get("review_packages.submitter_email") === "eq.owner@example.test"));
+    assert.equal(calls.some(({ target }) => target.includes("/claim_items?")), false, "Approved wording must not displace Ivy's generated options");
     const searches = calls.filter(({ target }) => target.endsWith("/v2/search")).map(({ init }) => JSON.parse(init.body).query);
     assert.equal(searches.length, 0);
     assert.equal(calls.some(({ target }) => /match_study_chunks|match_scraped_content/.test(target)), false);
