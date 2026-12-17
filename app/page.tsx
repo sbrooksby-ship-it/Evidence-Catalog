@@ -293,6 +293,7 @@ export default function MarketingWorkspace() {
   const [chatInput, setChatInput] = useState("");
   const [chatLoading, setChatLoading] = useState(false);
   const [claimStudySearching, setClaimStudySearching] = useState(false);
+  const [filedBanner, setFiledBanner] = useState<{ id: string; copy: string } | null>(null);
   const [filedClaim, setFiledClaim] = useState<{ id: string; copy: string; product: string; status: ClaimStatus } | null>(null);
   const [claimProduct, setClaimProduct] = useState<string>("Whole Health System");
   const [claimThreads, setClaimThreads] = useState<ClaimThread[]>([]);
@@ -363,6 +364,12 @@ export default function MarketingWorkspace() {
   const titleAttemptedRef = useRef("");
   const unreadThreadIdsRef = useRef(new Set<string>());
   const rdFileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!filedBanner) return;
+    const timer = window.setTimeout(() => setFiledBanner(null), 15_000);
+    return () => window.clearTimeout(timer);
+  }, [filedBanner]);
 
   useEffect(() => {
     if (filedClaim && recentSidebarOpen && recentListRef.current) recentListRef.current.scrollTop = 0;
@@ -1159,6 +1166,7 @@ export default function MarketingWorkspace() {
       trackClaimThread(currentThread);
       setFiledClaim({ id: newThread.id, copy: proposedClaim, product: claimProduct, status: currentThread.status });
       setRecentSidebarOpen(true);
+      setFiledBanner({ id: newThread.id, copy: proposedClaim });
       toast.success("Claim filed", {
         description: "Follow its processing status in Recent claims.",
       });
@@ -1358,6 +1366,14 @@ export default function MarketingWorkspace() {
           </div>
         </div>
 
+        {filedBanner && <div className="fd-filed-banner" role="status">
+          <div><strong>✓ Your claim was filed and is processing</strong>
+            <span>Look for “{filedBanner.copy.length > 60 ? `${filedBanner.copy.slice(0, 57).trimEnd()}…` : filedBanner.copy}” in <b>Recent claims</b>. Click it once it shows Analysis complete to review and submit.</span></div>
+          <button type="button" onClick={() => {
+            setRecentSidebarOpen(true); recentListRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }); setFiledBanner(null);
+          }}>Show Recent claims</button>
+          <button type="button" className="fd-filed-banner-close" aria-label="Dismiss" onClick={() => setFiledBanner(null)}>×</button>
+        </div>}
         <div className={`fd-shared-grid${recentSidebarOpen ? "" : " is-recent-collapsed"}`} hidden={workspaceTab === "guide"}>
           <RecentClaimsSidebar claims={recentThreads} loading={threadsLoading} maxClaims={MAX_RECENT_THREADS}
             selectedId={workspaceTab === "dossier" ? activeThreadId : "main"} newlyFiledId={filedClaim?.id} listRef={recentListRef}

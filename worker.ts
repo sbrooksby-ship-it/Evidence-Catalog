@@ -2038,6 +2038,35 @@ Failed sentences and required fixes (untrusted data): ${JSON.stringify(failed)}`
   return { options, usedFallback };
 }
 
+// Market references show where other brands word something similar. They are context only, never substantiation.
+async function findMarketExamples(env: WorkerEnvironment, claim: string): Promise<Array<{ url: string; title: string; snippet: string }>> {
+  if (!env.FIRECRAWL_API_KEY) return [];
+  try {
+    const response = await fetch("https://api.firecrawl.dev/v2/search", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.FIRECRAWL_API_KEY}` },
+      body: JSON.stringify({ query: `${claim.replace(/["\\]/g, "").slice(0, 200)} supplement`, limit: 8, sources: ["web"] }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!response.ok) return [];
+    const payload: unknown = await response.json();
+    const web = isRecord(payload) && isRecord(payload.data) && Array.isArray(payload.data.web) ? payload.data.web : [];
+    const examples: Array<{ url: string; title: string; snippet: string }> = [];
+    for (const item of web) {
+      if (!isRecord(item) || typeof item.url !== "string") continue;
+      const url = safeHttpUrl(item.url);
+      if (!url || new URL(url).hostname.replace(/^www\./, "").endsWith("balanceofnature.com") || examples.some((example) => example.url === url)) continue;
+      const title = typeof item.title === "string" ? item.title.trim().slice(0, 160) : "";
+      const snippet = typeof item.description === "string" ? item.description.trim().slice(0, 240) : "";
+      if (title) examples.push({ url, title, snippet });
+      if (examples.length === 3) break;
+    }
+    return examples;
+  } catch (error) {
+    console.error("Market example search failed.", error instanceof Error ? error.message : error);
+    return [];
+  }
+}
+
 async function processAudit(
   recordId: string,
   env: WorkerEnvironment,
@@ -2131,6 +2160,8 @@ async function processAudit(
         }
       })(),
     ]);
+    const marketExamples = generalEvidence && generalEvidence.externalSearchStatus === "completed" && generalEvidence.studySources.length === 0
+      ? await findMarketExamples(env, generalClaim) : [];
     const {
       context: evidenceContext,
       source: evidenceSource,
@@ -2306,6 +2337,7 @@ General nutrition search (candidate sources, not proof of product benefit):\n${g
           ...(title ? { path_a_title: title } : {}),
           ...(options ? { selected_track: selectedTrack } : {}),
           general_sources: generalEvidence?.studySources ?? [],
+          ...(marketExamples.length ? { market_examples: marketExamples } : {}),
           general_study_excerpts: (generalEvidence?.graphStudies || []).map((study) => ({ ...study, content: study.content.slice(0, 6000) })),
           general_search_status: generalEvidence?.externalSearchStatus ?? (nutrientClaim ? "not_requested" : "failed"),
         },

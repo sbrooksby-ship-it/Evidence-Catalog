@@ -126,6 +126,11 @@ export function DualTrackOptions({ track, graph, product = null, selectedSubmiss
           {withheld > 0 && <p className="gp-copy-availability">{withheld} saved Path C {withheld === 1 ? "option needs" : "options need"} revision under the current compliance wording rules. Ask Ivy for a revised option.</p>}</>}
       {!conventional && track.general_search_status === "failed" && <p className="gp-copy-availability">General nutrition search unavailable.</p>}
       {!conventional && track.general_search_status === "completed" && track.general_sources.length === 0 && <p className="gp-copy-availability">No general nutrition sources were found.</p>}
+      {!conventional && track.general_search_status === "completed" && track.general_sources.length === 0 && track.market_examples && track.market_examples.length > 0 && <div className="gp-market-examples">
+        <strong>Here is where others say something similar</strong>
+        <small>Market references only. These are not studies and do not substantiate this claim.</small>
+        <ul>{track.market_examples.map((example) => <li key={example.url}><a href={example.url} target="_blank" rel="noreferrer">{example.title}</a>{example.snippet && <span>{example.snippet}</span>}</li>)}</ul>
+      </div>}
       {track.path_c_status === "label_unavailable" && !/^Product label facts could not be verified/.test(track.path_c.copy) && <p className="gp-copy-availability">Label facts could not be read, so confirm any figures against the official label.</p>}
       {!conventional && !labelAvailable && track.path_c_status !== "label_unavailable" && <p className="gp-copy-availability">Label evidence is unavailable in the graph.</p>}
       {conventional && track.conventional_nutrition && <p className="gp-copy-availability">Stored Nutrition Facts {track.conventional_nutrition.source_kind === "manual" ? "were entered manually" : "are AI-extracted"}; Compliance must verify the label, applicable FDA conditions and disclosures.</p>}
