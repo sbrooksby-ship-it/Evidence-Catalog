@@ -1372,7 +1372,7 @@ export default function MarketingWorkspace() {
           <button type="button" onClick={() => {
             setRecentSidebarOpen(true); recentListRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }); setFiledBanner(null);
           }}>Show Recent claims</button>
-          <button type="button" className="fd-filed-banner-close" aria-label="Dismiss" onClick={() => setFiledBanner(null)}>×</button>
+          <button type="button" className="fd-filed-banner-close" aria-label="Close" title="Close" onClick={() => setFiledBanner(null)}>×</button>
         </div>}
         <div className={`fd-shared-grid${recentSidebarOpen ? "" : " is-recent-collapsed"}`} hidden={workspaceTab === "guide"}>
           <RecentClaimsSidebar claims={recentThreads} loading={threadsLoading} maxClaims={MAX_RECENT_THREADS}
