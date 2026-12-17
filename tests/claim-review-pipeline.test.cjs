@@ -99,7 +99,11 @@ test("claim education explains routing and label and supplement safeguards", () 
   assert.match(html, /<h2[^>]*>Claim Education<\/h2>/);
   for (const text of ["Academic Studies → Compliance → IA", "Compliance → IA", "10% to less than 20%", "20% or more",
     "0 g added sugars", "101.60(c)(2)", "Structure/function", "Disease claims", "not exhaustive",
-    "DSHEA disclaimer", "proprietary blends", "Guiltless Snacks", "21 CFR Part 101"]) {
+    "DSHEA disclaimer", "proprietary blends", "Guiltless Snacks", "21 CFR Part 101",
+    "Drafts are created by claim", "IA is the final approval and lock step",
+    "top three highest-scoring matched clinical studies", "top three authoritative sources",
+    "up to three non-academic brand or product examples", "Market references are not shown on Path A cards",
+    "Unrecognized domains receive no default authoritative score"]) {
     assert.ok(html.includes(text), text);
   }
 });
@@ -263,14 +267,21 @@ test("print dossier includes all studies and chronologically interleaved feedbac
   const html = renderToStaticMarkup(React.createElement(DossierContent, { data: {
     item: { item_code: "CLM-1-A1", path_type: "Path A", proposed_copy: "Current copy", status: "rd_review" },
     package: { package_code: "PKG-1", sku: "Fruits", channel: "Web", submitter_name: "Alex", created_at: stage,
-      dossier_snapshot: { claim: { supporting_study: "Study one", ai_evaluation: "Dose needs review", dual_track: { general_sources: [{ title: "Study two" }] } },
-        retrievedStudyExcerpts: [{ title: "Study three", content: "Full excerpt" }], graph: { nodes: [{ label: "Study four" }], edges: [] } } },
+      dossier_snapshot: { claim: { supporting_study: [
+        "Study: Study one\nSource: https://pubmed.ncbi.nlm.nih.gov/111/\nStudy design: Human randomized controlled trial",
+        "Study: Study two\nSource: https://pubmed.ncbi.nlm.nih.gov/222/\nStudy design: Human randomized controlled trial",
+        "Study: Study three\nSource: https://pubmed.ncbi.nlm.nih.gov/333/\nStudy design: Human randomized controlled trial",
+        "Study: Study four\nSource: https://pubmed.ncbi.nlm.nih.gov/444/\nStudy design: Human randomized controlled trial",
+      ].join("\n\n"), ai_evaluation: "Dose needs review", dual_track: { general_sources: [] } },
+        retrievedStudyExcerpts: [{ title: "Unbounded excerpt", content: "Full excerpt", url: "https://nih.gov/excerpt" }],
+        graph: { nodes: [{ label: "Unbounded graph study" }], edges: [] } } },
     reviews: [{ created_at: "2026-01-03T00:00:00Z", reviewer_role: "R&D", decision: "approved", reviewer_email: "rd@example.test", proposed_copy: "Current copy" },
       { created_at: "2026-01-01T00:00:00Z", reviewer_role: "R&D", decision: "revisions_requested", revised_copy: "Suggested copy", feedback_notes: "Dose issue" }],
     revisions: [{ created_at: "2026-01-02T00:00:00Z", actor_email: "alex@example.test", previous_copy: "Old copy", revised_copy: "Current copy" }],
     stages: [{ changed_at: "2026-01-02T12:00:00Z", from_status: "revisions_requested", to_status: "rd_review" }],
   } }));
-  for (const text of ["PKG-1", "CLM-1-A1", "Fruits", "Web", "Path A", "Alex", stage, "Study one", "Study two", "Study three", "Study four", "Full excerpt", "Suggested copy", "Dose issue"]) assert.ok(html.includes(text), text);
+  for (const text of ["PKG-1", "CLM-1-A1", "Fruits", "Web", "Path A", "Alex", stage, "Study one", "Study two", "Study three", "Suggested copy", "Dose issue"]) assert.ok(html.includes(text), text);
+  assert.doesNotMatch(html, /Study four|Unbounded excerpt|Unbounded graph study/);
   assert.ok(html.indexOf("revisions requested") < html.indexOf("resubmitted"));
   assert.ok(html.indexOf("resubmitted") < html.indexOf("approved"));
   assert.ok(html.indexOf("resubmitted") < html.indexOf("revisions requested → rd review"));
@@ -284,7 +295,10 @@ test("review workspace renders saved evidence, label facts, screening and role-g
       original_marketing_input: "Comfort after exercise", created_at: stage, dossier_snapshot: {
         claim_intent_summary: "The submitter wants comfort after exercise.", claim_intent_source: "ivy_conversation",
         claim: { ai_evaluation: "- **Substantiation Risk:** High\n- **Study design:** Human RCT",
-          dual_track: { marketing_context: "I want to describe comfort after an intense workout." },
+          dual_track: {
+            marketing_context: "I want to describe comfort after an intense workout.",
+            market_references: [{ copy: "Supports comfort", examples: [{ url: "https://example.test/market-a", title: "Market reference", snippet: "" }] }],
+          },
           supporting_study: "Study: Apple trial\nSource: https://example.test/trial\nStudy design: Human RCT\nSample size: 40\nTested ingredients: Apple\nDose: 100 mg\nForm / Preparation: powder" },
         screening: [{ copy: "Supports comfort", path: "A", verdict: "related", explanation: "Check dose." }],
         graph: { nodes: [], edges: [], labels: [{ image_urls: ["https://example.test/label"], extracted_facts: [
@@ -300,9 +314,11 @@ test("review workspace renders saved evidence, label facts, screening and role-g
   assert.match(readonly, /The submitter wants comfort after exercise\./);
   assert.match(readonly, /Original description to Ivy.*I want to describe comfort after an intense workout\./);
   assert.match(readonly, /Original submission theme.*Comfort after exercise/);
+  assert.doesNotMatch(readonly, /Similar market wording|Market references only/);
   const printable = renderToStaticMarkup(React.createElement(DossierContent, { data: detail }));
   assert.match(printable, /claim intent \(AI summary\).*The submitter wants comfort after exercise\./i);
   assert.match(printable, /Original description to Ivy.*intense workout/);
+  assert.doesNotMatch(printable, /Market references only/);
   assert.match(readonly, /<dt>Division<\/dt><dd>Marketing<\/dd>/);
   assert.doesNotMatch(readonly, /<dt>Department<\/dt>/);
   for (const value of ["Apple trial", "100 mg", "Human RCT", "Maintain Blend", "731 mg", "Check dose.", "Flag", "draft → rd review", "No action is available"]) assert.ok(readonly.includes(value), value);
@@ -328,12 +344,41 @@ test("review workspace does not mistake original screening for a revised claim a
   assert.ok(html.includes("Resubmit revision"));
 });
 
+test("review workspace prioritizes matched human RCTs above higher-scoring excerpts", () => {
+  const rcts = Array.from({ length: 3 }, (_, index) =>
+    `Study: Matched RCT ${index + 1}\nSource: https://pubmed.ncbi.nlm.nih.gov/${index + 1}/\nAuthoritative score: 0.20\nStudy design: Human randomized controlled trial\nStudy type: human`);
+  const detail = {
+    item: { ...item, path_type: "Path A", proposed_copy: "Supports comfort", status: "rd_review" },
+    package: { package_code: "PKG-1", sku: "Fruits", channel: "Web", department: "Marketing", submitter_name: "Alex",
+      original_marketing_input: "", created_at: stage, dossier_snapshot: {
+        claim: { supporting_study: rcts.join("\n\n") },
+        retrievedStudyExcerpts: [{ title: "High-scoring review", sourceUrl: "https://fda.gov/review", content: "General review only" }],
+        graph: { nodes: [], edges: [], labels: [] },
+      } },
+    reviews: [], revisions: [], stages: [], siblings: [], canResubmit: false,
+  };
+  const html = renderToStaticMarkup(React.createElement(ReviewWorkspace, { data: detail, onBack() {}, onSibling() {} }));
+  for (const title of ["Matched RCT 1", "Matched RCT 2", "Matched RCT 3"]) assert.ok(html.includes(title), title);
+  assert.doesNotMatch(html, /<h3>High-scoring review<\/h3>/);
+});
+
 test("Path C workspace shows a compliance check and keeps Path A studies as collapsed reference", () => {
   const studies = "Study: Trial of blueberry\nURL: https://example.test/trial";
   const data = {
     item: { ...item, path_type: "Path C", proposed_copy: "A wellness blend of ingredients of fruit and vegetable supplements" },
     package: { package_code: "PKG-1", sku: "Fruits & Veggies", channel: "Web", department: "Marketing", submitter_name: "Alex",
-      original_marketing_input: "", created_at: stage, dossier_snapshot: { claim: { supporting_study: studies }, retrievedStudyExcerpts: [{ title: "Path A excerpt", content: "x", url: "https://example.test/a" }] } },
+      original_marketing_input: "", created_at: stage, dossier_snapshot: { claim: { supporting_study: studies, dual_track: {
+        market_references: [{
+          copy: "A wellness blend of ingredients of fruit and vegetable supplements",
+          examples: [{ url: "https://example.test/market", title: "Similar market wording", snippet: "Market copy" }],
+        }],
+        general_sources: [
+          { url: "https://ods.od.nih.gov/one", title: "General one" },
+          { url: "https://nih.gov/two", title: "General two" },
+          { url: "https://fda.gov/three", title: "General three" },
+          { url: "https://usda.gov/four", title: "General four" },
+        ],
+      } }, retrievedStudyExcerpts: [{ title: "Path A excerpt", content: "x", url: "https://example.test/a" }] } },
     reviews: [], revisions: [], stages: [], siblings: [], canResubmit: false,
   };
   const html = renderToStaticMarkup(React.createElement(ReviewWorkspace, { data, onBack() {}, onSibling() {} }));
@@ -341,6 +386,21 @@ test("Path C workspace shows a compliance check and keeps Path A studies as coll
   assert.ok(html.includes("Needs Redline") && html.includes("Found: wellness") && html.includes("Verified"));
   assert.ok(!html.includes("Clinical studies &amp; evidence") && !html.includes("Substantiation &amp; Scope Assessment"));
   assert.ok(html.includes("Reference Only") && html.includes("Label &amp; blend breakdown"));
+  assert.match(html, /Similar market wording/);
+  assert.match(html, /Market references only\. These are not studies and do not substantiate this claim\./);
+  const marketCard = html.match(/<section class="rw-card rw-market-references">([\s\S]*?)<\/section>/)?.[1] ?? "";
+  assert.doesNotMatch(marketCard, /Market copy/);
+  const printable = renderToStaticMarkup(React.createElement(DossierContent, { data }));
+  assert.match(printable, /Market references/);
+  assert.match(printable, /Similar market wording/);
+  for (const title of ["General one", "General two", "General three"]) assert.ok(printable.includes(title), title);
+  assert.doesNotMatch(printable, /General four/);
+  const noMatches = renderToStaticMarkup(React.createElement(ReviewWorkspace, {
+    data: { ...data, package: { ...data.package, dossier_snapshot: { ...data.package.dossier_snapshot,
+      claim: { ...data.package.dossier_snapshot.claim, dual_track: { market_references: [] } } } } },
+    onBack() {}, onSibling() {},
+  }));
+  assert.match(noMatches, /No similar market claims were found for this wording\./);
 });
 
 test("sheet sync writes item links and a replay-safe clickable link list without creating Docs", async () => {

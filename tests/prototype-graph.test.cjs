@@ -23,7 +23,7 @@ const SubmissionClaimButton = require("../app/components/submission-claim-button
 const React = require("react");
 const { renderToStaticMarkup } = require("react-dom/server");
 const { buildReviewRow, parseReviewScreen, REVIEW_HEADERS } = require("../review-package.ts");
-const { default: worker, validPathCHeadline } = require("../worker.ts");
+const { default: worker, firecrawlSearch, gatherEvidenceContext, validPathCHeadline } = require("../worker.ts");
 const { isCalibrationCopy, pathCComplianceRules, prohibitedCopyTerms, removeCalibrationCopy } = require("../compliance-policy.ts");
 const { classifyClaimOption } = require("../claim-classification.ts");
 const oauthToken = `header.${Buffer.from(JSON.stringify({ amr: [{ method: "oauth" }] })).toString("base64url")}.signature`;
@@ -399,6 +399,48 @@ test("marketing options classify each claim and route against the matching label
   assert.doesNotMatch(html, /General wellness · Public-label draft/);
 });
 
+test("market references render for every Path C card and stay off Path A cards", () => {
+  const track = {
+    path_c: { copy: "A simple daily ritual", why: "Routine." },
+    path_c_alternatives: [
+      { copy: "An easy everyday moment", why: "Occasion." },
+      { copy: "Supports everyday digestion", why: "Needs study review." },
+    ],
+    path_a: { copy: "Supports digestive regularity", why: "Check dose." },
+    market_references: [{
+      copy: "A simple daily ritual",
+      examples: [
+        { url: "https://example.test/ritual", title: "A simple daily ritual", snippet: "Brand copy" },
+        { url: "https://quizlet.com/cards", title: "A simple daily ritual", snippet: "Flashcards" },
+        { url: "https://pubmed.ncbi.nlm.nih.gov/1/", title: "A simple daily ritual", snippet: "Academic" },
+        { url: "https://brand.example/blog", title: "Best daily ritual guide", snippet: "Retail blog" },
+      ],
+    }],
+    general_sources: [{ url: "https://example.test/study", title: "Nutrition review" }],
+    general_search_status: "completed",
+  };
+  const html = renderToStaticMarkup(React.createElement(DualTrackOptions, { track, graph: null }));
+  const cards = [...html.matchAll(/<article class="gp-copy-card[^"]*" data-path="([AC])">([\s\S]*?)<\/article>/g)];
+  const pathC = cards.filter((card) => card[1] === "C");
+  const pathA = cards.filter((card) => card[1] === "A");
+  assert.equal(pathC.length, 2);
+  assert.equal(pathA.length, 2);
+  for (const card of pathC) {
+    assert.match(card[2], /Here is where others say something similar/);
+    assert.match(card[2], /Market references only\. These are not studies and do not substantiate this claim\./);
+  }
+  assert.match(pathC[0][2], /href="https:\/\/example.test\/ritual"/);
+  assert.doesNotMatch(pathC[0][2], /quizlet|pubmed|Best daily ritual guide/);
+  assert.match(pathC[1][2], /No similar market claims were found for this wording\./);
+  for (const card of pathA) assert.doesNotMatch(card[2], /Here is where others say something similar|Market references only/);
+
+  const preApproved = renderToStaticMarkup(React.createElement(DualTrackOptions, {
+    track: { ...track, pre_approved: true }, graph: null,
+  }));
+  assert.match(preApproved, /Here is where others say something similar/);
+  assert.match(preApproved, /Market references only\. These are not studies and do not substantiate this claim\./);
+});
+
 test("audit report formatting retains content and surfaces availability warnings", () => {
   const report = "### Regulatory & Evidence Summary\n- **Substantiation Risk:** High risk\n\nIngredient-driven external search unavailable: Label could not be read.\n\nTargeted external study search failed or was unavailable.\n\nGeneral nutrition study search failed or was unavailable.\n\nEvidence chain generation failed; graph-based gap analysis is unavailable.";
   assert.match(readableAuditReport(report), /^Regulatory & Evidence Summary\n- Substantiation Risk: High risk/);
@@ -473,7 +515,7 @@ test("review package maps selected variations and study details to the exact que
   const claim = {
     product: "Fruits",
     ai_evaluation: "- **Substantiation Risk:** Moderate",
-    supporting_study: "Study: Trial\nSource: https://example.test/trial\nTested ingredients: Apple\nDose: 100 mg\nForm / Preparation: powder\nStudy design: Human randomized controlled trial\nStudy type: human\nSample size: 25",
+    supporting_study: "Study: Trial\nSource: https://pubmed.ncbi.nlm.nih.gov/111/\nTested ingredients: Apple\nDose: 100 mg\nForm / Preparation: powder\nStudy design: Human randomized controlled trial\nStudy type: human\nSample size: 25",
     dual_track: { path_c: { copy: c.copy, why: "A colorful food story." }, path_a: { copy: a.copy, why: "Review dose." }, general_sources: [{ title: "Review", url: "https://example.test/review" }], general_search_status: "completed" },
   };
   const values = buildReviewRow({ id: "claim-id", date: "2026-12-03", name: "Marketer", department: "Marketing", channel: "Web", rawInput: "", claim, labels: [], nodes: [], edges: [], screening: [c, a] });
@@ -484,7 +526,7 @@ test("review package maps selected variations and study details to the exact que
   assert.equal(row.Path_A_Headline, "1. Supports digestion");
   assert.equal(row.Product_SKU, "Fruits");
   assert.match(row.Raw_Marketing_Input, /not captured/);
-  assert.match(row.Study_1_Title_And_Link, /https:\/\/example.test\/trial/);
+  assert.match(row.Study_1_Title_And_Link, /https:\/\/pubmed.ncbi.nlm.nih.gov\/111/);
   assert.match(row.Study_1_Design_N, /25/);
   assert.equal(row.Study_1_Form_Badge, "Not assessed");
   assert.equal(row.Study_2_Dose, "Not available");
@@ -1027,7 +1069,7 @@ test("marketing options show sourced trial doses and honest missing-evidence sta
   assert.doesNotMatch(panel, /Label Verified|Public-Label Safe/);
 });
 
-test("study form triage retains all trials and only suggests a match when product and study preparations are known", () => {
+test("study form triage shows only the top three trials and only suggests a match when preparations are known", () => {
   const input = graphInput();
   input.studies = ["freeze-dried whole powder", "seed extract", "whole juice", null, "capsule", "non-extract whole powder"].map((form, index) => ({
     ...input.studies[0], title: `Study ${index}`, source_url: `https://example.test/${index}`, evidence_id: `EV-${index}`,
@@ -1039,9 +1081,10 @@ test("study form triage retains all trials and only suggests a match when produc
   const track = { path_a: { copy: "Supports digestion", why: "Check dose" }, path_c: { copy: "Nourish your day", why: "Made with ginger." },
     general_search_status: "completed", general_sources: [{ url: "https://example.test/review", title: "Review" }] };
   const html = renderToStaticMarkup(React.createElement(DualTrackOptions, { track, graph }));
-  for (const text of ["Whole-Food / Powder Match", "Concentrated Extract / Juice", "Form Unspecified in Retrieved Excerpt", "Form Needs Review", "Show 3 more matched trials"]) assert.ok(html.includes(text), text);
+  for (const text of ["Whole-Food / Powder Match", "Concentrated Extract / Juice"]) assert.ok(html.includes(text), text);
   assert.match(html, /seed extract · Trial dose: 50 mg/);
   assert.match(html, /whole juice · Trial dose: 50 mg/);
+  assert.doesNotMatch(html, /Form Unspecified in Retrieved Excerpt|Form Needs Review|Show 3 more matched trials/);
   const label = graph.edges.find((edge) => edge.relation_type === "HAS_LABEL_INGREDIENT" && graph.nodes.find((node) => node.id === edge.target_id)?.label === "Ginger");
   label.properties.label_observations.push({ ...label.properties.label_observations[0], form: null });
   assert.equal(matchedTrialDoses(graph.nodes, graph.edges)[0].compatibility, "review");
@@ -1172,14 +1215,16 @@ test("normalized ingredient and cognitive endpoint matches produce candidate pat
 test("saved dossier facts merge only with the same study source", () => {
   const study = { ...graphInput().studies[0], study_kind: "unknown", design: null, dose: null, sample_size: null, ingredients: [], outcomes: [] };
   const sources = [{ sourceUrl: study.source_url, content: "Study excerpt", title: study.title, evidenceId: study.evidence_id }];
-  const block = "Study: Ginger study\nSource: https://example.test/study\nStudy design: Human RCT\nSample size: 40\nDose: 500 mg\nForm / Preparation: seed extract\nAdministration route: topical\nTested ingredients: Ginger\nMeasured outcomes: Digestive comfort";
+  const block = "Study: Ginger study\nSource: https://pubmed.ncbi.nlm.nih.gov/123/\nStudy design: Human RCT\nSample size: 40\nDose: 500 mg\nForm / Preparation: seed extract\nAdministration route: topical\nTested ingredients: Ginger\nMeasured outcomes: Digestive comfort";
+  study.source_url = "https://pubmed.ncbi.nlm.nih.gov/123/";
+  sources[0].sourceUrl = study.source_url;
   const [merged] = mergeSavedStudyFacts([study], sources, block);
   assert.deepEqual([merged.study_kind, merged.sample_size, merged.dose, merged.ingredients, merged.outcomes], ["human", "40", "500 mg", ["Ginger"], ["Digestive comfort"]]);
   assert.equal(merged.form, "extract");
   assert.equal(merged.route, "topical");
   assert.equal(mergeSavedStudyFacts([{ ...study, form: null }], sources, block)[0].form, "seed extract");
   assert.equal(parseStudySources(block, null)[0].form, "seed extract");
-  assert.deepEqual(mergeSavedStudyFacts([study], sources, block.replace("example.test/study", "example.test/other")), [study]);
+  assert.deepEqual(mergeSavedStudyFacts([study], sources, block.replace("pubmed.ncbi.nlm.nih.gov/123", "pubmed.ncbi.nlm.nih.gov/other")), [study]);
   assert.deepEqual(mergeSavedStudyFacts([study], [{ ...sources[0], content: "" }], block), [study]);
 });
 
@@ -1214,14 +1259,117 @@ test("dossier selects highest-scoring human RCTs and reads substantiation risk",
     ["RCT middle", "Human randomized controlled trial", 0.7, "human"],
     ["RCT extra", "Human RCT", 0.6, "human"],
     ["Uncertain", "Randomized controlled trial", 0.98, "unknown"],
-  ].map(([title, design, score, kind], index) => `Study: ${title}\nSource: https://example.test/${index}\nAuthoritative score: ${score}\nStudy design: ${design}\nStudy type: ${kind}`).join("\n\n");
+  ].map(([title, design, score, kind], index) => `Study: ${title}\nSource: https://pubmed.ncbi.nlm.nih.gov/${index}/\nAuthoritative score: ${score}\nStudy design: ${design}\nStudy type: ${kind}`).join("\n\n");
   const sources = parseStudySources(blocks, null);
   const { featured, remaining } = splitStudySources(sources);
   assert.deepEqual(featured.map((study) => study.title), ["RCT high", "RCT middle", "RCT extra"]);
-  assert.equal(remaining.length, 4);
+  assert.equal(remaining.length, 0);
   assert.equal(reportField("### Regulatory & Evidence Summary\n- **Substantiation Risk:** Moderate risk due to dose", ["Substantiation Risk", "Regulatory risk"]), "Moderate risk due to dose");
   assert.equal(reportField("- **Regulatory risk:** High\n- **Substantiation Risk:** Moderate", ["Substantiation Risk", "Regulatory risk"]), "Moderate");
   assert.equal(reportField("### Summary", ["Substantiation Risk"]), "Not specified in audit report");
+});
+
+test("authoritative evidence rejects flashcard, retail, blog and fallback-score sources", () => {
+  const sources = [
+    "https://quizlet.com/ginger",
+    "https://www.amazon.com/ginger",
+    "https://wellness.example/blog/ginger",
+    "https://example.test/ginger",
+  ].map((url, index) => `Study: Study ${index}\nSource: ${url}\nAuthoritative score: 0.80\nStudy design: Human RCT`).join("\n\n");
+  const keywordJunk = "Study: Ginger flashcards\nSource: https://nih.gov/flashcards\nAuthoritative score: 0.99\nStudy design: Human RCT";
+  assert.deepEqual(parseStudySources(`${sources}\n\n${keywordJunk}`, null), []);
+
+  const general = { path_c: { copy: "A routine", why: "Routine" }, path_a: { copy: "Supports digestion", why: "Review" },
+    general_search_status: "completed", general_sources: [
+      { url: "https://ods.od.nih.gov/one", title: "One", authoritativeScore: 0.90 },
+      { url: "https://nih.gov/two", title: "Two", authoritativeScore: 0.89 },
+      { url: "https://fda.gov/three", title: "Three", authoritativeScore: 0.88 },
+      { url: "https://usda.gov/four", title: "Four", authoritativeScore: 0.87 },
+      { url: "https://quizlet.com/five", title: "Five", authoritativeScore: 1 },
+    ] };
+  assert.deepEqual(parseDualTrack(general).general_sources.map((source) => source.title), ["One", "Two", "Three"]);
+});
+
+test("internal-only evidence applies the same source filtering and strict cap", async () => {
+  const originalFetch = global.fetch;
+  global.fetch = async (url, init = {}) => {
+    const target = String(url);
+    if (target.includes("batchEmbedContents")) {
+      const dimensions = JSON.parse(init.body).requests.map((request) => request.outputDimensionality);
+      return Response.json({ embeddings: dimensions.map((size) => ({ values: Array(size).fill(0.1) })) });
+    }
+    if (target.includes("/rpc/traverse_entity_graph") || target.includes("/rpc/match_claims") || target.includes("/rest/v1/claims?")) {
+      return Response.json([]);
+    }
+    if (target.includes("/rpc/match_study_chunks_light") || target.includes("/rpc/match_scraped_content")) {
+      return Response.json([
+        { id: "1", title: "Quizlet RCT", url: "https://quizlet.com/cards", content: "Human RCT flashcards", source_type: "web_scrape",
+          approval_status: "approved", authoritative_score: 1, similarity: 0.99 },
+        { id: "2", title: "Official NIH trial", url: "https://nih.gov/trial", content: "Human RCT", source_type: "web_scrape",
+          approval_status: "approved", authoritative_score: 0.8, similarity: 0.95 },
+        { id: "3", title: "Lower FDA review", url: "https://fda.gov/review", content: "Review", source_type: "web_scrape",
+          approval_status: "approved", authoritative_score: 0.8, similarity: 0.8 },
+      ]);
+    }
+    if (target.includes("/rest/v1/scraped_content")) return Response.json([]);
+    throw new Error(`Unexpected request: ${target}`);
+  };
+  try {
+    const result = await gatherEvidenceContext({ proposed_claim: "Supports digestion" },
+      { SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test", GEMINI_API_KEY: "test" },
+      { allowWebResearch: false, searchExternal: false, maxStudies: 3 });
+    assert.deepEqual(result.studySources.map((study) => study.title), ["Lower FDA review", "Official NIH trial"]);
+    assert.ok(result.studySources.length <= 3);
+    assert.ok(result.graphStudies.every((study) => !/Quizlet/.test(study.title)));
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test("Firecrawl searches are metadata-only, deduplicated in flight and cached for 30 days", async () => {
+  const originalFetch = global.fetch;
+  let searchCalls = 0;
+  let cached = null;
+  global.fetch = async (url, init = {}) => {
+    const target = String(url);
+    if (target.includes("/rest/v1/firecrawl_search_cache") && init.method !== "POST") {
+      return Response.json(cached ? [{ results: cached }] : []);
+    }
+    if (target.includes("/rest/v1/firecrawl_search_cache") && init.method === "POST") {
+      cached = JSON.parse(init.body).results;
+      return new Response(null, { status: 201 });
+    }
+    if (target === "https://api.firecrawl.dev/v2/search") {
+      searchCalls += 1;
+      const body = JSON.parse(init.body);
+      assert.equal(body.limit, 10);
+      assert.equal(body.scrapeOptions, undefined);
+      return Response.json({ data: { web: [
+        { url: "https://nih.gov/example", title: "Official result", description: "Metadata only" },
+      ] } });
+    }
+    throw new Error(`Unexpected request: ${target}`);
+  };
+  try {
+    const env = {
+      SUPABASE_URL: "https://db.example.test",
+      SUPABASE_SERVICE_ROLE_KEY: "test",
+      FIRECRAWL_API_KEY: "test",
+    };
+    const query = '("Total Carbohydrate" OR "Total Fat") nutrition study';
+    const [first, second] = await Promise.all([
+      firecrawlSearch(env, query, "Fiber & Spice"),
+      firecrawlSearch(env, query, "Fiber & Spice"),
+    ]);
+    assert.deepEqual(first, second);
+    assert.equal(searchCalls, 1);
+    assert.equal(cached.length, 1);
+    const fromCache = await firecrawlSearch(env, `  ${query.replace(/\s+/g, "  ")}  `, " Fiber & Spice ");
+    assert.deepEqual(fromCache, first);
+    assert.equal(searchCalls, 1);
+  } finally {
+    global.fetch = originalFetch;
+  }
 });
 
 test("workshop formulates one claim without scraping or searching", async () => {
@@ -1334,7 +1482,7 @@ test("workshop label totals avoid duplicate images and conflicting panel revisio
 
 test("stored dual-track records reject malformed sources", () => {
   const data = { path_c: { copy: "Contains spinach", why: "Check label" }, path_a: { copy: "Supports vitality", why: "Check dose" },
-    general_search_status: "completed", general_sources: [{ url: "https://example.test/review", title: "Review", authoritativeScore: 0.8 }] };
+    general_search_status: "completed", general_sources: [{ url: "https://ods.od.nih.gov/review", title: "Review", authoritativeScore: 0.8 }] };
   assert.equal(parseDualTrack(data).general_sources.length, 1);
   assert.equal(parseDualTrack({ ...data, general_sources: [{ url: "javascript:alert(1)", title: "Bad" }] }), null);
   assert.equal(parseDualTrack({ ...data, selected_track: "path_c" }).selected_track, "path_c");
@@ -1896,7 +2044,8 @@ test("nutrient food audit resolves variety without study searches", async () => 
     assert.ok(calls.some(({ target }) => target.includes("guiltless_nutrition_facts?variety=eq.Bananas")));
     assert.equal(calls.some(({ target }) => target.includes("/claim_items?")), false, "Approved wording must not displace Ivy's generated options");
     const searches = calls.filter(({ target }) => target.endsWith("/v2/search")).map(({ init }) => JSON.parse(init.body).query);
-    assert.equal(searches.length, 0);
+    assert.equal(searches.length, 2);
+    assert.ok(searches.every((query) => query.includes("snack food") && !query.includes("supplement product")));
     assert.equal(calls.some(({ target }) => /match_study_chunks|match_scraped_content/.test(target)), false);
     const graph = JSON.parse(calls.find(({ target }) => target.includes("/rpc/prototype_create_graph")).init.body);
     const product = graph.p_nodes.find((node) => node.node_type === "Product");
@@ -1944,9 +2093,16 @@ for (const [selectedTrack, generalFails, graphFails, retryHeadline, rejectCopy, 
             path_a: { copy: "Feel your best every day", why: "Compare doses." }, marketing_context: "Packed afternoons at work", selected_track: selectedTrack, general_sources: [], general_search_status: "not_requested" } }]
         : [{ id: claimId }]);
     }
-    if (target === "https://api.firecrawl.dev/v2/scrape") return Response.json({
-      data: { markdown: "![Supplement Facts](https://balanceofnature.com/facts.jpg)" },
-    });
+    if (target === "https://api.firecrawl.dev/v2/scrape") {
+      const url = JSON.parse(init.body).url;
+      if (url.includes("pubmed.ncbi.nlm.nih.gov/1")) {
+        return Response.json({ data: { markdown: `## Abstract\n${"General review of nutrition. ".repeat(30)}` } });
+      }
+      if (url.includes("pubmed.ncbi.nlm.nih.gov/2")) {
+        return Response.json({ data: { markdown: `## Methods and Results\n${"Randomized human trial of spinach and fatigue; n=40, 500 mg. ".repeat(9)}` } });
+      }
+      return Response.json({ data: { markdown: "![Supplement Facts](https://balanceofnature.com/facts.jpg)" } });
+    }
     if (target === "https://balanceofnature.com/facts.jpg") return new Response(new Uint8Array([1]), { headers: { "content-type": "image/jpeg" } });
     if (target.includes("batchEmbedContents")) {
       const request = JSON.parse(init.body);
@@ -1990,10 +2146,23 @@ for (const [selectedTrack, generalFails, graphFails, retryHeadline, rejectCopy, 
       } else throw new Error(`Unexpected Gemini prompt: ${prompt.slice(0, 60)}`);
       return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(result) }] } }] });
     }
-    if (target === "https://api.firecrawl.dev/v2/search") return Response.json({ data: { web: [
-      { url: "https://pubmed.ncbi.nlm.nih.gov/1/", title: "General review", markdown: `## Abstract\n${"Review of evidence. ".repeat(30)}` },
-      { url: "https://pubmed.ncbi.nlm.nih.gov/2/", title: "Spinach trial", markdown: `## Abstract\n${"Randomized human trial of spinach and fatigue; n=40, 500 mg. ".repeat(9)}` },
-    ] } });
+    if (target === "https://api.firecrawl.dev/v2/search") {
+      const query = JSON.parse(init.body).query;
+      if (query.includes("dietary supplement product -best")) {
+        const phrase = query.match(/^"([^"]+)"/)?.[1] || "Market wording";
+        return Response.json({ data: { web: [
+          { url: "https://quizlet.com/cards", title: `${phrase} flashcards`, description: phrase },
+          ...Array.from({ length: 4 }, (_, index) => ({
+            url: `https://brand-${index + 1}.example/products`, title: `${phrase} · Brand ${index + 1}`,
+            description: phrase,
+          })),
+        ] } });
+      }
+      return Response.json({ data: { web: [
+        { url: "https://pubmed.ncbi.nlm.nih.gov/1/", title: "General review", description: "General nutrition evidence review" },
+        { url: "https://pubmed.ncbi.nlm.nih.gov/2/", title: "Spinach trial", description: "Randomized human spinach trial for fatigue" },
+      ] } });
+    }
     if ((target.includes("/rpc/match_scraped_content") || target.includes("/rpc/match_study_chunks_light"))) return Response.json([
       { id: "approved", title: "Approved R&D", url: "rd-study://approved", content: "Approved spinach evidence.",
         source_type: "rd_study", approval_status: "approved", drive_url: "https://drive.google.com/approved",
@@ -2025,7 +2194,12 @@ for (const [selectedTrack, generalFails, graphFails, retryHeadline, rejectCopy, 
     assert.match(query, /fatigue/);
     assert.doesNotMatch(query, /Feel your best/);
     const searches = calls.filter((call) => call.target.endsWith("/v2/search")).map((call) => JSON.parse(call.init.body).query);
-    assert.equal(searches.length, generalFails ? 1 : 2);
+    assert.equal(searches.length, generalFails ? 1 : 5);
+    for (const call of calls.filter((entry) => entry.target.endsWith("/v2/search"))) {
+      const body = JSON.parse(call.init.body);
+      assert.equal(body.limit, 10);
+      assert.equal(body.scrapeOptions, undefined);
+    }
     if (!generalFails) assert.ok(searches.some((query) => query.includes("plant nutrition") && query.includes("Spinach")));
     assert.ok(calls.findIndex((call) => call.target.endsWith("/v2/scrape")) < calls.indexOf(search));
     assert.equal(JSON.parse(calls.find((call) => call.target.endsWith("/v2/scrape")).init.body).url, "https://balanceofnature.com/products/fruits-veggies");
@@ -2052,6 +2226,12 @@ for (const [selectedTrack, generalFails, graphFails, retryHeadline, rejectCopy, 
     assert.equal(completion.dual_track.path_a_title, "Everyday Vitality");
     assert.equal(completion.dual_track.selected_track, selectedTrack);
     assert.equal(completion.dual_track.general_search_status, generalFails ? "failed" : "completed");
+    assert.ok(completion.dual_track.general_sources.length <= 3);
+    assert.ok(parseStudySources(completion.supporting_study, null).length <= 3);
+    for (const reference of completion.dual_track.market_references ?? []) {
+      assert.ok(reference.examples.length <= 3);
+      assert.ok(reference.examples.every((example) => !/quizlet|flashcards/i.test(`${example.url} ${example.title}`)));
+    }
     if (generalFails) assert.match(completion.ai_evaluation, /General nutrition study search failed/);
     if (graphFails) assert.match(completion.ai_evaluation, /Evidence chain generation failed/);
     const graphWrite = calls.findIndex((call) => call.target.includes("/rpc/prototype_create_graph"));
@@ -2273,9 +2453,10 @@ for (const [product, names, other] of [
       SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test", FIRECRAWL_API_KEY: "test", GEMINI_API_KEY: "test",
     }, { waitUntil: (promise) => background.push(promise) });
     await Promise.all(background);
-    const queries = calls.filter((call) => call.target.endsWith("/v2/search")).map((call) => JSON.parse(call.init.body).query);
-    assert.equal(queries.length, 2);
-    assert.ok(queries.every((query) => query.includes(names[0]) && !query.includes(other)));
+    const searches = calls.filter((call) => call.target.endsWith("/v2/search")).map((call) => JSON.parse(call.init.body));
+    assert.equal(searches.length, 5);
+    assert.ok(searches.filter((search) => search.categories?.includes("research"))
+      .every(({ query }) => query.includes(names[0]) && !query.includes(other)));
     const graph = JSON.parse(calls.find((call) => call.target.includes("/rpc/prototype_create_graph")).init.body);
     assert.equal(graph.p_nodes.find((node) => node.node_type === "Product").label, product);
     assert.ok(!graph.p_nodes.some((node) => node.node_type === "Ingredient" && node.label === other));

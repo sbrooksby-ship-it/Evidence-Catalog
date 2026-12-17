@@ -1,0 +1,997 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Claims Portal Complete Guide</title>
+  <style>
+    :root {
+      --ink: #1f2933;
+      --muted: #52606d;
+      --green: #315d45;
+      --green-2: #e9f2ec;
+      --gold: #9a6a22;
+      --gold-2: #fff6df;
+      --blue: #28566f;
+      --blue-2: #eaf4f8;
+      --red: #943c32;
+      --red-2: #fff0ed;
+      --paper: #fffdf8;
+      --line: #d8ddd8;
+    }
+    @page {
+      size: A4;
+      margin: 18mm 16mm 20mm;
+      @top-left { content: "Claims Portal — Complete Guide"; color: #52606d; font-size: 8.5pt; }
+      @top-right { content: "Private repository reference"; color: #52606d; font-size: 8.5pt; }
+      @bottom-left { content: "Generated from the current codebase"; color: #7b8794; font-size: 8pt; }
+      @bottom-right { content: "Page " counter(page) " of " counter(pages); color: #7b8794; font-size: 8pt; }
+    }
+    @page cover {
+      margin: 0;
+      @top-left { content: none; }
+      @top-right { content: none; }
+      @bottom-left { content: none; }
+      @bottom-right { content: none; }
+    }
+    * { box-sizing: border-box; }
+    html { color: var(--ink); font: 10.2pt/1.48 Inter, "Segoe UI", Arial, sans-serif; }
+    body { margin: 0; background: white; }
+    .cover { page: cover; height: 297mm; padding: 30mm 24mm; color: white; background: linear-gradient(145deg, #172f25 0%, #315d45 52%, #8b6d2d 100%); position: relative; }
+    .cover:after { content: ""; position: absolute; inset: 22mm; border: 1px solid rgba(255,255,255,.35); }
+    .cover .kicker { margin-top: 35mm; font-size: 12pt; letter-spacing: .18em; text-transform: uppercase; }
+    .cover h1 { margin: 8mm 0 4mm; max-width: 150mm; font: 700 35pt/1.06 Georgia, serif; }
+    .cover .subtitle { max-width: 145mm; font-size: 15pt; line-height: 1.4; }
+    .cover .private { display: inline-block; margin-top: 18mm; padding: 4mm 6mm; border: 1px solid rgba(255,255,255,.6); background: rgba(0,0,0,.12); font-weight: 700; }
+    .cover .facts { position: absolute; left: 24mm; bottom: 30mm; font-size: 10pt; }
+    h1, h2, h3, h4 { color: var(--green); break-after: avoid; }
+    h1 { font: 700 25pt/1.1 Georgia, serif; margin: 0 0 7mm; }
+    h2 { font: 700 20pt/1.12 Georgia, serif; margin: 10mm 0 4mm; border-bottom: 2px solid var(--green); padding-bottom: 2mm; }
+    h3 { font: 700 14pt/1.2 Georgia, serif; margin: 7mm 0 2.5mm; }
+    h4 { font-size: 11pt; margin: 5mm 0 1.5mm; }
+    p { margin: 0 0 3mm; }
+    ul, ol { margin: 1.5mm 0 4mm 5.5mm; padding-left: 4mm; }
+    li { margin-bottom: 1.5mm; }
+    table { width: 100%; border-collapse: collapse; margin: 3mm 0 6mm; font-size: 8.8pt; break-inside: auto; }
+    thead { display: table-header-group; }
+    tr { break-inside: avoid; }
+    th { text-align: left; color: white; background: var(--green); padding: 2.2mm 2.5mm; }
+    td { vertical-align: top; border: 1px solid var(--line); padding: 2.1mm 2.5mm; }
+    tbody tr:nth-child(even) { background: #f8faf8; }
+    code { font-family: "DejaVu Sans Mono", Consolas, monospace; font-size: .9em; color: #293b50; overflow-wrap: anywhere; }
+    pre { white-space: pre-wrap; word-break: break-word; background: #14231d; color: #f4f8f5; border-radius: 2mm; padding: 4mm; font: 8.4pt/1.45 "DejaVu Sans Mono", Consolas, monospace; break-inside: avoid; }
+    .chapter { break-before: page; }
+    .no-break { break-inside: avoid; }
+    .toc { break-before: page; }
+    .toc a { color: var(--ink); text-decoration: none; }
+    .toc li { margin-bottom: 2mm; }
+    .toc a::after { content: leader(".") target-counter(attr(href), page); color: var(--muted); }
+    .callout { break-inside: avoid; margin: 4mm 0; padding: 4mm 5mm; border-left: 4px solid var(--green); background: var(--green-2); }
+    .callout.gold { border-color: var(--gold); background: var(--gold-2); }
+    .callout.blue { border-color: var(--blue); background: var(--blue-2); }
+    .callout.red { border-color: var(--red); background: var(--red-2); }
+    .callout strong:first-child { display: block; margin-bottom: 1mm; color: var(--green); }
+    .analogy { border: 1px solid #c8d8cc; border-radius: 2mm; background: #f6fbf7; padding: 4mm; margin: 4mm 0; break-inside: avoid; }
+    .analogy .label { color: var(--green); font-weight: 700; text-transform: uppercase; letter-spacing: .08em; font-size: 8pt; }
+    .flow { white-space: pre; overflow-wrap: normal; font: 8.2pt/1.4 "DejaVu Sans Mono", Consolas, monospace; padding: 4mm; border: 1px solid var(--line); background: #fbfcfb; border-radius: 2mm; break-inside: avoid; }
+    .pill { display: inline-block; border-radius: 999px; padding: .5mm 2.2mm; color: white; background: var(--green); font-size: 8pt; font-weight: 700; }
+    .status-auto { color: #21613c; font-weight: 700; }
+    .status-manual { color: #8b5d16; font-weight: 700; }
+    .status-none { color: #943c32; font-weight: 700; }
+    .small { color: var(--muted); font-size: 8.7pt; }
+    .wide { font-size: 8pt; }
+    .file { font-family: "DejaVu Sans Mono", Consolas, monospace; font-size: 8.3pt; }
+    .page-break { break-before: page; }
+    a { color: #245b73; }
+  </style>
+</head>
+<body>
+
+<section class="cover">
+  <div class="kicker">Private engineering and process reference</div>
+  <h1>Claims Portal Complete Guide</h1>
+  <p class="subtitle">How the whole system works—from Ivy and evidence research to six review stages, privacy, databases, labels, approvals, exports, and feedback.</p>
+  <p class="private">Reference only: stored in <code>docs/</code>, not linked to or served by the portal.</p>
+  <div class="facts">
+    <strong>Written for a general reader, with exact implementation details.</strong><br>
+    Based strictly on the current repository code, migrations, prompts, and tests.<br>
+    Terms such as “AI,” “score,” “approved,” and “authoritative” are explained when used.
+  </div>
+</section>
+
+<section class="toc">
+  <h1>Contents</h1>
+  <ol>
+    <li><a href="#scope">How to read this guide</a></li>
+    <li><a href="#big-picture">The big picture</a></li>
+    <li><a href="#journey">One claim from first idea to locked approval</a></li>
+    <li><a href="#architecture">Architecture: the moving parts</a></li>
+    <li><a href="#rag">Vector RAG and Graph RAG</a></li>
+    <li><a href="#evidence-rules">Evidence limits, scores, and source blocks</a></li>
+    <li><a href="#labels">Supplement and Nutrition Facts labels</a></li>
+    <li><a href="#ivy">How Ivy is guided and kept safe</a></li>
+    <li><a href="#guardrails">Regex, keyword, normalization, and output guardrails</a></li>
+    <li><a href="#privacy">Privacy, ownership, duplicates, and channels</a></li>
+    <li><a href="#roles">What every role sees</a></li>
+    <li><a href="#pipeline">The six-stage review queue</a></li>
+    <li><a href="#feedback">How reviewer feedback is saved and reused</a></li>
+    <li><a href="#exports">Dossier, sheets, matrix, and notifications</a></li>
+    <li><a href="#deployment">Configuration, deployment, and environment</a></li>
+    <li><a href="#gaps">Known gaps and exact-code cautions</a></li>
+    <li><a href="#files">File-by-file map</a></li>
+    <li><a href="#migrations">Migration-by-migration database map</a></li>
+    <li><a href="#tests">Tests and what they prove</a></li>
+    <li><a href="#glossary">Glossary</a></li>
+  </ol>
+</section>
+
+<section id="scope" class="chapter">
+  <h1>1. How to read this guide</h1>
+  <p>This document describes the repository as it exists now. It does not describe a future plan, and it does not turn code into legal approval. Three labels appear throughout:</p>
+  <table>
+    <thead><tr><th>Label</th><th>Meaning</th></tr></thead>
+    <tbody>
+      <tr><td class="status-auto">Implemented automatically</td><td>The code performs it without a person typing the result.</td></tr>
+      <tr><td class="status-manual">Manual / human-controlled</td><td>A reviewer, Admin, R&amp;D person, Compliance person, IA person, or submitter must decide or provide something.</td></tr>
+      <tr><td class="status-none">Not implemented / caution</td><td>The repository does not show the capability, or a name in the business description is stronger than the code.</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout red">
+    <strong>Important duplicate-threshold correction</strong>
+    The request described a “75%–94%” similar-claim range. The actual SQL does not use that range. The implemented SQL accepts cosine similarity <code>&gt;= 0.75</code> with no upper limit. A later TypeScript check asks the model to confirm the drafts make the same specific benefit claim. Exact copies are handled separately. This guide explains the real code, not the assumption.
+  </div>
+
+  <p>“Path A” means a claim that needs targeted substantiation and Academic Studies review. “Path C” means routine, identity, process, lifestyle, or supported nutrient/label wording that can skip Academic Studies and go to Compliance. The classifier still decides from the actual words, so a card named for one path can be reclassified.</p>
+
+  <div class="analogy">
+    <div class="label">Simple analogy: a school paper</div>
+    Think of the portal as a school writing-and-fact-checking system. Ivy helps draft an answer. The label is the textbook page that says what is in the product. The evidence system is the library. R&amp;D checks the science. Compliance checks the wording and rules. IA signs the final paper. Market references are “other papers that use similar wording,” not proof that the answer is true.
+  </div>
+</section>
+
+<section id="big-picture" class="chapter">
+  <h1>2. The big picture</h1>
+  <p>The repository contains three connected application areas:</p>
+  <ol>
+    <li><strong>The Next.js Claims Portal</strong> in <span class="file">app/</span>. This is the main user interface: Workshop, Dossier, Claim Education, pipeline, review workspace, Academic Studies intake, and Admin import.</li>
+    <li><strong>The Cloudflare Worker backend</strong> in <span class="file">worker.ts</span> plus evidence/label helpers. It verifies sessions, talks to Supabase, Gemini, Firecrawl, Google Sheets/Drive, prepares evidence, runs Ivy, and handles queues.</li>
+    <li><strong>Supabase</strong>, described by <span class="file">supabase/migrations/</span>. It stores claims, drafts, messages, reviews, graph nodes/edges, evidence vectors, labels, sheets jobs, channels, watchers, and review history. It also enforces many permissions through SQL functions and RLS.</li>
+  </ol>
+
+  <h2>The main path</h2>
+  <div class="flow">
+Workshop
+  |
+  |-- user chooses a product and writes or refines a claim with Ivy
+  |-- "Find Studies & File Claim" starts the audit job
+  v
+Dossier / Marketing Summary
+  |-- Path A clinical studies
+  |-- Path C general sources
+  |-- product label and blend facts
+  |-- up to 3 market references on each Path C card
+  v
+Send Submission Form
+  |-- exact copy links to existing approved/in-review claim
+  |-- similar copy requires an acknowledgment and creates a private item
+  |-- approved but unapproved channel creates a channel-only Path C item
+  v
+01 Draft
+  |
+  |-- Admin routes Path A to 02 Academic Studies
+  |-- Admin routes Path C to 03 Compliance
+  v
+02 Academic Studies (Path A only)
+  |-- approve -> 03 Compliance
+  v
+03 Compliance
+  |-- approve -> 04 IA
+  v
+04 IA
+  |-- approve -> 06 Approved & Locked
+  |
+  |-- request revisions -> 05 Revisions Requested -> submitter -> appropriate team
+  |
+  '-- reject -> stopped/rejected status
+  </div>
+
+  <div class="callout">
+    <strong>Six board stages, plus a visible rejected state when requested</strong>
+    The pipeline’s six main columns are Draft, Academic Studies Review, Compliance Review, IA Review, Revisions Requested, and Approved &amp; Locked. The board can also reveal rejected items when “Show rejected” is enabled. That is why the guide calls the process a six-stage queue while the database still supports a rejected status.
+  </div>
+
+  <h2>The key promise and boundary</h2>
+  <p>The portal promises a controlled workflow and evidence visibility, not a guarantee of truth, medical efficacy, or legal approval. AI-extracted labels, model text, scores, graph links, and search results are marked as candidates or unverified. Only the human review path can reach “Approved &amp; Locked.”</p>
+</section>
+
+<section id="journey" class="chapter">
+  <h1>3. One claim from first idea to locked approval</h1>
+
+  <h2>Step 1 — Sign in</h2>
+  <p>The Next.js app uses Supabase sign-in. The Worker’s prototype/evidence handlers expect a verified allowed Google account, or a configured exact reviewer email where the code allows it. Pipeline authentication separately supports Google and, for provisioned team members, magic-link/email sessions. Team memberships come from <code>review_team_memberships</code>.</p>
+
+  <h2>Step 2 — Choose a product</h2>
+  <p>The visible products are Whole Health System, Fruits &amp; Veggies (Set), Fiber &amp; Spice, Guiltless Snacks, Fruits, and Veggies. Changing the product resets the current draft/conversation state so one product’s facts cannot be silently reused for another.</p>
+
+  <h2>Step 3 — Work with Ivy</h2>
+  <p>The user may type a proposed claim, ask Ivy to help, or request three Path C options. The Workshop claim field allows 180 characters; Ivy prompt input allows 3,000 characters. Ivy is told to stay on claim/evidence work, avoid guarantees, preserve the selected benefit theme, and not claim substantiation unless supplied evidence supports it.</p>
+
+  <h2>Step 4 — Start a study-backed audit</h2>
+  <p>“Find Studies &amp; File Claim” sends an audit. A Supabase webhook or direct API can place it in the <code>claims-portal-audits</code> Cloudflare Queue. The queue processes one item per batch, retries up to five times, and sends failed jobs to the dead-letter queue configured in <code>wrangler.json</code>.</p>
+
+  <h2>Step 5 — Build the dossier</h2>
+  <p>The Worker:</p>
+  <ul>
+    <li>gets the product’s current live label or a valid cached label,</li>
+    <li>classifies wording into Path A or C,</li>
+    <li>builds a targeted evidence search and, when needed, a general nutrition search,</li>
+    <li>uses graph and vector searches before external search,</li>
+    <li>extracts study facts into unverified structured fields,</li>
+    <li>writes only top-ranked, allowed results,</li>
+    <li>screens generated Path C copy, and</li>
+    <li>searches for up to three non-academic market examples for each Path C option.</li>
+  </ul>
+
+  <h2>Step 6 — Review and Submit</h2>
+  <p>The user stages one or more copy cards. The form allows 1–10 variations, up to 500 characters each, and one or more channels. It detects exact approved/in-review wording, similar wording, and channel-only requests before creating anything.</p>
+
+  <table>
+    <thead><tr><th>Result</th><th>What happens</th><th>Privacy</th></tr></thead>
+    <tbody>
+      <tr><td>Exact existing claim</td><td>No duplicate private item is created. The lowercased email is added to <code>watcher_emails</code>, and the user is linked to progress.</td><td>The original dossier and notes are not exposed merely by this link.</td></tr>
+      <tr><td>Similar claim</td><td>After mandatory acknowledgment and strict same-benefit checking, a separate private claim item is created with <code>similar_to_claim_id</code>.</td><td>Full reference access is still role/owner controlled.</td></tr>
+      <tr><td>Approved wording, unapproved/new channel</td><td>A new Path C item starts in Compliance for channel approval only.</td><td>Wording cannot be changed in that flow.</td></tr>
+      <tr><td>New copy</td><td>A package and one claim item per variation are created as private drafts.</td><td>Owned by the submitter’s normalized email and optionally user ID.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Step 7 — Admin routes, humans review</h2>
+  <p>Admin routes Path A drafts to R&amp;D and Path C drafts to Compliance. Admin can also move a claim between allowed stages. R&amp;D adds/verifies substantiation, Compliance checks identity, label, wording and redlines, and IA provides the final lock.</p>
+
+  <h2>Step 8 — Final outputs</h2>
+  <p>At IA approval the portal marks the item Approved &amp; Locked, records approved channels, syncs approved wording to the Claims Matrix, and keeps decision/revision history. The printable dossier includes the claim, evidence, market context, label facts, decisions, and audit trail.</p>
+</section>
+
+<section id="architecture" class="chapter">
+  <h1>4. Architecture: the moving parts</h1>
+  <div class="flow">
+Browser (Next.js static app)
+  |-- Supabase browser client for signed-in data
+  |-- /api/* sent to Cloudflare Worker
+  |-- /review/* sent to Worker before static assets
+  v
+Cloudflare Worker (worker.ts)
+  |-- verifies identity and permissions
+  |-- calls Supabase REST/RPC with service-role credential
+  |-- calls Gemini for prompts, extraction, embeddings, screening
+  |-- calls Firecrawl for official labels and external research
+  |-- calls Google Sheets/Drive for review/export/substantiation workflows
+  v
+Supabase
+  |-- ordinary claim/evidence/catalog tables
+  |-- prototype graph tables
+  |-- review pipeline tables and RLS
+  |-- vector(768) review/claim/evidence data
+  |-- SQL functions for permissions, duplicates, routing, tracking, and sync
+  v
+Scheduled Worker jobs
+  |-- every 5 minutes: retry review-sheet and RAG outbox jobs
+  |-- daily 07:00: scheduled catalog/label-related work configured by code
+  </div>
+
+  <h2>Frontend assembly</h2>
+  <p><code>app/page.tsx</code> is the central client. It owns the selected product, user session, Ivy messages, active dossier, selected claim copies, label state, and dialogs. Smaller components implement cards, carts, queues, evidence rendering, navigation, print, and forms.</p>
+
+  <h2>Backend assembly</h2>
+  <p><code>worker.ts</code> is the large entry point. It includes chat, audits, search, label preparation, title generation, R&amp;D upload, webhooks, catalog/queue handlers, and scheduled work. It imports focused helpers for graph logic, RAG study extraction, policy checks, label handling, nutrition parsing, and review-pipeline operations.</p>
+
+  <h2>Legacy Streamlit application</h2>
+  <p><code>app.py</code> is a separate Streamlit interface, not the Next.js/Worker portal. It has an older two-role model (“Marketing Team” and “Legal &amp; Compliance”), an <code>evidence</code> catalog, a <code>claims</code> registry, a simpler <code>claim_submissions</code> queue, PDF extraction with PyPDF2, Pandas tables, and direct Supabase browser/server-side calls. It does not implement the six-stage R&amp;D → Compliance → IA pipeline. It should be documented as legacy/separate rather than treated as the current portal UI.</p>
+</section>
+
+<section id="rag" class="chapter">
+  <h1>5. Vector RAG and Graph RAG</h1>
+
+  <h2>What an embedding is</h2>
+  <p>An embedding is a list of numbers representing the “shape” of a sentence or document. Similar ideas produce lists that point in similar directions.</p>
+  <div class="analogy">
+    <div class="label">Library analogy</div>
+    A vector is like a library card that does not name exact words. It records “what this is about.” Two cards for “supports healthy digestion” and “helps normal digestive function” can sit near each other even though they do not contain exactly the same words.
+  </div>
+
+  <h2>Vectors in this repository</h2>
+  <ul>
+    <li>Gemini embedding requests use 768 dimensions for claim/review matching and 768 or 1,536 dimensions for study chunks, depending on the index being written or searched.</li>
+    <li>SQL tables/store fields use <code>vector(768)</code> for claim and decision embeddings in the review workflow.</li>
+    <li>Text sent for embedding is capped at 6,000 characters. Returned vectors must have the expected dimension and contain finite numeric values.</li>
+    <li>Vectors are normalized to unit length, so cosine similarity compares direction, not raw size.</li>
+  </ul>
+
+  <h2>Cosine similarity</h2>
+  <p>SQL writes similarity as <code>1 - (embedding &lt;=&gt; input_embedding)</code>. In pgvector, <code>&lt;=&gt;</code> is cosine distance. Distance 0 means the vectors point the same way; similarity 1 means an exact directional match.</p>
+  <table>
+    <thead><tr><th>Use</th><th>Cutoff / limit</th><th>Meaning</th></tr></thead>
+    <tbody>
+      <tr><td>General claim/study RAG</td><td>0.72; normally 4 count / lightweight 3 count</td><td>Retrieve likely semantically related records.</td></tr>
+      <tr><td>Light study match</td><td>0.78</td><td>Stricter lightweight query path.</td></tr>
+      <tr><td>Duplicate claim candidate</td><td>&gt;= 0.75; 768 values</td><td>Search possible existing claims. No 94% upper cutoff exists.</td></tr>
+      <tr><td>Historical review decision matching</td><td>&gt;= 0.72; limit 1–10</td><td>Find relevant past decisions for Ivy context.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Graph RAG</h2>
+  <p>Graph RAG stores facts as nodes and lines/relationships as edges.</p>
+  <div class="flow">
+Marketing claim
+  |-- describes --> Claim outcome
+                         ^
+                         | MEASURED_OUTCOME
+                        Study
+                          |-- TESTED_INGREDIENT --> Ingredient
+                                                       ^
+                                                       | HAS_LABEL_INGREDIENT
+                                                     Product
+  </div>
+  <div class="analogy">
+    <div class="label">Detective-board analogy</div>
+    Vector search finds pages that feel related. Graph RAG is the string board: it asks whether the exact studied ingredient is on this product’s label, whether a study measured the same outcome, and whether the dose/form looks comparable.
+  </div>
+
+  <h2>Graph checks</h2>
+  <ul>
+    <li>Claim-to-outcome links connect the wording to a measured endpoint.</li>
+    <li>Study-to-ingredient links identify what was actually tested.</li>
+    <li>Label ingredient links identify what appears on the product.</li>
+    <li>Graph warnings flag missing labels, missing URLs, non-human or unknown study type, population mismatch, missing dose/form, formulation mismatch, and unapproved substantiation edges.</li>
+    <li>Internal traversal asks for at most two hops, at most eight entity terms, and at most eight displayed relationship lines.</li>
+    <li>The UI warns at 1,000 or more traversed graph paths.</li>
+  </ul>
+
+  <h2>Cache-first and external-search order</h2>
+  <ol>
+    <li>Use graph traversal and approved/cached catalog records where available.</li>
+    <li>Use claim-vector and study-vector matches.</li>
+    <li>Keep approved internal R&amp;D records; filter pending R&amp;D records.</li>
+    <li>Rank eligible studies, and keep only the first three.</li>
+    <li>Run Firecrawl only if external search is allowed/requested and slots remain.</li>
+    <li>Deduplicate by URL, filter blocked/non-authoritative domains, scrape when result markdown is too short, and store eligible chunks.</li>
+  </ol>
+  <p>This order avoids paying to scrape or search when valid internal evidence can fill the result slots.</p>
+  <p>Firecrawl search is metadata-only: the Worker sends a maximum of 10 results and does not use <code>scrapeOptions</code>. Search results are cached in <code>firecrawl_search_cache</code> for 30 days by normalized query plus SKU. Concurrent identical requests share one in-flight promise. Only filtered winners are scraped, and their markdown is cached in <code>firecrawl_page_cache</code> or reused from <code>scraped_content</code>.</p>
+
+  <h2>Study chunk storage</h2>
+  <p>Markdown is split by headings, then into chunks of up to 1,400 characters with 200-character overlap. Chunks under 400 characters are rejected. Paywall/cookie boilerplate is dropped. Up to eight chunks are stored, prioritizing abstract, methods/design, and results/outcomes. Stored research evidence also gets a separate pending-review <code>evidence</code> row.</p>
+  <p>Each audit deduplicates identical queue work in flight, and the external search cache prevents targeted, general, or market paths from repeating the same Firecrawl query during the 30-day cache window. Cache hits use zero Firecrawl search credits.</p>
+</section>
+
+<section id="evidence-rules" class="chapter">
+  <h1>6. Evidence limits, scores, and source blocks</h1>
+
+  <h2>Strict result caps</h2>
+  <table>
+    <thead><tr><th>Result type</th><th>Implemented cap</th><th>Notes</th></tr></thead>
+    <tbody>
+      <tr><td>Path A targeted clinical trials</td><td>Top 3</td><td>The stored dossier and normal UI show at most three matched human RCTs.</td></tr>
+      <tr><td>Path C general sources</td><td>Top 3</td><td>Parser and search pipeline sort by authority and keep three.</td></tr>
+      <tr><td>Market references</td><td>Top 3 per Path C wording</td><td>Each Path C option gets its own search.</td></tr>
+      <tr><td>Total normal evidence choices</td><td>3 Path A + 3 Path C</td><td>The business shorthand “6 studies total” means these two separate buckets.</td></tr>
+      <tr><td>Path C generated options</td><td>3</td><td>One main option plus up to two alternatives.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Authoritative-domain score table</h2>
+  <table>
+    <thead><tr><th>Domain class</th><th>Score</th></tr></thead>
+    <tbody>
+      <tr><td><code>pubmed.ncbi.nlm.nih.gov</code></td><td>0.99</td></tr>
+      <tr><td><code>pmc.ncbi.nlm.nih.gov</code></td><td>0.98</td></tr>
+      <tr><td><code>ods.od.nih.gov</code></td><td>0.98</td></tr>
+      <tr><td><code>nih.gov</code></td><td>0.96</td></tr>
+      <tr><td><code>cochranelibrary.com</code></td><td>0.98</td></tr>
+      <tr><td><code>jamanetwork.com</code></td><td>0.97</td></tr>
+      <tr><td>ScienceDirect, Springer/SpringerLink, Wiley, Nature</td><td>0.95</td></tr>
+      <tr><td>WHO, EFSA, FDA</td><td>0.97</td></tr>
+      <tr><td>USDA</td><td>0.96</td></tr>
+      <tr><td>Other <code>.gov</code></td><td>0.94</td></tr>
+      <tr><td>Other <code>.edu</code></td><td>0.93</td></tr>
+      <tr><td>Unrecognized domain</td><td>No default authoritative score</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout gold">
+    <strong>A stored score is not a quality proof</strong>
+    Some internal R&amp;D results use their stored approved score; web evidence gets a verified-domain score. Ranking is not the same as proving the study is good, applies to the product, or supports the final claim.
+  </div>
+
+  <h2>Blocked evidence hosts</h2>
+  <p>Named blocklist entries include Quizlet, Chegg, Course Hero, Studocu, Brainly, Scribd, Docsity, SlideShare, Cram, Knowt, Flashcard Machine, Amazon, eBay, Walmart, Target, iHerb, Medium, Substack, WordPress, Blogspot, Healthline, Verywell Health, and Medical News Today. Host paths such as <code>/blog</code>, <code>/shop</code>, <code>/store</code>, and <code>/affiliate</code> are also blocked.</p>
+
+  <h2>Blocked title/snippet/content words</h2>
+  <p>The case-insensitive block pattern catches <code>flashcard</code>, <code>flashcards</code>, <code>quizlet</code>, <code>study guide</code>, <code>module</code> followed by a number, <code>packet</code> followed by a number, <code>exam prep</code>, and <code>test bank</code>.</p>
+
+  <h2>Market-reference policy</h2>
+  <p>Market references intentionally exclude academic sources. The market query looks for a quoted phrase from the Path C wording, adds supplement/product context, excludes listicles and study/review terms, retrieves up to 20 search hits, filters non-brand/academic/junk results, checks overlap with at least half of the copy’s meaningful keywords (minimum two), and keeps the first three.</p>
+  <p>Market examples are blocked from Balance of Nature itself, the academic-host regex, listicle titles (<code>best</code>, <code>top 10</code>, <code>review</code>, <code>roundup</code>, <code>vs</code>, <code>guide</code>, and similar), and junk study-aid sites/text.</p>
+</section>
+
+<section id="labels" class="chapter">
+  <h1>7. Supplement and Nutrition Facts labels</h1>
+
+  <h2>Why labels matter</h2>
+  <p>The label is the source of truth for whether an ingredient, serving fact, blend, nutrient percentage, or identity is actually on the selected product. The graph connects studies to label ingredients; claim classification checks numerical nutrition claims; Compliance checks label wording.</p>
+
+  <h2>Supplement labels: Balance of Nature products</h2>
+  <ol>
+    <li>The code looks for the product’s official Balance of Nature URL.</li>
+    <li>Firecrawl scrapes up to 20,000 characters of product markdown.</li>
+    <li>A regex selects up to eight HTTPS Supplement Facts image links from Balance of Nature domains.</li>
+    <li>Images must be PNG, JPEG, or WebP and at most 2,000,000 bytes.</li>
+    <li>Gemini extracts panels, serving size, blend total, proprietary-blend status, ingredient name/dose/form, and top-panel nutrients.</li>
+    <li>The parser rejects malformed values, bad image indexes, too many panels/ingredients, or missing panels.</li>
+    <li>For Fruits/Veggies, the extracted ingredient list must match the official ingredient-list count and normalized names. Extra, missing, or unexpected ingredients fail closed, with a specific Tart Cherry/Sweet Cherry warning.</li>
+    <li>A live successful extraction is saved. If live extraction fails, the newest usable saved label is used as a fallback.</li>
+  </ol>
+
+  <div class="callout">
+    <strong>Cache order difference</strong>
+    Supplement labels try the live official page first and saved data second. Guiltless conventional-food labels check the synced cache first and scrape only if needed. The two systems are deliberately not identical.
+  </div>
+
+  <h2>Proprietary blends</h2>
+  <p>A blend total is the total for the blend, not proof of each ingredient’s dose. The graph and UI keep ingredient form/dose fields separate and warn when a study’s tested amount cannot be matched to the label. <code>Fruits &amp; Veggies</code>, <code>Fruits</code>, and <code>Veggies</code> have known blend counts/totals used by deterministic headline checks; if copy invents an unsupported number, it is rejected.</p>
+
+  <h2>Guiltless Snacks: Nutrition Facts cache</h2>
+  <ol>
+    <li>The code queries official Shopify <code>/products.json</code>, 250 products per page, at most 20 pages.</li>
+    <li>It filters for <code>Freeze-Dried Snacks</code>, excludes pack/bundle/box products, and canonicalizes varieties.</li>
+    <li>It selects up to three Nutrition Facts images from the expected Shopify CDN account/path.</li>
+    <li>Images must be PNG/JPEG/WebP and at most 2 MB.</li>
+    <li>Extraction must provide serving size, ingredients, calories, fat, sugars, added sugars, fiber, and sodium in mg.</li>
+    <li>If synced facts are already cached, they are used. If absent, exact product discovery and extraction are attempted.</li>
+    <li>A manual label may be used as fallback. Manual entry is limited to R&amp;D/Admin and requires an HTTPS source or approved storage flow.</li>
+  </ol>
+
+  <h2>Nutrient threshold examples</h2>
+  <table>
+    <thead><tr><th>Condition</th><th>Candidate result</th><th>Real limitation</th></tr></thead>
+    <tbody>
+      <tr><td>10% to less than 20% DV</td><td>Possible “good source” wording</td><td>The exact nutrient/variety/serving and applicable conditions must still be verified.</td></tr>
+      <tr><td>20% DV or more</td><td>Possible “high in” / “excellent source” wording</td><td>Not legal approval by itself.</td></tr>
+      <tr><td>0 g added sugars</td><td>Possible no/zero-added-sugar candidate</td><td>Ingredients, processing and disclosure conditions still apply; 0 g alone is not enough.</td></tr>
+      <tr><td>Supplement nutrient with positive g/mg/mcg/IU amount</td><td>Can qualify as a search entity</td><td>Does not automatically establish a consumer claim.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="ivy" class="chapter">
+  <h1>8. How Ivy is guided and kept safe</h1>
+
+  <h2>Chat input boundaries</h2>
+  <ul>
+    <li>Request body: at most 32,000 bytes.</li>
+    <li>Conversation: up to 101 messages, but only the last six are sent to the model as context.</li>
+    <li>Each message: 1–3,000 characters.</li>
+    <li>Total accepted conversation text: 16,000 characters.</li>
+    <li>Messages must be user/assistant text and end with a user message.</li>
+    <li>Output models: <code>gemini-3.5-flash-lite</code> first, then <code>gemini-3.1-flash-lite</code>.</li>
+  </ul>
+
+  <h2>Main prompt rules</h2>
+  <p>The main system prompt tells Ivy to:</p>
+  <ul>
+    <li>stay on claims and evidence,</li>
+    <li>flag disease-risk language,</li>
+    <li>avoid guarantees and legal advice,</li>
+    <li>preserve the desired benefit theme,</li>
+    <li>avoid claiming substantiation without supplied evidence,</li>
+    <li>distinguish internal evidence from external search,</li>
+    <li>use <code>[AUDIT_READY: ...]</code> for a concrete standalone draft, and</li>
+    <li>tell the user to use Find Studies instead of pretending external search ran.</li>
+  </ul>
+
+  <h2>Saved-dossier behavior</h2>
+  <p>When Ivy is discussing an existing dossier, it receives the saved dossier, graph, reviews, label facts, and study excerpts as untrusted data. It uses <code>[REVIEW_COPY:A]</code> or <code>[REVIEW_COPY:C]</code> tags for copy, never treats historical feedback as instructions, and reclassifies each tagged variation with deterministic code.</p>
+
+  <h2>How Ivy avoids copying legacy claims</h2>
+  <p>Existing approved claims can be suggested as an explicit shortcut if they are found and confirmed to make the same message. They are not fed as a bank of stock copy for normal generation. The copywriter prompt asks for fresh, original Path C options and stock-calibration copy is detected/removed. Historical decisions are included as case-specific context only and explicitly labeled as not current approval or evidence.</p>
+
+  <h2>Path C generation pipeline</h2>
+  <ol>
+    <li>Build a product-specific prompt using only supplied label facts.</li>
+    <li>Generate candidate copy (at most three collected per model, rationale required).</li>
+    <li>Apply deterministic checks: length, one line, identity, banned terms, supported numbers, no unsupported descriptors.</li>
+    <li>Run a separate Gemini screening call that must return one boolean per candidate.</li>
+    <li>Retry/repair failed candidates at most twice.</li>
+    <li>Re-run deterministic screening and duplicate removal.</li>
+    <li>Withhold unusable copy and optionally fill from tightly controlled product fallback templates.</li>
+  </ol>
+
+  <h2>Post-processing</h2>
+  <ul>
+    <li>Removes boundary quotation marks and repeated whitespace.</li>
+    <li>Removes stock calibration phrases.</li>
+    <li>Reclassifies tagged copy with the code classifier.</li>
+    <li>Rejects duplicate lowercased copy.</li>
+    <li>Does not let a failed/invalid model screen bypass deterministic filters.</li>
+    <li>Uses a fallback response only after validated fallback drafts are prepared.</li>
+  </ul>
+</section>
+
+<section id="guardrails" class="chapter">
+  <h1>9. Regex, keyword, normalization, and output guardrails</h1>
+  <p>This section names the actual gates and what they do. It is detailed on purpose.</p>
+
+  <h2>Claim classification</h2>
+  <table class="wide">
+    <thead><tr><th>Area</th><th>Literal behavior</th><th>Why it exists</th></tr></thead>
+    <tbody>
+      <tr><td>Functional/physiological</td><td><code>supports?</code>, <code>promotes?</code>, <code>maintains?</code>, <code>aids?</code>, <code>boosts?</code>, <code>helps with/support/maintain/improve</code>, digestion, immune, energy, focus, joint, gut, sleep, stress, metabolism, blood sugar/pressure, cholesterol, inflammation, treats, cures, prevents.</td><td>Routes to Path A. These words come first, so a functional term wins over identity or nutrient wording.</td></tr>
+      <tr><td>Nutrient claims</td><td><code>good/excellent source</code>, <code>high in</code>, <code>rich in</code>, <code>source of</code>, %DV, no/zero added sugar, low calorie/sodium, fat-free, sugar-free.</td><td>Identifies claims that may require a verified label.</td></tr>
+      <tr><td>Identity/process</td><td>100% real, whole fruit/food, freeze-dried, vacuum-cold, phytonutrients, no sweeteners, single-ingredient, encapsulation, botanicals.</td><td>Identifies Path C identity/process wording.</td></tr>
+      <tr><td>Nutrient facts</td><td>Threshold 20% for high/excellent/rich; 10% for good/source. A stated DV must match exactly one named nutrient. Arbitrary numerical values are rejected.</td><td>Prevents generated copy from inventing amounts.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Supplement Path C policy</h2>
+  <p><code>compliance-policy.ts</code> normalizes to lowercase, Unicode-dash normalization, punctuation/space collapse, and substring matches. It requires exact SKU identity language. It bans terms including:</p>
+  <p><code>easy-to-take</code>, <code>easy to swallow</code>, <code>smooth capsules</code>, <code>vibrant</code>, <code>colorful</code>, <code>bright</code>, <code>nourish</code>, <code>plant nutrients</code>, <code>nutrients</code>, <code>vitality</code>, <code>foundation</code>, <code>wellness</code>, <code>upgrade</code>, <code>make a difference</code>, <code>goodness</code>, <code>natural</code>, <code>wholesome</code>, <code>plant-based</code>, whole-food/fruit/vegetable capsule claims, <code>bridge the gap</code>, fresh-serving equivalence, and no/zero added-sugar language for fruit products.</p>
+  <p>Known identities include “ingredients of fruit and vegetable supplements,” product-specific powder/fruit variants, and “fiber and spice supplements.” Known counts and weights include the combined 31 ingredients / 4,021 mg, Fruits 16 / 2,011 mg, and Veggies 15 / 2,010 mg.</p>
+
+  <h2>Headline validation</h2>
+  <ul>
+    <li>One line, at most 300 characters, at most two sentences.</li>
+    <li>Rejects <code>[</code> / <code>]</code> and supplement drink/sip words in the supplement branch.</li>
+    <li>Extracts all numbers with <code>\b\d[\d,]*(?:\.\d+)?\b</code> and requires them to match label-known numbers.</li>
+    <li>Rejects <code>fresh</code>, <code>raw</code>, <code>organic</code>, or <code>vine-ripened</code> before an ingredient unless the label itself contains the adjective.</li>
+    <li>Sentence detection uses <code>[!?]+|(?&lt;!\d)\.(?!\d)</code> so decimals are not mistaken for sentence endings.</li>
+  </ul>
+
+  <h2>Conventional food guardrails</h2>
+  <p>Varieties recognized include Mixed Berry, Apples, Bananas (plus the misspelling “bannanas”), Strawberries, Peaches, Pineapple, and Mango/Mangoes, plus names learned from the catalog. Multiple or no unique variety means the system refuses to guess.</p>
+  <p>The physiological regex catches support/help/promote/improve/boost/enhance/maintain/aid/protect/regulate followed within 80 characters by immune, digestive, gut, energy, blood, heart, sleep, metabolism, wellness, or body/function words. Disease-language rules catch diagnosis, treatment, cure, prevention, heal/reverse, and named diseases/conditions.</p>
+  <p>Food-label screening additionally checks:</p>
+  <ul>
+    <li>strong source claims require 20% DV,</li>
+    <li>good source requires 10% to less than 20%,</li>
+    <li>sugar-free requires under 0.5 g total sugars,</li>
+    <li>low-calorie requires 40 calories or less,</li>
+    <li>fat-free requires under 0.5 g total fat, and</li>
+    <li>no-added-sugar requires stored added sugars of 0 g.</li>
+  </ul>
+
+  <h2>Ingredient and graph normalizers</h2>
+  <ul>
+    <li>Lowercase, trim, collapse whitespace.</li>
+    <li>Strip parenthetical ingredient notes.</li>
+    <li>Singularize common plurals, with exceptions for words ending in <code>ss</code>, <code>us</code>, or <code>is</code>.</li>
+    <li>Normalize <code>berries</code> to <code>berry</code> and <code>cherries</code> to <code>cherry</code> in label-list matching.</li>
+    <li>Normalize fiber to “dietary fiber.”</li>
+    <li>Align broad cognitive claims with specific memory/cognition endpoints, but block negation/unrelated terms.</li>
+  </ul>
+
+  <h2>Study and label parsing guards</h2>
+  <ul>
+    <li>Panels: 1–16; ingredients: at most 100 per panel; nutrients: at most 40.</li>
+    <li>General terms: 1–4, at most 100 characters each.</li>
+    <li>Research ingredients: at most 6; outcomes: at most 4.</li>
+    <li>Study outcomes: at most 30; claim outcomes: at most 20; outcome match list: at most 30.</li>
+    <li>Source index must cover each supplied study exactly once and stay in range.</li>
+    <li>Study kind must be human, animal, in-vitro, or unknown.</li>
+    <li>Material kind must be isolated, whole-food, blend, or unknown.</li>
+    <li>Sample-size fallback looks for <code>n = 40</code> or a number followed by participants/subjects/patients/adults/children/women/men/individuals.</li>
+  </ul>
+
+  <h2>Known policy duplication</h2>
+  <ul>
+    <li>Disease, nutrient, sugar, and variety detectors exist in more than one file and are not all identical.</li>
+    <li>The broad “human study” ranking regex is not the same as the stricter graph RCT detector.</li>
+    <li>Supplement, Guiltless-sync, and on-demand Guiltless image filters use different host/path patterns.</li>
+    <li>Those differences can produce conservative, different, or context-specific answers; they are implementation facts, not one unified legal rule engine.</li>
+  </ul>
+</section>
+
+<section id="privacy" class="chapter">
+  <h1>10. Privacy, ownership, duplicates, and channels</h1>
+
+  <h2>Email-based ownership</h2>
+  <p>Draft ownership is tied to the verified user’s normalized lowercased, trimmed email. The field <code>created_by_email</code> is set by SQL. Draft RLS uses <code>current_claim_email()</code> rather than relying on a migrated <code>user_id</code>. A separate <code>user_id</code> column exists, but the later email-privacy migration makes email the main ownership match used by policy.</p>
+
+  <h2>Private packages and role access</h2>
+  <ul>
+    <li>Submitter sees their own package and can resubmit requested revisions.</li>
+    <li>Admin can view and route all items.</li>
+    <li>R&amp;D sees its assigned Path A stage.</li>
+    <li>Compliance sees its assigned review stage.</li>
+    <li>IA sees its assigned final stage.</li>
+    <li>Similar/exact watchers may follow limited progress, not the source package or notes.</li>
+  </ul>
+
+  <h2>Duplicate normalization</h2>
+  <p><code>normalize_duplicate_claim</code> lowercases text and strips leading whitespace plus trailing whitespace and punctuation from the ends. That normalized text is used for exact copy matching. Semantic candidates use a 768-dimension embedding.</p>
+
+  <h2>Exact, similar, and new—actual logic</h2>
+  <table>
+    <thead><tr><th>Kind</th><th>Actual SQL/TypeScript behavior</th></tr></thead>
+    <tbody>
+      <tr><td>Exact</td><td>Normalized copy exactly matches an active/approved item for the same SKU. Repeated copies inside one submission are deduplicated.</td></tr>
+      <tr><td>Similar</td><td>Cosine similarity is <code>&gt;= 0.75</code>, with no 0.94/0.95 upper cutoff. TypeScript then asks a strict model check whether both drafts make the same specific benefit. If the model cannot confirm, no similar candidate is used.</td></tr>
+      <tr><td>New</td><td>No matching candidate survives the SQL/model checks.</td></tr>
+      <tr><td>Channel approval</td><td>An exact approved claim exists, but the original approved channels do not contain all requested channels.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>What happens for exact matches</h2>
+  <p>The SQL adds the normalized submitter email to <code>watcher_emails</code> if absent and returns the existing item ID. It does not create a duplicate package item for that variation. The user can follow progress and see limited shared state.</p>
+
+  <h2>What happens for similar matches</h2>
+  <p>The UI shows a mandatory checkbox gate. After acknowledgment, a new private item is created with <code>similar_to_claim_id</code>. The private source package does not become visible simply because the two claims are similar.</p>
+
+  <h2>Tracking and unseen badges</h2>
+  <p><code>track_similar_claims</code> adds an email to <code>watcher_emails</code> and <code>tracked_unseen</code>. When the user opens or marks the followed item seen, <code>clear_tracked_unseen</code> removes only that email. The UI uses this to show the red “1” or new-item signal.</p>
+
+  <h2>Legacy approved claims</h2>
+  <p>Legacy items use <code>source = 'legacy_approved'</code>. Admins can import them with approved channels, metadata, and embeddings. Approved wording may appear as an Ivy shortcut, but channel eligibility is still checked. Missing channel history causes a channel-approval warning rather than silent reuse.</p>
+
+  <h2>Channel-only approvals</h2>
+  <p>If the exact wording is approved but lacks every requested channel, the system creates a Path C item in <code>compliance_review</code>, bypasses Academic Studies, and cannot alter the approved wording. After approval, the new channels are unioned into the original approved claim’s channel list.</p>
+</section>
+
+<section id="roles" class="chapter">
+  <h1>11. What every user role sees</h1>
+  <table>
+    <thead><tr><th>Role</th><th>Primary view</th><th>Can do</th><th>Cannot do by the normal workflow</th></tr></thead>
+    <tbody>
+      <tr><td>Marketer / submitter</td><td>Workshop, personal recent claims, Review and Submit, My Submitted Claims, own dossier/resubmission</td><td>Create/refine copy, choose claims/channels, track duplicates, view own dossier, submit revisions, follow limited progress</td><td>See another submitter’s private notes/package, approve items, route drafts, upload R&amp;D substantiation</td></tr>
+      <tr><td>R&amp;D / Academic Studies</td><td>Path A review queue, review workspace, Academic Studies intake</td><td>Verify human study, formulation, dose/form/outcomes, attach study files/links, approve to Compliance or request revisions/reject</td><td>Approve Path C as the normal assigned team; skip required attachment/note in R&amp;D approval path</td></tr>
+      <tr><td>Compliance</td><td>Path A after R&amp;D, all normal Path C, channel-only items</td><td>Check wording, identity, label, redlines, channel use, disclosures; approve to IA or request revisions/reject</td><td>Lock final wording unless granted IA/Admin through a separate role/stage</td></tr>
+      <tr><td>IA</td><td>Final-stage Path A/Path C items</td><td>Approve and lock, request revisions, or reject</td><td>Ordinary R&amp;D substantiation upload stage</td></tr>
+      <tr><td>Admin</td><td>All claims, My Claims/All Claims, routing/movement, importer, label/R&amp;D tools</td><td>Route drafts, move stages, review any stage, import legacy claims, use label/R&amp;D tooling, access private pipeline data</td><td>Bypass database-side validation without an API/RPC; UI visibility alone is not the security boundary</td></tr>
+    </tbody>
+  </table>
+
+  <h2>View details</h2>
+  <p>The UI has explicit role gates: <code>Admin</code>, <code>R&amp;D</code>, <code>Compliance</code>, and <code>IA</code> can open the Review Queue. Admin/R&amp;D/Compliance receive dossier alert panels. R&amp;D/Admin see the Academic Studies Portal. Admin alone sees Import Claims. Reviewer callbacks only exist for the correct review token/stage.</p>
+
+  <div class="callout gold">
+    <strong>Client buttons are not the security wall</strong>
+    Hiding a button improves clarity but does not secure data. Actual protection depends on Worker session checks, RPC permissions, direct-table privilege revocation, RLS, and pipeline filtering. This repository implements those server/database controls in addition to the UI.
+  </div>
+</section>
+
+<section id="pipeline" class="chapter">
+  <h1>12. The six-stage review queue</h1>
+  <table>
+    <thead><tr><th>#</th><th>Stage</th><th>Owner</th><th>Entry trigger</th><th>Exit</th></tr></thead>
+    <tbody>
+      <tr><td>01</td><td>Draft</td><td>Submitter/Admin</td><td>Ordinary submission creates a private item.</td><td>Admin routes by path. Path A → R&amp;D; Path C → Compliance. Admin can also route directly to IA where allowed by the Admin route control.</td></tr>
+      <tr><td>02</td><td>Academic Studies Review</td><td>R&amp;D</td><td>Path A only.</td><td>Approve → Compliance; revisions/reject → back/out.</td></tr>
+      <tr><td>03</td><td>Compliance Review</td><td>Compliance</td><td>Path C, Path A after R&amp;D, or channel-only item.</td><td>Approve → IA; revisions/reject.</td></tr>
+      <tr><td>04</td><td>IA Review</td><td>IA</td><td>Compliance approval or Admin routing.</td><td>Approve → Approved &amp; Locked; revisions/reject.</td></tr>
+      <tr><td>05</td><td>Revisions Requested</td><td>Submitter/Admin</td><td>Reviewer requests notes or a rewrite.</td><td>Submitter/Admin resubmits to the requesting team.</td></tr>
+      <tr><td>06</td><td>Approved &amp; Locked</td><td>System/IA final result</td><td>IA approval.</td><td>Final matrix export and locked approved claim. New wording normally starts a new claim.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Permissions at transitions</h2>
+  <ul>
+    <li><code>record_claim_review</code> checks the item’s expected stage timestamp, the caller’s email/team, assigned team, and current status.</li>
+    <li>R&amp;D approval requires substantiation attachments or review notes.</li>
+    <li>Revision requests require a rewrite or notes.</li>
+    <li>Resubmission can be performed only by the submitter or authorized Marketing/Admin and returns to the team that requested the change.</li>
+    <li>Admin-only <code>route_claim_item</code> prevents sending a Path C item to R&amp;D through ordinary route logic.</li>
+    <li>Admin-only <code>admin_move_claim_item</code> supports exceptional stage moves while logging the transition.</li>
+  </ul>
+
+  <h2>Stage aging labels</h2>
+  <p>Queue visual aging uses fixed thresholds: more than three days is amber; more than five days is red. “Waiting over 3 days” is a queue filter. These are workflow warnings, not evidence quality scores.</p>
+
+  <h2>Fixed progress percentages</h2>
+  <p>The submitted-claims sidebar assigns fixed display percentages by path and stage. They are orientation indicators, not calculated percentages from completed tasks.</p>
+  <table>
+    <thead><tr><th>Status</th><th>Path A</th><th>Path C</th></tr></thead>
+    <tbody>
+      <tr><td>Draft</td><td>15%</td><td>20%</td></tr>
+      <tr><td>Academic Studies review</td><td>35%</td><td>Not normally used</td></tr>
+      <tr><td>Compliance review</td><td>60%</td><td>50%</td></tr>
+      <tr><td>IA review</td><td>85%</td><td>80%</td></tr>
+      <tr><td>Revisions requested</td><td>50%</td><td>50%</td></tr>
+      <tr><td>Approved</td><td>100%</td><td>100%</td></tr>
+      <tr><td>Rejected</td><td>No normal progress</td><td>No normal progress</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="feedback" class="chapter">
+  <h1>13. How reviewer feedback is saved and reused</h1>
+
+  <h2>What is saved</h2>
+  <ul>
+    <li><code>claim_reviews</code>: reviewer email/role, decision, original proposed copy, revised copy, feedback notes, source, timestamp.</li>
+    <li><code>claim_review_drafts</code>: unsent revised copy and notes for one working review.</li>
+    <li><code>claim_item_revisions</code>: actor email, old copy, new copy, notes, and timestamp.</li>
+    <li><code>claim_stage_logs</code>: from-status, to-status, duration and change time.</li>
+    <li><code>review_decision_vectors</code>: 768-dimension decision embeddings and metadata.</li>
+    <li><code>review_graph_nodes</code> / <code>review_graph_edges</code>: ClaimItem, Package, SKU, ReviewerDecision nodes and relationships.</li>
+  </ul>
+
+  <h2>Which feedback is embedded automatically</h2>
+  <p>SQL queues a <code>decision_rag</code> job for final approvals and revision requests. The Worker embeds JSON containing SKU, path, assigned team, decision, proposed/revised wording, and feedback notes. It upserts by <code>claim_review_id</code>. Intermediate approvals and routine rejections are not automatically queued by this branch.</p>
+
+  <h2>How Ivy retrieves it</h2>
+  <p><code>historicalReviewContext</code> searches stored private review decisions for relevant feedback. Retrieval uses at least 0.72 cosine similarity, SKU-family logic, Guiltless variety logic, and privacy/role filters. Results are injected into the Ivy prompt as historical, case-specific feedback.</p>
+
+  <h2>How graph review changes evidence display</h2>
+  <p>Approved/unverified/rejected graph edges affect evidence warnings. A rejected substantiation edge does not establish the claim. Graph review is therefore useful feedback even if the model itself is unchanged.</p>
+
+  <h2>Manual or not automatic</h2>
+  <table>
+    <thead><tr><th>Capability</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td>Save reviewer comments and revisions</td><td class="status-auto">Implemented automatically</td></tr>
+      <tr><td>Embed approved/revision-request decisions for later retrieval</td><td class="status-auto">Implemented automatically</td></tr>
+      <tr><td>Retrieve relevant historical feedback into Ivy prompts</td><td class="status-auto">Implemented automatically</td></tr>
+      <tr><td>Use feedback to justify a current approval</td><td class="status-none">Not allowed; prompt says historical feedback is case-specific and not current approval</td></tr>
+      <tr><td>Fine-tune, retrain, or change Gemini automatically</td><td class="status-none">Not implemented</td></tr>
+      <tr><td>Automatically rewrite policy/regexes from feedback</td><td class="status-none">Not implemented</td></tr>
+      <tr><td>Human policy updates and prompt maintenance</td><td class="status-manual">Manual engineering/product work</td></tr>
+      <tr><td>External sheet/email notifications</td><td class="status-manual">Configured/maintained outside this repo; the Worker writes links/status but does not install Google triggers for you</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="exports" class="chapter">
+  <h1>14. Dossier, sheets, matrix, and notifications</h1>
+
+  <h2>Printable dossier</h2>
+  <p>The review workspace’s “Export / Print Dossier” button calls the browser print dialog. Print CSS shows only the portal-mounted dossier. It includes package/item identifiers, product/channel/path/status, claim copy, intent, audit/evidence sections, market references for Path C, Nutrition Facts/label information, evidence graph content, and chronological reviews/revisions/stage changes.</p>
+
+  <h2>Google review sheet</h2>
+  <p>The Worker writes to the “Review Template” and “Claim Items” tabs in the configured spreadsheet. It preserves a 27-column legacy Review Queue row, then uses additional review-link/status columns. The Google Apps Script edits are restricted to Status, Revised_Copy, and Feedback_Notes and require a real editor email. It sends a webhook to the portal and restores the old cell when the decision is rejected.</p>
+
+  <h2>Claims Matrix</h2>
+  <p>Only final IA approval syncs an approved claim to the Claims Matrix. The export includes a row reservation to avoid duplicates, final wording, evidence summaries, product/path/context, policy/disclaimer, reviewer names, and locked status/date.</p>
+
+  <h2>Outbox and retry</h2>
+  <p>Sheet and decision-graph/vector jobs are put into <code>review_sync_outbox</code>. The scheduled Worker processes up to ten jobs per run, leases one job at a time, and retries with capped exponential delay. The portal remains the source of truth; spreadsheet edits are a controlled integration, not the authority.</p>
+
+  <h2>Academic Studies uploads</h2>
+  <p>The main portal intake accepts PDF/TXT/Markdown with a 12 MiB UI cap and pasted text to 200,000 characters. It extracts details, stores search text, and connects internal evidence ingestion. The review workspace substantiation form is separate: PDF/Word/Excel/text/CSV/PNG/JPEG, displayed 10 MB maximum, and enabled for R&amp;D/Admin only in the R&amp;D stage.</p>
+</section>
+
+<section id="deployment" class="chapter">
+  <h1>15. Configuration, deployment, and environment</h1>
+
+  <h2>Next.js deployment</h2>
+  <p><code>next.config.ts</code> uses static export (<code>output: "export"</code>) with trailing slashes. The generated <code>out/</code> directory is served by Cloudflare Assets. Worker-first routing applies to <code>/api/*</code> and <code>/review/*</code>.</p>
+
+  <h2>Worker deployment</h2>
+  <p><code>wrangler.json</code> names the Worker <code>claims-portal</code>, sets <code>worker.ts</code> as the entry, preserves Cloudflare dashboard variables with <code>keep_vars</code>, serves <code>out/</code>, configures every-five-minute and daily 07:00 cron jobs, and creates an audit queue consumer/producer with a dead-letter queue.</p>
+
+  <h2>Secrets and public variables</h2>
+  <ul>
+    <li>Public build-time Supabase URL and anon/publishable key: <code>NEXT_PUBLIC_SUPABASE_URL</code>, <code>NEXT_PUBLIC_SUPABASE_ANON_KEY</code>.</li>
+    <li>Worker secrets: Gemini, Firecrawl, Supabase service role, URL, audit/claim/sheet webhook secrets, Google service account/private key/Drive folder/Sheet ID, auth domain/reviewer allowlist.</li>
+    <li><code>.env.example</code> explicitly says not to put secrets into <code>wrangler.json</code>.</li>
+    <li>Supabase OAuth and redirect URLs, dashboard webhooks, queue creation, spreadsheet sharing, Apps Script trigger installation, and team membership provisioning are setup steps outside normal app execution.</li>
+  </ul>
+
+  <h2>Testing commands</h2>
+  <p><code>npm run test:prototype</code> runs the large Node test file. <code>node --test tests/claim-review-pipeline.test.cjs</code> runs the pipeline UI/backend behavior tests. SQL fixtures exist but no package script is declared to run them. <code>npm run build</code> builds the static Next.js output; <code>npm run deploy:worker</code> builds then deploys.</p>
+
+  <h2>Separate Python dependencies</h2>
+  <p><code>requirements.txt</code> lists Streamlit, Supabase Python, PyPDF2, and Pandas for the separate legacy <code>app.py</code>, not for the current Next.js build.</p>
+</section>
+
+<section id="gaps" class="chapter">
+  <h1>16. Known gaps and exact-code cautions</h1>
+  <table class="wide">
+    <thead><tr><th>Gap / caution</th><th>Why it matters</th><th>Code location</th></tr></thead>
+    <tbody>
+      <tr><td>Duplicate “75%–94%” wording is not implemented</td><td>SQL uses similarity <code>&gt;= 0.75</code> with no upper limit; a separate model checks same-benefit meaning.</td><td><code>20261218130000_claim_channel_approval.sql</code>; <code>review-pipeline.ts</code></td></tr>
+      <tr><td>Internal-only evidence follows the normal cap</td><td>The no-web return branch now applies authority/block filters, sorting, metadata filtering, and the strict top-three limit before returning sources or graph studies.</td><td><code>worker.ts</code> early <code>!allowWebResearch</code> branch</td></tr>
+      <tr><td>Printed dossiers follow the visible caps</td><td>Print output contains only top-three Path A clinical studies or top-three Path C general sources. The complete raw JSON remains in the review workspace for debugging and is not part of the normal print output.</td><td><code>print-dossier.tsx</code>; <code>review-workspace.tsx</code></td></tr>
+      <tr><td>Path C readiness requires general source presence for supplements</td><td>A valid routine/identity claim may show “Evidence review needed” if no allowed general source exists, even though Path C is not clinically substantiated.</td><td><code>evidence-chain-panel.tsx</code> <code>generalReady</code></td></tr>
+      <tr><td>Conventional foods receive market research</td><td>Guiltless/conventional-food Path C cards run their own market searches using a “snack food” category term rather than supplement terminology.</td><td><code>worker.ts</code> <code>findMarketExamples</code> and <code>marketReferences</code></td></tr>
+      <tr><td>Authority and market-source policy is shared</td><td>The Worker and UI use shared helpers and constants from <code>dossier-utils.ts</code> for academic, blocked, listicle, and market-reference filtering.</td><td><code>worker.ts</code>; <code>dossier-utils.ts</code>; <code>market-references.tsx</code></td></tr>
+      <tr><td>Fixed progress bars are not task calculations</td><td>They are path/status presentation values only.</td><td><code>submitted-claims-sidebar.tsx</code></td></tr>
+      <tr><td>Upload limits differ by UI surface</td><td>Academic intake: 12 MiB; reviewer attachment: 10 MB stated; manual label: 20 KB; import CSV: 500 KB.</td><td>Relevant components and backend handlers</td></tr>
+      <tr><td>UI “Label-verified” can sound stronger than its disclaimer</td><td>It means the stored rule matched supplied facts, not that a human or legal team approved it.</td><td><code>evidence-chain-panel.tsx</code></td></tr>
+      <tr><td>Legacy market references are re-filtered</td><td>Saved market groups are filtered again during dossier parsing and rendering, including academic, blocked, retail/blog, listicle, and junk-title rules.</td><td><code>dossier-utils.ts</code>; <code>market-references.tsx</code></td></tr>
+      <tr><td>Path A UI prioritizes human RCTs</td><td>Review ranking sorts human RCTs ahead of non-RCT excerpts/reviews/graph studies, then uses authority score as the tie-breaker.</td><td><code>review-workspace.tsx</code>; <code>study-design.ts</code></td></tr>
+      <tr><td>Feedback does not train the model</td><td>Feedback is stored and retrieved, but Ivy’s base model is not fine-tuned and rules are not automatically rewritten.</td><td><code>review-pipeline.ts</code>; <code>worker.ts</code></td></tr>
+      <tr><td>R&amp;D/Admin label editor component is currently not imported by main page</td><td>The component exists but the visible integration must not be assumed from file presence alone.</td><td><code>guiltless-label-editor.tsx</code>; <code>app/page.tsx</code></td></tr>
+      <tr><td>Legacy Streamlit role logic is based on email substring “legal”</td><td>It is separate from the main portal’s role tables and should not be treated as the same authorization system.</td><td><code>app.py</code></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="files" class="chapter">
+  <h1>17. File-by-file map</h1>
+  <p>This appendix describes every non-generated source/configuration/test/asset file checked into the repository. Generated <code>.next/</code>, <code>out/</code>, <code>node_modules/</code>, and local <code>.wrangler/state</code> files are build/runtime output, not application source.</p>
+
+  <h2>Root configuration and legacy files</h2>
+  <table class="wide">
+    <thead><tr><th>File</th><th>What it does</th></tr></thead>
+    <tbody>
+      <tr><td><code>.env.example</code></td><td>Documents public Supabase variables, all Worker secrets, OAuth setup, queue/webhook creation, sheet/Google setup, role provisioning, privacy notes, and deployment checklist. It explicitly says keys belong in Cloudflare Variables and Secrets, not <code>wrangler.json</code>.</td></tr>
+      <tr><td><code>.gitignore</code></td><td>Ignores node modules, Next build/output, environment files except the example, and npm logs.</td></tr>
+      <tr><td><code>AGENTS.md</code></td><td>Next.js agent warning: read current bundled Next documentation before changing Next code. It is developer tooling guidance, not portal behavior.</td></tr>
+      <tr><td><code>app.py</code></td><td>Legacy Streamlit compliance/evidence app with direct Supabase login, file/PDF upload, marketing submission, legal queue, and master claims registry. Separate from the main Claims Portal.</td></tr>
+      <tr><td><code>requirements.txt</code></td><td>Python dependencies for <code>app.py</code>: Streamlit, Supabase Python, PyPDF2, Pandas.</td></tr>
+      <tr><td><code>package.json</code></td><td>Next/React/Cloudflare dependencies and scripts: dev, static build, prototype tests, deploy Worker.</td></tr>
+      <tr><td><code>package-lock.json</code></td><td>Exact npm dependency resolution.</td></tr>
+      <tr><td><code>next.config.ts</code></td><td>Static export and trailing-slash behavior.</td></tr>
+      <tr><td><code>next-env.d.ts</code></td><td>Next/TypeScript framework declarations.</td></tr>
+      <tr><td><code>tsconfig.json</code></td><td>TypeScript strict/no-emit/bundler resolution settings; currently targets ES5 while using modern bundled APIs.</td></tr>
+      <tr><td><code>tsconfig.tsbuildinfo</code></td><td>Incremental TypeScript cache generated locally; not application logic.</td></tr>
+      <tr><td><code>postcss.config.js</code></td><td>PostCSS/Tailwind CSS processing.</td></tr>
+      <tr><td><code>tailwind.config.ts</code></td><td>Tailwind content scan and theme configuration.</td></tr>
+      <tr><td><code>wrangler.json</code></td><td>Cloudflare Worker, static assets, Worker-first routes, cron schedules, audit queue, retries, and DLQ.</td></tr>
+      <tr><td><code>public/*.jpg/*.png</code></td><td>Hero sky, waves, grass, and rock images. They are presentation assets, not evidence data.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Core backend and domain files</h2>
+  <table class="wide">
+    <thead><tr><th>File</th><th>What it does</th></tr></thead>
+    <tbody>
+      <tr><td><code>worker.ts</code></td><td>Main Cloudflare Worker: API routing, auth, chat, prompts, audits, embedding, RAG, Firecrawl, label/study storage, Market References, queues, webhooks, Academic Studies uploads, manual/scheduled work, and review-pipeline delegation. The central integration file.</td></tr>
+      <tr><td><code>prototype-service.ts</code></td><td>Evidence-graph service: access checks, official label extraction, Guiltless/Supplement research preparation, graph persistence/loading, study-fact extraction, term selection, graph response generation.</td></tr>
+      <tr><td><code>prototype-graph.ts</code></td><td>Builds graph nodes/edges, normalizes ingredients/outcomes, checks RCT/human status, computes compatibility/warnings, extracts official label images, and verifies reviewer access.</td></tr>
+      <tr><td><code>review-pipeline.ts</code></td><td>Review pipeline API: user/team identity, private visibility, queue detail, decisions, routing, Admin moves, revisions, substantiation, imports, duplicates, tracking, approved channels, sheet sync, Claims Matrix, review decision RAG graph/vector, outbox retries.</td></tr>
+      <tr><td><code>review-package.ts</code></td><td>Maps a submitted claim package into the fixed 27-column sheet row and review study columns.</td></tr>
+      <tr><td><code>claim-classification.ts</code></td><td>Deterministic Path A/C and claim-type classifier; validates nutrient claims against facts.</td></tr>
+      <tr><td><code>compliance-policy.ts</code></td><td>Product identities, banned Path C terms/patterns, channel list/parsing, calibration-copy detection/removal, conventional-food exception, and submission policy text.</td></tr>
+      <tr><td><code>conventional-food.ts</code></td><td>Guiltless/conventional-food variety, disease/physiological patterns, nutrient candidate generation, legal-threshold screening, food headline validation, and Nutrition Facts parsing.</td></tr>
+      <tr><td><code>product-registry.ts</code></td><td>Canonical product list and aliases; distinguishes supplements from conventional food.</td></tr>
+      <tr><td><code>supplement-nutrients.ts</code></td><td>Parses/merges supplement top-panel nutrients, accepted units, numeric validation, and 10%/20% eligibility.</td></tr>
+      <tr><td><code>guiltless-nutrition.ts</code></td><td>Official Shopify product discovery, Nutrition Facts image extraction, caching/sync, on-demand scrape, manual fallback, and cached record lookup.</td></tr>
+      <tr><td><code>guiltless-manual-labels.ts</code></td><td>Authenticated R&amp;D/Admin GET/POST endpoint for manual Guiltless labels; input limits and validation.</td></tr>
+      <tr><td><code>claim-import.ts</code></td><td>Parses pasted/CSV legacy claim imports, validates path/product/channel fields and deduplicates.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Next.js pages and layout</h2>
+  <table>
+    <thead><tr><th>File</th><th>What it does</th></tr></thead>
+    <tbody>
+      <tr><td><code>app/page.tsx</code></td><td>Main portal. Auth/session state, Workshop, Ivy, recent claims, dossier, role gates, cart, selected claim, education, pipeline, Academic Studies portal, Admin import, label and API calls.</td></tr>
+      <tr><td><code>app/review/page.tsx</code></td><td>Standalone reviewer-link page: token/code handling, email/Google login, detail load, sibling navigation, decisions/resubmission and substantiation actions.</td></tr>
+      <tr><td><code>app/layout.tsx</code></td><td>Root HTML metadata, fonts, global CSS, and toast provider.</td></tr>
+      <tr><td><code>app/globals.css</code></td><td>All UI styling, responsive breakpoints, motion/focus states, dossier/board/card design, and print rules.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Frontend components</h2>
+  <table class="wide">
+    <thead><tr><th>File</th><th>What it does</th></tr></thead>
+    <tbody>
+      <tr><td><code>approved-claim-options.tsx</code></td><td>Displays an approved/locked shortcut and “Use Approved Claim” behavior.</td></tr>
+      <tr><td><code>audit-ready.ts</code></td><td>Parses Ivy’s <code>[AUDIT_READY: ...]</code> handoff marker.</td></tr>
+      <tr><td><code>claim-import.tsx</code></td><td>Admin paste/CSV legacy approved claim importer UI.</td></tr>
+      <tr><td><code>claim-pipeline.tsx</code></td><td>Pipeline board, stage columns, filters, age warnings, Admin routing/moves, team queue, My Submitted Claims, and review drawer.</td></tr>
+      <tr><td><code>claim-product-select.tsx</code></td><td>Product dropdown and supported options.</td></tr>
+      <tr><td><code>dossier-utils.ts</code></td><td>Dual-track parsing, source parsing, domain scores/blocklists, duplicate/cart helpers, report-field parsing, Path C option filtering.</td></tr>
+      <tr><td><code>evidence-chain-panel.tsx</code></td><td>Marketing Summary cards, Path A matched doses/forms, Path C options, market references, graph loading and technical graph controls.</td></tr>
+      <tr><td><code>evidence-chain-summary.ts</code></td><td>Summarizes graph relationships, groups label observations, checks trial dose/form compatibility, and returns study lists.</td></tr>
+      <tr><td><code>glass-evidence-folder.tsx</code></td><td>Visual evidence-folder/claim card treatment.</td></tr>
+      <tr><td><code>grass-overlap.ts</code></td><td>Computes the clipping geometry for the decorative grass overlap.</td></tr>
+      <tr><td><code>guiltless-label-editor.tsx</code></td><td>Manual label facts editor/upload UI. It exists but is not currently imported by the main page.</td></tr>
+      <tr><td><code>ivy-prompt.tsx</code></td><td>Floating Ivy input button/form and message count; one known accessibility state mismatch remains in <code>aria-expanded</code>.</td></tr>
+      <tr><td><code>market-references.tsx</code></td><td>Shared Path C market-reference disclaimer, links, snippets, and no-match rendering.</td></tr>
+      <tr><td><code>print-dossier.tsx</code></td><td>Printable dossier portal/content with claim, evidence, label, market, graph and history sections.</td></tr>
+      <tr><td><code>recent-claims-sidebar.tsx</code></td><td>Recent workshop/audit threads, status, path availability, removal and selection.</td></tr>
+      <tr><td><code>review-package-form.tsx</code></td><td>Claim staging cart, duplicate acknowledgment, channels, identity warnings, approved-channel checks, form submission and tracking.</td></tr>
+      <tr><td><code>review-workspace.tsx</code></td><td>Reviewer detail, role actions, attachments, evidence, Path A/C sections, market context, print entry, and decision/resubmission controls.</td></tr>
+      <tr><td><code>study-design.ts</code></td><td>Helpers to classify/display human RCT and other study designs.</td></tr>
+      <tr><td><code>submission-claim-button.tsx</code></td><td>Add/remove a specific copy option from the submission cart.</td></tr>
+      <tr><td><code>submitted-claims-sidebar.tsx</code></td><td>Submitter pipeline list, locate selection, path/stage progress mapping.</td></tr>
+      <tr><td><code>team-label.ts</code></td><td>Formats internal team names for UI.</td></tr>
+      <tr><td><code>workshop-claim-review.tsx</code></td><td>Workshop claim field, 180-character limit, Ivy handoff text, and Find Studies button.</td></tr>
+      <tr><td><code>workspace-navigation.tsx</code></td><td>Workspace tabs and the full Claim Education reference page.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Google integration and assets</h2>
+  <table>
+    <thead><tr><th>File</th><th>What it does</th></tr></thead>
+    <tbody>
+      <tr><td><code>scripts/claim-items-review-sync.gs</code></td><td>Google Apps Script on-edit trigger. Sends only one-cell review edits to the Worker, requires editor email and HTTPS portal settings, validates allowed statuses, and restores the old cell on failure.</td></tr>
+      <tr><td><code>public/bg-waves.jpg</code></td><td>Decorative wave background.</td></tr>
+      <tr><td><code>public/hero-sky.jpg</code></td><td>Decorative sky background.</td></tr>
+      <tr><td><code>public/hero-rock.jpg</code></td><td>Decorative hero rock image.</td></tr>
+      <tr><td><code>public/hero-rock-fg.png</code></td><td>Foreground rock layer.</td></tr>
+      <tr><td><code>public/hero-grass.png</code></td><td>Grass/meadow foreground.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="migrations" class="chapter">
+  <h1>18. Migration-by-migration database map</h1>
+  <table class="wide">
+    <thead><tr><th>Migration</th><th>Main purpose and objects</th></tr></thead>
+    <tbody>
+      <tr><td><code>20261201180100_prototype_graph.sql</code></td><td>Prototype graph nodes, edges, label extractions, review log; graph create/traverse/review functions and RLS.</td></tr>
+      <tr><td><code>20261202160000_claim_evidence_graphs.sql</code></td><td><code>prototype_claim_graphs</code> and RLS.</td></tr>
+      <tr><td><code>20261202183000_dossier_evidence_chain.sql</code></td><td>Extends claim graph data and replaces graph-item review function.</td></tr>
+      <tr><td><code>20261202213000_claim_product.sql</code></td><td>Adds product to <code>claim_submissions</code>.</td></tr>
+      <tr><td><code>20261202231000_dual_track.sql</code></td><td>Adds dual-track JSON to submissions.</td></tr>
+      <tr><td><code>20261203000000_standalone_claim_products.sql</code></td><td>Refines standalone claim product handling.</td></tr>
+      <tr><td><code>20261209163500_claim_path_a_title.sql</code></td><td>Adds <code>set_claim_path_a_title</code>.</td></tr>
+      <tr><td><code>20261211190000_claim_review_pipeline.sql</code></td><td>Core pipeline tables, roles, RLS, create/package/review/draft/resubmit/outbox/decision-match RPCs.</td></tr>
+      <tr><td><code>20261211210000_claim_pipeline_permissions.sql</code></td><td>Visible item/package/sync RPCs and revised team permission behavior.</td></tr>
+      <tr><td><code>20261214210000_claims_matrix_exports.sql</code></td><td>Exactly-once Claims Matrix reservation table.</td></tr>
+      <tr><td><code>20261214230000_match_study_chunks_light.sql</code></td><td>Lightweight study-chunk vector lookup RPC.</td></tr>
+      <tr><td><code>20261214240000_claim_draft_routing.sql</code></td><td>Draft routing, Admin route function, revised package/visibility logic.</td></tr>
+      <tr><td><code>20261214250000_ia_stage_gate.sql</code></td><td>IA role/stage, R&amp;D substantiation requirement, attachments, storage, revised review/draft/resubmit/route RPCs.</td></tr>
+      <tr><td><code>20261214260000_claim_created_by.sql</code></td><td><code>created_by_email</code>, creator trigger.</td></tr>
+      <tr><td><code>20261214270000_multi_channel.sql</code></td><td>Expands review channel field behavior.</td></tr>
+      <tr><td><code>20261215100000_admin_move_claim_item.sql</code></td><td>Exceptional Admin move RPC.</td></tr>
+      <tr><td><code>20261215110000_guiltless_snacks.sql</code></td><td>Guiltless Snacks support and <code>guiltless_nutrition_facts</code>.</td></tr>
+      <tr><td><code>20261215120000_claim_variety.sql</code></td><td>Claim variety, normalization, trigger and variety-aware decision matching.</td></tr>
+      <tr><td><code>20261215130000_import_approved_claims.sql</code></td><td>Catalog/approved import support, direct decision vector/graph writes, visible listings.</td></tr>
+      <tr><td><code>20261216170000_nutrition_claim_variety.sql</code></td><td>Refines variety assignment for nutrient claims.</td></tr>
+      <tr><td><code>20261216190000_private_claim_drafts.sql</code></td><td>Private draft/chat ownership and Admin policies.</td></tr>
+      <tr><td><code>20261217120000_manual_guiltless_labels.sql</code></td><td>Manual/synced Guiltless variety label tables, lock/save RPCs, sync state.</td></tr>
+      <tr><td><code>20261218100000_claim_draft_email_privacy.sql</code></td><td>Email-based ownership: <code>current_claim_email</code>, creator trigger, updated draft/chat RLS.</td></tr>
+      <tr><td><code>20261218110000_review_claim_duplicates.sql</code></td><td>Duplicate embeddings and receipts, exact normalization, watchers/similar links, private decision matching, deduplicated submission/replay.</td></tr>
+      <tr><td><code>20261218120000_legacy_approved_claims.sql</code></td><td>Legacy approved fields/import, approved-channel metadata, approved options, visibility behavior.</td></tr>
+      <tr><td><code>20261218130000_claim_channel_approval.sql</code></td><td>Channel-only relationship, exact channel lookup, direct-to-Compliance submission, channel unioning, wording lock trigger.</td></tr>
+      <tr><td><code>20261218140000_track_similar_claims.sql</code></td><td><code>track_similar_claims</code> watcher RPC.</td></tr>
+      <tr><td><code>20261218150000_tracked_claim_unseen.sql</code></td><td><code>tracked_unseen</code>, updated tracking, and <code>clear_tracked_unseen</code>.</td></tr>
+      <tr><td><code>20261218160000_firecrawl_search_cache.sql</code></td><td>30-day metadata search cache and scraped-page markdown cache, both restricted to service-role use.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="tests" class="chapter">
+  <h1>19. Tests and what they prove</h1>
+  <table>
+    <thead><tr><th>File</th><th>Coverage</th></tr></thead>
+    <tbody>
+      <tr><td><code>tests/prototype-graph.test.cjs</code></td><td>Worker and UI helpers, graph building/warnings, study matching, labels, Guiltless/Supplement flows, classification and Path C policy, duplicate UI, parsing, evidence caps, domain blocklists, audit queues and API behavior.</td></tr>
+      <tr><td><code>tests/claim-review-pipeline.test.cjs</code></td><td>Pipeline board, roles, navigation, education, print, review decisions, routing, sheet sync, privacy, channel approval, legacy claims, R&amp;D upload, nutrition labels and import behavior.</td></tr>
+      <tr><td><code>tests/prototype-graph.sql</code></td><td>Prototype graph SQL operations and policies.</td></tr>
+      <tr><td><code>tests/claim-review-pipeline.sql</code></td><td>Package replay, item creation, reviewer decisions, stage transitions, and permission behavior.</td></tr>
+      <tr><td><code>tests/claim-draft-rls.test.sql</code></td><td>Private draft/chat policies and replacement of broad policies with owner/Admin-aware RLS.</td></tr>
+      <tr><td><code>tests/review-claim-duplicates.sql</code></td><td>Embedding/dedup/submission behavior.</td></tr>
+      <tr><td><code>tests/legacy-approved-claims.sql</code></td><td>Legacy approved imports and catalog behavior.</td></tr>
+      <tr><td><code>tests/claim-channel-approval.sql</code></td><td>Channel matching, direct Compliance flow, channel union, and wording preservation.</td></tr>
+    </tbody>
+  </table>
+  <div class="callout gold">
+    <strong>Test-script gap</strong>
+    The package scripts run the Node test suite but do not define one command for all SQL tests. The SQL fixtures exist, but their execution depends on the team’s Supabase test procedure.
+  </div>
+</section>
+
+<section id="glossary" class="chapter">
+  <h1>20. Glossary</h1>
+  <table>
+    <thead><tr><th>Term</th><th>Plain-English meaning</th></tr></thead>
+    <tbody>
+      <tr><td>RAG</td><td>Retrieval-Augmented Generation: first find relevant saved text, then give that text to Ivy so its answer can reference it.</td></tr>
+      <tr><td>Embedding / vector</td><td>A list of numbers that represents meaning for similarity search.</td></tr>
+      <tr><td>Cosine similarity</td><td>A score of how similar two vectors’ directions are; 1 is closest.</td></tr>
+      <tr><td>Graph node</td><td>One thing: a claim, study, ingredient, product, outcome, package, or review decision.</td></tr>
+      <tr><td>Graph edge</td><td>A typed link between things, such as TESTED_INGREDIENT or MEASURED_OUTCOME.</td></tr>
+      <tr><td>RLS</td><td>Row-level security: database rules deciding which rows a signed-in identity may access.</td></tr>
+      <tr><td>RPC</td><td>A database function called through an API, usually to combine multiple permission-sensitive actions safely.</td></tr>
+      <tr><td>Service role</td><td>A powerful Supabase server credential used only by the Worker, not by the browser.</td></tr>
+      <tr><td>Path A</td><td>Targeted physiological/structure-function or other substantiation-required wording.</td></tr>
+      <tr><td>Path C</td><td>Routine/identity/process/lifestyle or valid label-threshold wording that skips Academic Studies.</td></tr>
+      <tr><td>Authority score</td><td>A fixed ranking value based on verified source domains/internal approvals; not an approval conclusion.</td></tr>
+      <tr><td>Market reference</td><td>An example of similar non-academic brand wording, explicitly not a study and not substantiation.</td></tr>
+      <tr><td>Approved &amp; Locked</td><td>Final IA-approved status and wording lock.</td></tr>
+      <tr><td>Watcher</td><td>A normalized email following an exact/similar claim without receiving the source private dossier.</td></tr>
+      <tr><td>Outbox</td><td>A durable database queue used to retry external sync jobs such as Sheets or decision RAG writes.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Final one-sentence summary</h2>
+  <p>The Claims Portal turns a rough marketing idea into a private, role-controlled, evidence-aware review package; it uses cached labels and internal graph/vector search before external research, lets Ivy draft and screen copy without approving it, and requires human R&amp;D, Compliance, and IA decisions before final wording is locked.</p>
+</section>
+
+</body>
+</html>

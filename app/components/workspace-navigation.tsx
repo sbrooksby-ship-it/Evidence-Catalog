@@ -24,7 +24,7 @@ export function ClaimsGuide() {
     <header className="fd-guide-intro">
       <span className="fd-guide-kicker">Internal reference</span>
       <h2 id="claims-guide-heading">Claim Education</h2>
-      <p>A starting point for developing claims. All copy and supporting evidence require human Compliance review; this guide is not legal advice.</p>
+      <p>A starting point for developing claims. Automated research, screening and routing assist the process but never approve a claim; this guide is not legal advice.</p>
     </header>
 
     <section className="fd-guide-section" aria-labelledby="guide-paths-heading">
@@ -45,11 +45,44 @@ export function ClaimsGuide() {
       </div>
     </section>
 
+    <section className="fd-guide-section" aria-labelledby="guide-process-heading">
+      <h3 id="guide-process-heading">How a claim moves through review</h3>
+      <ol>
+        <li><strong>Develop and select copy.</strong> Add options from the Marketing Summary or Ivy, or paste additional variations, then submit the Send Submission Form.</li>
+        <li><strong>Drafts are created by claim.</strong> Ordinary Path A and Path C submissions remain private drafts for Admin routing. Identical wording may link to an existing private or approved claim instead.</li>
+        <li><strong>Route by path.</strong> Path A goes to Academic Studies → Compliance → IA. Path C goes directly to Compliance → IA. Reviewers may approve, reject or request revisions.</li>
+        <li><strong>Lock the final wording.</strong> IA is the final approval and lock step. A wording change creates a new review or revision cycle; it does not silently replace the approved claim.</li>
+      </ol>
+      <p>Existing approved wording requested for a new or unknown channel is a Path C channel-approval-only item: it goes directly to Compliance, skips Academic Studies, and cannot change the approved wording.</p>
+    </section>
+
     <section className="fd-guide-section" aria-labelledby="guide-duplicates-heading">
       <h3 id="guide-duplicates-heading">Duplicate claims and privacy</h3>
       <p>Drafts and review packages are private to their submitter and admins; assigned reviewers can access their review stage.</p>
       <p>Submitting identical wording for the same product links you to the existing claim and its progress, not the original package or notes. Similar wording requires your acknowledgment before a separate private claim is created.</p>
       <p>Approved copy may appear as an optional Ivy shortcut. Direct linking requires approval for every selected channel. Unknown or unapproved channels go directly to Compliance on Path C for channel approval only, skipping Academic Studies. Only admins can import legacy copy.</p>
+    </section>
+
+    <section className="fd-guide-section" aria-labelledby="guide-evidence-heading">
+      <h3 id="guide-evidence-heading">Evidence and market references</h3>
+      <div className="fd-guide-grid">
+        <div className="fd-guide-card">
+          <h4>Path A studies</h4>
+          <p>The dossier stores and displays only the top three highest-scoring matched clinical studies. Academic Studies must still verify human relevance, ingredient identity, formulation, route, dose, outcomes and limits. A score or matched study is not approval.</p>
+        </div>
+        <div className="fd-guide-card">
+          <h4>Path C evidence</h4>
+          <p>General nutritional and well-being research is capped at the top three authoritative sources. It provides context for routine/lifestyle or label-based copy and does not establish a product-specific physiological benefit.</p>
+        </div>
+        <div className="fd-guide-card">
+          <h4>Market references</h4>
+          <p>Every Path C option includes up to three non-academic brand or product examples, or a no-match message. They show similar wording only: they are not studies and do not substantiate the claim. Market references are not shown on Path A cards.</p>
+        </div>
+        <div className="fd-guide-card">
+          <h4>Authoritative-source rule</h4>
+          <p>Authoritative evidence is limited to verified academic, peer-reviewed, government or institutional domains. Flashcards, study guides, test-prep pages, student-answer sites and retail, blog or affiliate sources are excluded. Unrecognized domains receive no default authoritative score.</p>
+        </div>
+      </div>
     </section>
 
     <section className="fd-guide-section" aria-labelledby="guide-types-heading">

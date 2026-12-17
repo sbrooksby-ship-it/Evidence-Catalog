@@ -1,7 +1,7 @@
 import { mergeNutrients, nutrientClaimEligibility, nutrientsFromLabelExtractions, parseNutrients, qualifyingNutrients } from "./supplement-nutrients";
 import { extractClaimStudyFacts, generateClaimEvidenceGraph, handlePrototypeRequest, loadCompletedClaimGraph, loadDiscussionContext, prepareClaimResearch, products, savedLabelPanels, selectGeneralSearchTerms, summarizeLabelFacts, verifiedReviewerIdentity, verifyClaimAccess, verifyReviewerAccess, type ClaimResearchPlan, type PrototypeStudySource } from "./prototype-service";
 import type { LabelPanel, StudyFacts } from "./prototype-graph";
-import { claimFacts, parseDiscussionVariations, parseDualTrack, stripMarkdown, type DualTrack } from "./app/components/dossier-utils";
+import { authoritativeEvidenceScore, claimFacts, isAllowedMarketReference, isBlockedEvidenceSource, parseDiscussionVariations, parseDualTrack, stripMarkdown, type DualTrack } from "./app/components/dossier-utils";
 import { buildReviewRow, parseReviewScreen, type ReviewVariation } from "./review-package";
 import { COMPLIANCE_INSTRUCTIONS, hasProductIdentity, isCalibrationCopy, parseChannels, pathCRulesFor, prohibitedCopyTerms, removeCalibrationCopy } from "./compliance-policy";
 import { findDuplicateReviewClaims, confirmSimilarMatches, trackSimilarClaims, handleApprovedClaimOptions, handleClaimImport, handleClaimReview, handlePipeline, handleSheetReview, pipelineActor, PipelineError, processReviewOutbox, replayDeduplicatedReviewPackage, submitDeduplicatedReviewPackage } from "./review-pipeline";
@@ -104,6 +104,12 @@ interface StudySource {
   authoritativeScore: number | null;
   evidenceId?: string | null;
 }
+
+type FirecrawlSearchHit = { url: string; title: string; description: string };
+
+const inFlightFirecrawlSearches = new Map<string, Promise<FirecrawlSearchHit[] | null>>();
+const inFlightFirecrawlScrapes = new Map<string, Promise<string>>();
+const inFlightAudits = new Map<string, Promise<"completed" | "failed" | "ignored" | "retry">>();
 
 interface ApprovedClaimMatch {
   id: string;
@@ -821,6 +827,200 @@ async function scrapeExplicitUrl(url: string, firecrawlApiKey?: string): Promise
   }
 }
 
+function normalizeFirecrawlQuery(query: string): string {
+  return query.toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+function firecrawlSku(value: string | null | undefined): string {
+  return value?.trim().toLowerCase() || "unscoped";
+}
+
+function parseFirecrawlSearchHits(payload: unknown): FirecrawlSearchHit[] {
+  const data = isRecord(payload) && isRecord(payload.data) ? payload.data : null;
+  const web = data && Array.isArray(data.web) ? data.web : [];
+  return web.flatMap((item) => {
+    if (!isRecord(item) || typeof item.url !== "string") return [];
+    const url = safeHttpUrl(item.url);
+    if (!url) return [];
+    return [{
+      url,
+      title: typeof item.title === "string" ? item.title.trim() : "",
+      description: typeof item.description === "string" ? item.description.trim() : "",
+    }];
+  });
+}
+
+async function loadCachedFirecrawlSearch(
+  env: WorkerEnvironment,
+  normalizedQuery: string,
+  sku: string,
+): Promise<FirecrawlSearchHit[] | null> {
+  const supabaseUrl = env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL;
+  if (!supabaseUrl || !env.SUPABASE_SERVICE_ROLE_KEY) return null;
+  const url = new URL("/rest/v1/firecrawl_search_cache", supabaseUrl);
+  url.searchParams.set("select", "results");
+  url.searchParams.set("normalized_query", `eq.${normalizedQuery}`);
+  url.searchParams.set("sku", `eq.${sku}`);
+  url.searchParams.set("searched_at", `gte.${new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()}`);
+  url.searchParams.set("limit", "1");
+  try {
+    const response = await fetch(url, {
+      headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}` },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) return null;
+    const rows: unknown = await response.json();
+    if (!Array.isArray(rows) || rows.length !== 1 || !isRecord(rows[0]) || !Array.isArray(rows[0].results)) return null;
+    return parseFirecrawlSearchHits({ data: { web: rows[0].results } });
+  } catch (error) {
+    console.warn("Firecrawl search cache lookup failed.", error instanceof Error ? error.message : error);
+    return null;
+  }
+}
+
+async function storeFirecrawlSearch(
+  env: WorkerEnvironment,
+  query: string,
+  normalizedQuery: string,
+  sku: string,
+  results: FirecrawlSearchHit[],
+): Promise<void> {
+  const supabaseUrl = env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL;
+  if (!supabaseUrl || !env.SUPABASE_SERVICE_ROLE_KEY) return;
+  try {
+    const response = await fetch(`${supabaseUrl}/rest/v1/firecrawl_search_cache?on_conflict=normalized_query,sku`, {
+      method: "POST",
+      headers: {
+        apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+        Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+        "Content-Type": "application/json",
+        Prefer: "resolution=merge-duplicates,return=minimal",
+      },
+      body: JSON.stringify({ normalized_query: normalizedQuery, sku, query, results, searched_at: new Date().toISOString() }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) console.warn("Could not cache Firecrawl search results.", { status: response.status });
+  } catch (error) {
+    console.warn("Could not cache Firecrawl search results.", error instanceof Error ? error.message : error);
+  }
+}
+
+export async function firecrawlSearch(
+  env: WorkerEnvironment,
+  query: string,
+  skuValue: string | null | undefined,
+  options: { limit?: number; categories?: string[] } = {},
+): Promise<FirecrawlSearchHit[] | null> {
+  const normalizedQuery = normalizeFirecrawlQuery(query);
+  const sku = firecrawlSku(skuValue);
+  const key = `${sku}\n${normalizedQuery}`;
+  const existing = inFlightFirecrawlSearches.get(key);
+  if (existing) return existing;
+  const task = (async () => {
+    const cached = await loadCachedFirecrawlSearch(env, normalizedQuery, sku);
+    if (cached) return cached;
+    if (!env.FIRECRAWL_API_KEY) return null;
+    const response = await fetch("https://api.firecrawl.dev/v2/search", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.FIRECRAWL_API_KEY}` },
+      body: JSON.stringify({
+        query,
+        limit: Math.min(options.limit ?? 10, 10),
+        sources: ["web"],
+        ...(options.categories?.length ? { categories: options.categories } : {}),
+      }),
+      signal: AbortSignal.timeout(25_000),
+    });
+    if (!response.ok) {
+      console.error("Firecrawl metadata search failed; status", response.status);
+      return null;
+    }
+    const hits = parseFirecrawlSearchHits(await response.json());
+    await storeFirecrawlSearch(env, query, normalizedQuery, sku, hits);
+    return hits;
+  })();
+  inFlightFirecrawlSearches.set(key, task);
+  try {
+    return await task;
+  } finally {
+    inFlightFirecrawlSearches.delete(key);
+  }
+}
+
+async function loadCachedFirecrawlPage(env: WorkerEnvironment, pageUrl: string): Promise<string | null> {
+  const supabaseUrl = env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL;
+  if (!supabaseUrl || !env.SUPABASE_SERVICE_ROLE_KEY) return null;
+  const url = new URL("/rest/v1/firecrawl_page_cache", supabaseUrl);
+  url.searchParams.set("select", "markdown");
+  url.searchParams.set("url", `eq.${pageUrl}`);
+  url.searchParams.set("scraped_at", `gte.${new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()}`);
+  url.searchParams.set("limit", "1");
+  try {
+    const response = await fetch(url, {
+      headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}` },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) return null;
+    const rows: unknown = await response.json();
+    if (Array.isArray(rows) && rows.length === 1 && isRecord(rows[0]) && typeof rows[0].markdown === "string") return rows[0].markdown;
+    const storedUrl = new URL("/rest/v1/scraped_content", supabaseUrl);
+    storedUrl.searchParams.set("select", "content");
+    storedUrl.searchParams.set("url", `eq.${pageUrl}`);
+    storedUrl.searchParams.set("or", "(source_type.neq.rd_study,approval_status.eq.approved)");
+    storedUrl.searchParams.set("order", "chunk_index.desc.nullslast");
+    storedUrl.searchParams.set("limit", "8");
+    const storedResponse = await fetch(storedUrl, {
+      headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}` },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!storedResponse.ok) return null;
+    const storedRows: unknown = await storedResponse.json();
+    if (!Array.isArray(storedRows)) return null;
+    const content = storedRows.flatMap((row) => isRecord(row) && typeof row.content === "string" ? [row.content] : []).join("\n\n").trim();
+    return content || null;
+  } catch {
+    return null;
+  }
+}
+
+async function storeFirecrawlPage(env: WorkerEnvironment, pageUrl: string, title: string, markdown: string): Promise<void> {
+  const supabaseUrl = env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL;
+  if (!supabaseUrl || !env.SUPABASE_SERVICE_ROLE_KEY || !markdown) return;
+  try {
+    await fetch(`${supabaseUrl}/rest/v1/firecrawl_page_cache?on_conflict=url`, {
+      method: "POST",
+      headers: {
+        apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+        Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+        "Content-Type": "application/json",
+        Prefer: "resolution=merge-duplicates,return=minimal",
+      },
+      body: JSON.stringify({ url: pageUrl, title, markdown, scraped_at: new Date().toISOString() }),
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch (error) {
+    console.warn("Could not cache scraped Firecrawl page.", error instanceof Error ? error.message : error);
+  }
+}
+
+async function scrapeFirecrawlWinner(env: WorkerEnvironment, pageUrl: string, title: string): Promise<string> {
+  const existing = inFlightFirecrawlScrapes.get(pageUrl);
+  if (existing) return existing;
+  const task = (async () => {
+    const cached = await loadCachedFirecrawlPage(env, pageUrl);
+    if (cached) return cached;
+    const markdown = await scrapeExplicitUrl(pageUrl, env.FIRECRAWL_API_KEY);
+    if (markdown) await storeFirecrawlPage(env, pageUrl, title, markdown);
+    return markdown;
+  })();
+  inFlightFirecrawlScrapes.set(pageUrl, task);
+  try {
+    return await task;
+  } finally {
+    inFlightFirecrawlScrapes.delete(pageUrl);
+  }
+}
+
 function safeHttpUrl(value: string): string | null {
   try {
     const url = new URL(value);
@@ -943,13 +1143,17 @@ async function loadStudySourceMetadata(
       }
       metadata.set(row.url, current);
     }
-    return sources.map((source) => {
+    return sources.flatMap((source) => {
       const match = metadata.get(source.url);
-      return {
+      const authoritativeScore = source.evidenceId
+        ? match?.score ?? source.authoritativeScore
+        : match?.score ?? authoritativeEvidenceScore(source.url);
+      if (authoritativeScore === null || isBlockedEvidenceSource(source.url, match?.title || source.title)) return [];
+      return [{
         ...source,
         title: match?.title || source.title,
-        authoritativeScore: match?.score ?? source.authoritativeScore,
-      };
+        authoritativeScore,
+      }];
     });
   } catch (error) {
     console.error("Supabase study source metadata lookup failed.", error);
@@ -1036,6 +1240,11 @@ async function embedAndStoreStudy(
   metadata: { origin: string; query_claim?: string },
   submittedBy?: string | null,
 ): Promise<void> {
+  const authoritativeScore = authoritativeEvidenceScore(sourceUrl);
+  if (authoritativeScore === null || isBlockedEvidenceSource(sourceUrl, title, description)) {
+    console.warn("Study was not stored because its source is not authoritative.", sourceUrl);
+    return;
+  }
   if (chunks.length === 0) {
     console.error("Study was not stored because no usable content chunks were found.", sourceUrl);
     return;
@@ -1061,7 +1270,7 @@ async function embedAndStoreStudy(
       content: contextualChunks[index].slice(0, 12_000),
       chunk_index: index,
       approval_status: "approved",
-      authoritative_score: 0.8,
+      authoritative_score: authoritativeScore,
       embedding: JSON.stringify(vector),
       metadata: {
         ...metadata,
@@ -1088,7 +1297,7 @@ async function embedAndStoreStudy(
   }
 }
 
-async function gatherEvidenceContext(
+export async function gatherEvidenceContext(
   submission: {
     proposed_claim: string;
     topic_title?: string | null;
@@ -1142,7 +1351,10 @@ async function gatherEvidenceContext(
   };
   const rawStudy = (submission.supporting_study || "").trim();
   const urlMatch = rawStudy.match(/https?:\/\/[^\s<>"')]+/i);
-  const explicitUrl = urlMatch ? safeHttpUrl(urlMatch[0].replace(/[.,;:!?]+$/, "")) : null;
+  const candidateExplicitUrl = urlMatch ? safeHttpUrl(urlMatch[0].replace(/[.,;:!?]+$/, "")) : null;
+  const explicitUrl = candidateExplicitUrl && authoritativeEvidenceScore(candidateExplicitUrl) !== null
+    && !isBlockedEvidenceSource(candidateExplicitUrl, rawStudy)
+    ? candidateExplicitUrl : null;
   if (explicitUrl) {
     studyUrls.add(explicitUrl);
     studyTitles.set(explicitUrl, submission.topic_title || explicitUrl);
@@ -1162,8 +1374,9 @@ async function gatherEvidenceContext(
   let externalSearchStatus: "not_requested" | "completed" | "failed" =
     options.searchExternal ? "failed" : "not_requested";
   let externalSearchResultCount = 0;
+  const resultLimit = Math.min(options.maxStudies ?? 3, 3);
 
-  if (rawStudy) contextBlocks.push(`User Study Input:\n${rawStudy.slice(0, 3_000)}`);
+  if (rawStudy && (!candidateExplicitUrl || explicitUrl)) contextBlocks.push(`User Study Input:\n${rawStudy.slice(0, 3_000)}`);
 
   if (supabaseUrl && supabaseHeaders) {
     const rootEntity = (submission.topic_title || submission.proposed_claim.split(/\s+/).slice(0, 5).join(" ")).trim();
@@ -1203,7 +1416,10 @@ async function gatherEvidenceContext(
               || /^evidence:EV-/i.test(edge.source_key)
               || /^evidence:EV-/i.test(edge.target_key)
               || Boolean(edge.evidence_id);
-            return !isRdStudy || edge.approval_status === "approved";
+            const evidenceUrl = safeHttpUrl(edge.drive_url || edge.source_key) || safeHttpUrl(edge.target_key);
+            return (!isRdStudy || edge.approval_status === "approved")
+              && (isRdStudy || (evidenceUrl !== null && authoritativeEvidenceScore(evidenceUrl) !== null
+                && !isBlockedEvidenceSource(evidenceUrl, `${edge.source_label} ${edge.target_label}`, JSON.stringify(edge.properties))));
           });
           if (edges.length > 0) {
             return {
@@ -1335,7 +1551,7 @@ async function gatherEvidenceContext(
           body: JSON.stringify({
             query_embedding: JSON.stringify(studyQueryVector),
             match_threshold: lightweight ? strongThreshold : 0.72,
-            match_count: lightweight ? Math.min(options.maxStudies ?? 3, 3) : 4,
+            match_count: 3,
             include_pending_rd: false,
           }),
           signal: AbortSignal.timeout(timeoutMs),
@@ -1382,13 +1598,21 @@ async function gatherEvidenceContext(
     }
     studySearchComplete = studyResult.checked;
     const humanDesign = /random|\brct\b|clinical trial|double[- ]blind|placebo|intervention|human|participants|subjects/i;
+    const verifiedMatchScore = (match: (typeof studyResult.matches)[number]) =>
+      match.source_type === "rd_study" || match.url.startsWith("rd-study://")
+        ? match.authoritative_score ?? (match.approval_status === "approved" ? 0.95 : null)
+        : authoritativeEvidenceScore(match.url);
+    const acceptableMatches = studyResult.matches.filter((match) => {
+      const isRdStudy = match.source_type === "rd_study" || match.url.startsWith("rd-study://");
+      return (!isRdStudy || match.approval_status === "approved") && verifiedMatchScore(match) !== null
+        && (isRdStudy || !isBlockedEvidenceSource(match.url, match.title, match.content));
+    });
     const studyRank = (match: (typeof studyResult.matches)[number]) => match.similarity
       + (match.source_type === "rd_study" || match.url.startsWith("rd-study://") ? 0.3 : 0)
       + (humanDesign.test(`${match.methodology || ""} ${match.sample_population || ""}`) ? 0.3 : 0)
-      + (match.authoritative_score ?? 0) * 0.2;
-    const rankedMatches = options.maxStudies
-      ? [...studyResult.matches].sort((a, b) => studyRank(b) - studyRank(a)).slice(0, options.maxStudies)
-      : studyResult.matches;
+      + (verifiedMatchScore(match) ?? 0) * 0.2;
+    const rankedMatches = [...acceptableMatches].sort((a, b) => studyRank(b) - studyRank(a))
+      .slice(0, resultLimit);
     if (rankedMatches.length > 0) {
       hasCatalogMatch = true;
       source = "supabase_rag";
@@ -1430,7 +1654,8 @@ async function gatherEvidenceContext(
           studyUrls.add(sourceUrl);
           studyTitles.set(sourceUrl, match.title);
           if (isRdStudy && match.evidence_id) studyEvidenceIds.set(sourceUrl, match.evidence_id);
-          if (match.authoritative_score !== null) studyScores.set(sourceUrl, match.authoritative_score);
+          const authoritativeScore = verifiedMatchScore(match);
+          if (authoritativeScore !== null) studyScores.set(sourceUrl, authoritativeScore);
         }
       }
     }
@@ -1439,13 +1664,22 @@ async function gatherEvidenceContext(
   }
 
   if (!allowWebResearch) {
-    const sources = Array.from(studyUrls, (url) => ({
+    const candidates = Array.from(studyUrls, (url) => ({
       url,
       title: studyTitles.get(url) || url,
-      authoritativeScore: studyScores.get(url) ?? null,
+      authoritativeScore: studyScores.get(url) ?? authoritativeEvidenceScore(url),
       evidenceId: studyEvidenceIds.get(url) || null,
-    }));
-    for (const study of sources) addGraphStudy({ title: study.title, sourceUrl: study.url, evidenceId: study.evidenceId, content: "" });
+    })).filter((study) => (study.evidenceId && study.authoritativeScore !== null)
+      || authoritativeEvidenceScore(study.url) !== null)
+      .filter((study) => study.evidenceId || !isBlockedEvidenceSource(study.url, study.title))
+      .sort((a, b) => (b.authoritativeScore ?? 0) - (a.authoritativeScore ?? 0))
+      .slice(0, resultLimit);
+    const sources = supabaseUrl && supabaseHeaders
+      ? await loadStudySourceMetadata(supabaseUrl, supabaseHeaders, candidates)
+      : candidates;
+    const kept = new Set(sources.map((study) => study.url));
+    for (const [identity, study] of Array.from(graphStudyMap)) if (!study.sourceUrl || !kept.has(study.sourceUrl)) graphStudyMap.delete(identity);
+    for (const study of sources) addGraphStudy({ title: study.title, sourceUrl: study.url, evidenceId: study.evidenceId ?? null, content: "" });
     return {
       context: contextBlocks.join("\n\n====================\n\n")
         || "No matching studies were found in the Supabase knowledge base.",
@@ -1479,7 +1713,7 @@ async function gatherEvidenceContext(
           splitStudyIntoChunks(scraped),
           { origin: "user_submitted_url" },
         );
-        studyScores.set(explicitUrl, 0.8);
+        studyScores.set(explicitUrl, authoritativeEvidenceScore(explicitUrl)!);
         if (options.executionContext) {
           options.executionContext.waitUntil(storageTask.catch((error) => {
             console.error("Background study indexing failed.", { sourceUrl: explicitUrl, error });
@@ -1491,69 +1725,47 @@ async function gatherEvidenceContext(
     }
   }
 
-  const studyBackfill = options.maxStudies === undefined ? Number.POSITIVE_INFINITY : Math.max(0, options.maxStudies - studyUrls.size);
+  const studyBackfill = Math.max(0, resultLimit - studyUrls.size);
   const shouldSearchFirecrawl = !options.disableExternal && studyBackfill > 0 && (options.searchExternal === true
     || (studyUrls.size === 0 && !explicitUrl));
   if (!shouldSearchFirecrawl && studyBackfill === 0 && options.searchExternal) externalSearchStatus = "not_requested";
   if (shouldSearchFirecrawl && env.FIRECRAWL_API_KEY) {
     try {
-      const searchResponse = await fetch("https://api.firecrawl.dev/v2/search", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${env.FIRECRAWL_API_KEY}`,
-        },
-        body: JSON.stringify({
-          query: options.researchPlan && isConventionalFood(options.researchPlan.product)
-            ? `"${(options.researchPlan.conventional_variety || "fruit").replace(/["\\]/g, "")}" AND (${(options.generalNutrition ? options.generalTerms || [] : options.researchPlan.outcomes).map((term) => `"${term.replace(/["\\]/g, "")}"`).join(" OR ") || "nutrition"}) AND (nutrition OR fiber OR "whole food" OR study)`
-            : options.researchPlan && options.generalNutrition
-            ? singleBottle
-              ? `(${options.researchPlan.ingredients.map((term) => `"${term.replace(/["\\]/g, "")}"`).join(" OR ")}) AND (nutrition OR phytonutrients OR antioxidants) AND (review OR study)`
-              : `(${options.researchPlan.ingredients.map((term) => `"${term.replace(/["\\]/g, "")}"`).join(" OR ")} OR fruit OR vegetables OR "whole food") AND (${(options.generalTerms || []).map((term) => `"${term.replace(/["\\]/g, "")}"`).join(" OR ")}) AND (nutrition OR phytonutrients OR antioxidants) AND (review OR study)`
-            : options.researchPlan
-            ? `(${options.researchPlan.ingredients.map((term) => `"${term.replace(/["\\]/g, "")}"`).join(" OR ")}) AND (${options.researchPlan.outcomes.map((term) => `"${term.replace(/["\\]/g, "")}"`).join(" OR ")}) AND (randomized OR "clinical trial" OR "human intervention")`
-            : [submission.topic_title?.trim(), submission.proposed_claim.trim(), "human clinical trial study"]
-              .filter((part, index, parts): part is string => Boolean(part) && parts.indexOf(part) === index).join(" ").slice(0, 500),
-          limit: options.researchPlan ? 10 : 3,
-          categories: ["research"],
-          scrapeOptions: {
-            formats: [{ type: "markdown" }],
-            onlyMainContent: true,
-          },
-        }),
-        signal: AbortSignal.timeout(25_000),
+      const query = options.researchPlan && isConventionalFood(options.researchPlan.product)
+        ? `"${(options.researchPlan.conventional_variety || "fruit").replace(/["\\]/g, "")}" AND (${(options.generalNutrition ? options.generalTerms || [] : options.researchPlan.outcomes).map((term) => `"${term.replace(/["\\]/g, "")}"`).join(" OR ") || "nutrition"}) AND (nutrition OR fiber OR "whole food" OR study)`
+        : options.researchPlan && options.generalNutrition
+        ? singleBottle
+          ? `(${options.researchPlan.ingredients.map((term) => `"${term.replace(/["\\]/g, "")}"`).join(" OR ")}) AND (nutrition OR phytonutrients OR antioxidants) AND (review OR study)`
+          : `(${options.researchPlan.ingredients.map((term) => `"${term.replace(/["\\]/g, "")}"`).join(" OR ")} OR fruit OR vegetables OR "whole food") AND (${(options.generalTerms || []).map((term) => `"${term.replace(/["\\]/g, "")}"`).join(" OR ")}) AND (nutrition OR phytonutrients OR antioxidants) AND (review OR study)`
+        : options.researchPlan
+        ? `(${options.researchPlan.ingredients.map((term) => `"${term.replace(/["\\]/g, "")}"`).join(" OR ")}) AND (${options.researchPlan.outcomes.map((term) => `"${term.replace(/["\\]/g, "")}"`).join(" OR ")}) AND (randomized OR "clinical trial" OR "human intervention")`
+        : [submission.topic_title?.trim(), submission.proposed_claim.trim(), "human clinical trial study"]
+          .filter((part, index, parts): part is string => Boolean(part) && parts.indexOf(part) === index).join(" ").slice(0, 500);
+      const webResults = await firecrawlSearch(env, query, options.researchPlan?.product ?? null, {
+        limit: 10,
+        categories: ["research"],
       });
-      if (!searchResponse.ok) {
-        console.error("Firecrawl research search failed; status", searchResponse.status);
-      } else {
-        const searchPayload: unknown = await searchResponse.json();
-        const data = isRecord(searchPayload) && isRecord(searchPayload.data) ? searchPayload.data : null;
-        const webResults = data && Array.isArray(data.web) ? data.web : [];
-        if (data && Array.isArray(data.web)) {
-          externalSearchStatus = "completed";
-        } else {
-          console.error("Firecrawl returned an invalid search response.");
-        }
-        const uniqueHits = new Map<string, Record<string, unknown>>();
+      if (webResults !== null) {
+        externalSearchStatus = "completed";
+        const uniqueHits = new Map<string, FirecrawlSearchHit>();
         for (const item of webResults) {
-          if (!isRecord(item) || typeof item.url !== "string") continue;
           const sourceUrl = safeHttpUrl(item.url);
-          if (sourceUrl && !uniqueHits.has(sourceUrl)) uniqueHits.set(sourceUrl, item);
+          if (!sourceUrl) continue;
+          const title = item.title;
+          const description = item.description;
+          if (sourceUrl && authoritativeEvidenceScore(sourceUrl) !== null
+            && !isBlockedEvidenceSource(sourceUrl, title, description)
+            && !uniqueHits.has(sourceUrl)) uniqueHits.set(sourceUrl, item);
         }
         if (uniqueHits.size > 0) {
           const newStudies: string[] = [];
-          await Promise.all(Array.from(uniqueHits).slice(0, Number.isFinite(studyBackfill) ? studyBackfill : undefined).map(async ([sourceUrl, hit]) => {
+          await Promise.all(Array.from(uniqueHits).slice(0, studyBackfill).map(async ([sourceUrl, hit]) => {
             const alreadyStored = supabaseUrl && supabaseHeaders
               ? await isStudyAlreadyStored(supabaseUrl, supabaseHeaders, sourceUrl)
               : null;
-            const title = typeof hit.title === "string" && hit.title.trim() ? hit.title.trim() : "Clinical Study";
-            let content = typeof hit.markdown === "string" ? hit.markdown.trim() : "";
-            if (content.length < 400) {
-              content = await scrapeExplicitUrl(sourceUrl, env.FIRECRAWL_API_KEY);
-            }
-            if (content.length < 400) {
-              content = typeof hit.description === "string" ? hit.description.trim() : "";
-            }
+            const title = hit.title || "Clinical Study";
+            let content = await scrapeFirecrawlWinner(env, sourceUrl, title);
+            if (content.length < 400) content = hit.description;
             if (!content) return;
             content = content.slice(0, 12_000);
             const chunks = splitStudyIntoChunks(content);
@@ -1568,7 +1780,7 @@ async function gatherEvidenceContext(
             addGraphStudy({ title, sourceUrl, evidenceId: null, content: promptExcerpt });
             studyUrls.add(sourceUrl);
             studyTitles.set(sourceUrl, title);
-            if (alreadyStored === false) studyScores.set(sourceUrl, 0.8);
+            studyScores.set(sourceUrl, authoritativeEvidenceScore(sourceUrl)!);
             newStudies.push(`Title: ${title}\nSource: ${sourceUrl}\nContent:\n${promptExcerpt}`);
 
             if (!options.generalNutrition && alreadyStored === false && chunks.length && supabaseUrl && supabaseHeaders) {
@@ -1577,7 +1789,7 @@ async function gatherEvidenceContext(
                 supabaseHeaders,
                 sourceUrl,
                 title,
-                typeof hit.description === "string" ? hit.description : title,
+                hit.description || title,
                 content,
                 chunks,
                 { origin: "firecrawl_search", query_claim: submission.proposed_claim.slice(0, 500) },
@@ -1614,14 +1826,18 @@ async function gatherEvidenceContext(
     title: studyTitles.get(url) || url,
     authoritativeScore: studyScores.get(url) ?? null,
     evidenceId: studyEvidenceIds.get(url) || null,
-  })).slice(0, options.maxStudies);
-  if (options.maxStudies !== undefined) {
-    const kept = new Set(sources.map((study) => study.url));
-    for (const [identity, study] of Array.from(graphStudyMap)) if (!study.sourceUrl || !kept.has(study.sourceUrl)) graphStudyMap.delete(identity);
-  }
+  })).filter((study) => (study.evidenceId && study.authoritativeScore !== null)
+    || authoritativeEvidenceScore(study.url) !== null)
+    .filter((study) => study.evidenceId || !isBlockedEvidenceSource(study.url, study.title))
+    .sort((a, b) => (b.authoritativeScore ?? 0) - (a.authoritativeScore ?? 0))
+    .slice(0, 3);
+  const kept = new Set(sources.map((study) => study.url));
+  for (const [identity, study] of Array.from(graphStudyMap)) if (!study.sourceUrl || !kept.has(study.sourceUrl)) graphStudyMap.delete(identity);
   const studySources = supabaseUrl && supabaseHeaders
     ? await loadStudySourceMetadata(supabaseUrl, supabaseHeaders, sources)
     : sources;
+  const finalKept = new Set(studySources.map((study) => study.url));
+  for (const [identity, study] of Array.from(graphStudyMap)) if (!study.sourceUrl || !finalKept.has(study.sourceUrl)) graphStudyMap.delete(identity);
   for (const study of studySources) addGraphStudy({ title: study.title, sourceUrl: study.url, evidenceId: study.evidenceId ?? null, content: "" });
   if (studySources.some((study) => study.authoritativeScore !== null)) {
     contextBlocks.push(`Study Source Authoritative Scores:\n${studySources
@@ -2039,10 +2255,7 @@ Failed sentences and required fixes (untrusted data): ${JSON.stringify(failed)}`
 }
 
 // Market references show where other brands word something similar. They are context only, never substantiation.
-const ACADEMIC_HOSTS = /(?:^|\.)(?:nih\.gov|nlm\.nih\.gov|ncbi\.nlm\.nih\.gov|sciencedirect\.com|springer\.com|springerlink\.com|nature\.com|wiley\.com|tandfonline\.com|sagepub\.com|jstor\.org|researchgate\.net|semanticscholar\.org|scholar\.google\.com|frontiersin\.org|mdpi\.com|biomedcentral\.com|plos\.org|bmj\.com|thelancet\.com|cochranelibrary\.com|europepmc\.org|ebscohost\.com|oup\.com|cambridge\.org|arxiv\.org|biorxiv\.org|medrxiv\.org|doi\.org|clinicaltrials\.gov|who\.int|cdc\.gov|fda\.gov|usda\.gov)$|\.edu$|\.ac\.[a-z]{2}$/i;
-
 const MARKET_STOPWORDS = new Set("a an and are as at be by can for from has have help helps in is it its of on or our that the their this to with your you we every each all more most very into than then them they get gets made make makes using use".split(" "));
-const LISTICLE_TITLE = /\b(?:best|top\s*\d+|top\s+(?:ten|rated)|reviews?|reviewed|ranked|ranking|roundup|vs\.?|compared|comparison|dietitians?|guide)\b/i;
 
 function marketKeywords(copy: string): string[] {
   const words = copy.toLowerCase().replace(/[^a-z0-9\s-]/g, " ").split(/\s+/).filter((word) => word.length > 2 && !MARKET_STOPWORDS.has(word));
@@ -2055,27 +2268,24 @@ function marketKeyPhrase(copy: string): string {
   return clause.split(/\s+/).slice(0, 6).join(" ");
 }
 
-async function findMarketExamples(env: WorkerEnvironment, copy: string): Promise<Array<{ url: string; title: string; snippet: string }>> {
+async function findMarketExamples(
+  env: WorkerEnvironment,
+  copy: string,
+  product: string | null,
+): Promise<Array<{ url: string; title: string; snippet: string }>> {
   if (!env.FIRECRAWL_API_KEY) return [];
   try {
-    const response = await fetch("https://api.firecrawl.dev/v2/search", {
-      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.FIRECRAWL_API_KEY}` },
-      body: JSON.stringify({ query: `"${marketKeyPhrase(copy)}" supplement product -best -"top 10" -"per registered dietitians" -review -reviews -pubmed -study`, limit: 20, sources: ["web"] }),
-      signal: AbortSignal.timeout(20_000),
-    });
-    if (!response.ok) return [];
-    const payload: unknown = await response.json();
-    const web = isRecord(payload) && isRecord(payload.data) && Array.isArray(payload.data.web) ? payload.data.web : [];
+    const category = isConventionalFood(product) ? "snack food" : "dietary supplement product";
+    const query = `"${marketKeyPhrase(copy)}" ${category} -best -"top 10" -"per registered dietitians" -review -reviews -pubmed -study`;
+    const web = await firecrawlSearch(env, query, product, { limit: 10 });
+    if (!web) return [];
     const examples: Array<{ url: string; title: string; snippet: string }> = [];
     for (const item of web) {
-      if (!isRecord(item) || typeof item.url !== "string") continue;
       const url = safeHttpUrl(item.url);
       if (!url) continue;
-      const host = new URL(url).hostname.replace(/^www\./, "");
-      if (host.endsWith("balanceofnature.com") || ACADEMIC_HOSTS.test(host) || examples.some((example) => example.url === url)) continue;
-      const title = typeof item.title === "string" ? stripMarkdown(item.title).slice(0, 160) : "";
-      const snippet = typeof item.description === "string" ? stripMarkdown(item.description).slice(0, 240) : "";
-      if (!title || LISTICLE_TITLE.test(title)) continue;
+      const title = stripMarkdown(item.title).slice(0, 160);
+      const snippet = stripMarkdown(item.description).slice(0, 240);
+      if (!title || !isAllowedMarketReference(url, title, snippet) || examples.some((example) => example.url === url)) continue;
       const haystack = `${title} ${snippet}`.toLowerCase();
       const keywords = marketKeywords(copy);
       if (keywords.filter((word) => haystack.includes(word)).length < Math.max(2, Math.ceil(keywords.length * 0.5))) continue;
@@ -2174,7 +2384,7 @@ async function processAudit(
           const generalTerms = plan.product === "Fruits" || plan.product === "Veggies"
             ? [] : await selectGeneralSearchTerms(env, generalClaim, plan);
           return await gatherEvidenceContext({ proposed_claim: generalClaim }, env, {
-            searchExternal: true, executionContext: ctx, researchPlan: plan, generalNutrition: true, generalTerms,
+            searchExternal: true, executionContext: ctx, researchPlan: plan, generalNutrition: true, generalTerms, maxStudies: 3,
           });
         } catch (error) {
           console.error("Could not prepare general nutrition study search.", { submissionId: recordId, error });
@@ -2328,8 +2538,12 @@ General nutrition search (candidate sources, not proof of product benefit):\n${g
     screened.splice(3);
     const finalPathC = screened[0];
     // Each Path C card is searched with its own rewritten wording, not the original draft.
-    const marketReferences = !conventional && generalEvidence && generalEvidence.externalSearchStatus === "completed" && generalEvidence.studySources.length === 0
-      ? await Promise.all(screened.slice(0, 3).map(async (option) => ({ copy: option.copy, examples: await findMarketExamples(env, option.copy) })))
+    const marketReferences = generalEvidence?.externalSearchStatus === "completed"
+      || conventional
+      ? await Promise.all(screened.slice(0, 3).map(async (option) => ({
+        copy: option.copy,
+        examples: await findMarketExamples(env, option.copy, pathCProduct),
+      })))
       : undefined;
     const usablePathC = Boolean(finalPathC);
     if (!usablePathC) console.warn("Path C copy did not pass headline format checks.", { submissionId: recordId });
@@ -2376,7 +2590,6 @@ General nutrition search (candidate sources, not proof of product benefit):\n${g
           !graph ? "Evidence chain generation failed; graph-based gap analysis is unavailable." : "",
         ].filter(Boolean).join("\n\n"),
         supporting_study: [
-          claim.supporting_study?.replace(/https?:\/\/[^\s<>"')]+/g, "").trim(),
           ...studySources.map((study) => {
             const facts = factsByUrl.get(study.url);
             return [
@@ -2506,18 +2719,20 @@ async function handleAuditQueue(
     }
 
     try {
-      const outcome = await processAudit(
-        message.body.submissionId,
-        env,
-        ctx,
-        supabaseUrl,
-        supabaseKey,
-        geminiApiKey,
-        message.attempts > 1,
-      );
+      const submissionId = message.body.submissionId;
+      let audit = inFlightAudits.get(submissionId);
+      if (!audit) {
+        audit = processAudit(submissionId, env, ctx, supabaseUrl, supabaseKey, geminiApiKey, message.attempts > 1);
+        inFlightAudits.set(submissionId, audit);
+        void audit.then(
+          () => inFlightAudits.delete(submissionId),
+          () => inFlightAudits.delete(submissionId),
+        );
+      }
+      const outcome = await audit;
       if (outcome === "retry") {
         console.error("Audit queue message will be retried.", {
-          submissionId: message.body.submissionId,
+          submissionId,
           attempts: message.attempts,
         });
         message.retry();

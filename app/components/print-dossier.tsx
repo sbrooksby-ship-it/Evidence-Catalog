@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import MarketReferences from "./market-references";
+import { authoritativeEvidenceScore, isBlockedEvidenceSource, parseStudySources, splitStudySources } from "./dossier-utils";
 
 type ReviewEvent = { created_at: string; reviewer_role?: string; reviewer_email?: string; decision?: string;
   proposed_copy?: string; revised_copy?: string | null; feedback_notes?: string };
@@ -48,6 +50,15 @@ export function DossierContent({ data }: { data: PrintableDossier }) {
   const intentDescription = claimIntentDescription(snapshot);
   const claim = isRecord(snapshot.claim) ? snapshot.claim : {};
   const track = isRecord(claim.dual_track) ? claim.dual_track : {};
+  const supportingStudies = splitStudySources(parseStudySources(
+    typeof claim.supporting_study === "string" ? claim.supporting_study : null, null,
+  )).featured;
+  const generalSources = Array.isArray(track.general_sources) ? track.general_sources.filter(isRecord).flatMap((entry) => {
+    const url = typeof entry.url === "string" ? entry.url : "";
+    const title = typeof entry.title === "string" ? entry.title : url;
+    const score = authoritativeEvidenceScore(url);
+    return score === null || isBlockedEvidenceSource(url, title) ? [] : [{ ...entry, authoritativeScore: score }];
+  }).sort((a, b) => Number(b.authoritativeScore) - Number(a.authoritativeScore)).slice(0, 3) : [];
   const timeline = [
     ...data.reviews.map((event) => ({ time: event.created_at, title: `${event.reviewer_role || "Reviewer"} (${event.reviewer_email || "unknown"}): ${(event.decision || "decision").replaceAll("_", " ")}`,
       proposed: event.proposed_copy, copy: event.revised_copy, notes: event.feedback_notes })),
@@ -77,11 +88,13 @@ export function DossierContent({ data }: { data: PrintableDossier }) {
     {data.package.original_marketing_input && <><h3>Original submission theme</h3><p>{data.package.original_marketing_input}</p></>}
     <h2>Evidence chain and studies</h2>
     <h3>Audit report</h3><EvidenceValue value={claim.ai_evaluation} />
-    <h3>Supporting studies</h3><EvidenceValue value={claim.supporting_study} />
-    <h3>Retrieved study excerpts</h3><EvidenceValue value={snapshot.retrievedStudyExcerpts} />
-    <h3>General study sources</h3><EvidenceValue value={track.general_sources} />
+    {data.item.path_type === "Path A" && <><h3>Top matched clinical studies</h3><EvidenceValue value={supportingStudies} /></>}
+    {data.item.path_type === "Path C" && <>
+      <h3>Market references</h3>
+      <MarketReferences references={track.market_references} copy={data.item.proposed_copy} brief />
+    </>}
+    {data.item.path_type === "Path C" && <><h3>Top general evidence sources</h3><EvidenceValue value={generalSources} /></>}
     {snapshot.conventional_nutrition !== undefined && <><h3>Nutrition Facts attached for review</h3><p>AI-extracted; verify the current label and all applicable FDA conditions and disclosures.</p><EvidenceValue value={snapshot.conventional_nutrition} /></>}
-    <h3>Evidence graph</h3><EvidenceValue value={snapshot.graph} />
     <h2>Review and revision history</h2>
     {timeline.length ? <ol>{timeline.map((event, index) => <li key={index}>
       <strong>{event.title}</strong><p>{event.time}</p>

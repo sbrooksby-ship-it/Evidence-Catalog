@@ -56,6 +56,81 @@ export type StudySourceDisplay = {
   outcomes?: string;
 };
 
+const BLOCKED_EVIDENCE_HOSTS = [
+  "quizlet.com", "chegg.com", "coursehero.com", "studocu.com", "brainly.com", "scribd.com",
+  "docsity.com", "slideshare.net", "cram.com", "knowt.com", "flashcardmachine.com",
+  "amazon.com", "amazon.co.uk", "walmart.com", "target.com", "ebay.com", "iherb.com",
+  "medium.com", "substack.com", "wordpress.com", "blogspot.com", "healthline.com",
+  "verywellhealth.com", "medicalnewstoday.com",
+] as const;
+const BLOCKED_EVIDENCE_TEXT = /\b(?:flashcards?|quizlet|study guide|module\s+\d+|packet\s+\d+|exam prep|test bank)\b/i;
+const AUTHORITATIVE_SCORE_BY_HOST = [
+  [/(?:^|\.)pubmed\.ncbi\.nlm\.nih\.gov$/, 0.99],
+  [/(?:^|\.)pmc\.ncbi\.nlm\.nih\.gov$/, 0.98],
+  [/(?:^|\.)ods\.od\.nih\.gov$/, 0.98],
+  [/(?:^|\.)nih\.gov$/, 0.96],
+  [/(?:^|\.)cochranelibrary\.com$/, 0.98],
+  [/(?:^|\.)jamanetwork\.com$/, 0.97],
+  [/(?:^|\.)sciencedirect\.com$/, 0.95],
+  [/(?:^|\.)springer(?:link)?\.com$/, 0.95],
+  [/(?:^|\.)wiley\.com$/, 0.95],
+  [/(?:^|\.)nature\.com$/, 0.95],
+  [/(?:^|\.)who\.int$/, 0.97],
+  [/(?:^|\.)efsa\.europa\.eu$/, 0.97],
+  [/(?:^|\.)fda\.gov$/, 0.97],
+  [/(?:^|\.)usda\.gov$/, 0.96],
+  [/\.gov$/i, 0.94],
+  [/\.edu$/i, 0.93],
+] as const;
+const ACADEMIC_MARKET_HOSTS = [
+  "nih.gov", "nlm.nih.gov", "ncbi.nlm.nih.gov", "sciencedirect.com", "springer.com",
+  "springerlink.com", "nature.com", "wiley.com", "tandfonline.com", "sagepub.com",
+  "jstor.org", "researchgate.net", "semanticscholar.org", "scholar.google.com",
+  "frontiersin.org", "mdpi.com", "biomedcentral.com", "plos.org", "bmj.com",
+  "thelancet.com", "cochranelibrary.com", "europepmc.org", "ebscohost.com",
+  "oup.com", "cambridge.org", "arxiv.org", "biorxiv.org", "medrxiv.org",
+  "doi.org", "clinicaltrials.gov", "who.int", "cdc.gov", "fda.gov", "usda.gov",
+] as const;
+export const MARKET_LISTICLE_PATTERN = /\b(?:best|top\s*\d+|top\s+(?:ten|rated)|reviews?|reviewed|ranked|ranking|roundup|vs\.?|compared|comparison|dietitians?|guide)\b/i;
+
+export function evidenceHost(url: string): string | null {
+  try {
+    const parsed = new URL(url);
+    return ["http:", "https:"].includes(parsed.protocol) ? parsed.hostname.toLowerCase().replace(/^www\./, "") : null;
+  } catch {
+    return null;
+  }
+}
+
+export function authoritativeEvidenceScore(url: string): number | null {
+  const host = evidenceHost(url);
+  if (!host) return null;
+  if (BLOCKED_EVIDENCE_HOSTS.some((domain) => host === domain || host.endsWith(`.${domain}`))) return null;
+  return AUTHORITATIVE_SCORE_BY_HOST.find(([pattern]) => pattern.test(host))?.[1] ?? null;
+}
+
+export function isBlockedEvidenceSource(url: string, title = "", snippet = ""): boolean {
+  const host = evidenceHost(url);
+  if (!host || BLOCKED_EVIDENCE_TEXT.test(`${title}\n${snippet}`)) return true;
+  if (BLOCKED_EVIDENCE_HOSTS.some((domain) => host === domain || host.endsWith(`.${domain}`))) return true;
+  return /(?:^|\.)(?:blog|blogs|shop|store|stores|retail|affiliate|affiliates)\./i.test(host)
+    || /\/(?:blog|blogs|shop|store|affiliate|affiliates)(?:\/|$)/i.test(url);
+}
+
+export function isAcademicEvidenceSource(url: string): boolean {
+  const host = evidenceHost(url);
+  if (!host) return false;
+  return /\.edu$|\.ac\.[a-z]{2}$/i.test(host)
+    || ACADEMIC_MARKET_HOSTS.some((domain) => host === domain || host.endsWith(`.${domain}`));
+}
+
+export function isAllowedMarketReference(url: string, title = "", snippet = ""): boolean {
+  const host = evidenceHost(url);
+  if (!host || host === "balanceofnature.com" || host.endsWith(".balanceofnature.com")) return false;
+  return !isAcademicEvidenceSource(url) && !isBlockedEvidenceSource(url, title, snippet)
+    && !MARKET_LISTICLE_PATTERN.test(`${title}\n${snippet}`);
+}
+
 export type DualTrack = {
   path_c: { copy: string; why: string; claim_type?: ClaimType };
   path_c_alternatives?: Array<{ copy: string; why: string; claim_type?: ClaimType }>;
@@ -104,12 +179,15 @@ export function parseDualTrack(value: unknown): DualTrack | null {
     if (!source || typeof source !== "object" || Array.isArray(source)) return null;
     const item = source as Record<string, unknown>;
     if (typeof item.url !== "string" || typeof item.title !== "string") return null;
-    let url: URL;
-    try { url = new URL(item.url); } catch { return null; }
-    if (!["http:", "https:"].includes(url.protocol)) return null;
-    general_sources.push({ url: url.toString(), title: item.title,
-      authoritativeScore: typeof item.authoritativeScore === "number" && Number.isFinite(item.authoritativeScore) ? item.authoritativeScore : null });
+    if (!evidenceHost(item.url)) return null;
+    const verifiedDomainScore = authoritativeEvidenceScore(item.url);
+    const score = typeof item.authoritativeScore === "number" && Number.isFinite(item.authoritativeScore)
+      ? item.authoritativeScore : verifiedDomainScore;
+    if (isBlockedEvidenceSource(item.url, item.title) || verifiedDomainScore === null) continue;
+    general_sources.push({ url: new URL(item.url).toString(), title: item.title, authoritativeScore: score });
   }
+  general_sources.sort((a, b) => (b.authoritativeScore ?? 0) - (a.authoritativeScore ?? 0));
+  general_sources.splice(3);
   const market_references = Array.isArray(record.market_references) ? record.market_references.flatMap((group) => {
     if (!group || typeof group !== "object" || Array.isArray(group)) return [];
     const entry = group as Record<string, unknown>;
@@ -119,8 +197,10 @@ export function parseDualTrack(value: unknown): DualTrack | null {
       const example = item as Record<string, unknown>;
       try {
         const url = new URL(String(example.url));
-        return ["http:", "https:"].includes(url.protocol) && typeof example.title === "string" && example.title.trim()
-          ? [{ url: url.toString(), title: stripMarkdown(example.title), snippet: typeof example.snippet === "string" ? stripMarkdown(example.snippet) : "" }] : [];
+        const title = typeof example.title === "string" ? stripMarkdown(example.title) : "";
+        const snippet = typeof example.snippet === "string" ? stripMarkdown(example.snippet) : "";
+        return ["http:", "https:"].includes(url.protocol) && title && isAllowedMarketReference(url.toString(), title, snippet)
+          ? [{ url: url.toString(), title, snippet }] : [];
       } catch { return []; }
     }).slice(0, 3);
     return [{ copy: entry.copy.trim(), examples }];
@@ -210,8 +290,12 @@ export function parseStudySources(supportingStudy: string | null, evaluation: st
     const url = reportUrls(block)[0];
     if (!url) continue;
     const title = block.match(/^\s*(?:Study|Title):\s*(.+)$/im)?.[1]?.trim() || url;
+    const internalApproved = /^EV-[A-Z0-9-]+\s*[—-]/i.test(title);
+    const verifiedScore = authoritativeEvidenceScore(url);
+    if (!internalApproved && (verifiedScore === null || isBlockedEvidenceSource(url, title, block))) continue;
     const scoreText = block.match(/Authoritative score:\s*([0-9]+(?:\.[0-9]+)?)/i)?.[1];
-    const score = scoreText === undefined ? null : Number(scoreText);
+    const statedScore = scoreText === undefined ? null : Number(scoreText);
+    const score = statedScore !== null && Number.isFinite(statedScore) ? statedScore : verifiedScore;
     if (!sources.has(url)) {
       const field = (name: string) => block.match(new RegExp(`^${name}:\\s*(.+)$`, "im"))?.[1]?.trim();
       sources.set(url, {
@@ -225,10 +309,7 @@ export function parseStudySources(supportingStudy: string | null, evaluation: st
       if (current) current.authoritativeScore = score;
     }
   }
-  for (const url of reportUrls(report)) {
-    if (!sources.has(url)) sources.set(url, { url, title: url, authoritativeScore: null });
-  }
-  return Array.from(sources.values());
+  return Array.from(sources.values()).sort((a, b) => (b.authoritativeScore ?? 0) - (a.authoritativeScore ?? 0));
 }
 
 export function splitStudySources(sources: StudySourceDisplay[]): { featured: StudySourceDisplay[]; remaining: StudySourceDisplay[] } {
@@ -239,6 +320,5 @@ export function splitStudySources(sources: StudySourceDisplay[]): { featured: St
     return isHumanRct(design, human);
   }).sort((a, b) => (b.authoritativeScore ?? -Infinity) - (a.authoritativeScore ?? -Infinity));
   const featured = rcts.slice(0, 3);
-  const included = new Set(featured.map((study) => study.url));
-  return { featured, remaining: sources.filter((study) => !included.has(study.url)) };
+  return { featured, remaining: [] };
 }

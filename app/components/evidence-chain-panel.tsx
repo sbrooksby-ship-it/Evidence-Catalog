@@ -8,6 +8,7 @@ import { isConventionalFood, productCategory } from "../../product-registry";
 import { classifyClaimOption } from "../../claim-classification";
 import { nutrientsFromLabelExtractions, type LabelNutrient } from "../../supplement-nutrients";
 import SubmissionClaimButton from "./submission-claim-button";
+import MarketReferences from "./market-references";
 
 type Node = {
   id: string;
@@ -79,6 +80,7 @@ export function DualTrackOptions({ track, graph, product = null, selectedSubmiss
         <h4>Already approved — no new study search needed</h4>
         <p className="gp-copy-headline">{track.path_c.copy}</p>
         <p className="gp-copy-explanation">{track.path_c.why}</p>
+        <MarketReferences references={track.market_references} copy={track.path_c.copy} />
         {onToggleSubmissionClaim && <OptionFooter copy={track.path_c.copy} label="Approved Claim" selected={selected} onToggle={onToggleSubmissionClaim} />}
       </article>
     </div>;
@@ -110,18 +112,6 @@ export function DualTrackOptions({ track, graph, product = null, selectedSubmiss
     </span>
     <span className="gp-dose-source">{sourceLink(study.sourceUrl, study.title) || study.title}</span>
   </li>)}</ul>;
-  const marketBox = (copy: string) => {
-  const group = !conventional && track.general_search_status === "completed" && track.general_sources.length === 0
-    ? track.market_references?.find((entry) => entry.copy === copy.trim()) : undefined;
-  if (!group) return null;
-  return <div className="gp-market-examples">
-    <strong>Here is where others say something similar</strong>
-    <small>Market references only. These are not studies and do not substantiate this claim.</small>
-    {group.examples.length
-      ? <ul>{group.examples.map((example) => <li key={example.url}><a href={example.url} target="_blank" rel="noreferrer">{example.title}</a>{example.snippet && <span>{example.snippet}</span>}</li>)}</ul>
-      : <p>No similar market claims were found for this wording.</p>}
-  </div>;
-};
   return <div className="gp-copy-options">
     <article className={`gp-copy-card${primaryAvailable && isSelected(track.path_c.copy) ? " is-selected" : ""}`} data-path={general.path}>
       <div className="gp-copy-header">
@@ -138,7 +128,7 @@ export function DualTrackOptions({ track, graph, product = null, selectedSubmiss
           {withheld > 0 && <p className="gp-copy-availability">{withheld} saved Path C {withheld === 1 ? "option needs" : "options need"} revision under the current compliance wording rules. Ask Ivy for a revised option.</p>}</>}
       {!conventional && track.general_search_status === "failed" && <p className="gp-copy-availability">General nutrition search unavailable.</p>}
       {!conventional && track.general_search_status === "completed" && track.general_sources.length === 0 && <p className="gp-copy-availability">No general nutrition sources were found.</p>}
-      {marketBox(track.path_c.copy)}
+      {general.path === "C" && <MarketReferences references={track.market_references} copy={track.path_c.copy} />}
       {track.path_c_status === "label_unavailable" && !/^Product label facts could not be verified/.test(track.path_c.copy) && <p className="gp-copy-availability">Label facts could not be read, so confirm any figures against the official label.</p>}
       {!conventional && !labelAvailable && track.path_c_status !== "label_unavailable" && <p className="gp-copy-availability">Label evidence is unavailable in the graph.</p>}
       {conventional && track.conventional_nutrition && <p className="gp-copy-availability">Stored Nutrition Facts {track.conventional_nutrition.source_kind === "manual" ? "were entered manually" : "are AI-extracted"}; Compliance must verify the label, applicable FDA conditions and disclosures.</p>}
@@ -156,7 +146,7 @@ export function DualTrackOptions({ track, graph, product = null, selectedSubmiss
             </div>
             <p className="gp-copy-headline">{alt.copy}</p>
             <p className="gp-copy-explanation"><strong>Why this works:</strong> {alt.why}</p>
-            {marketBox(alt.copy)}
+            {classification.path === "C" && <MarketReferences references={track.market_references} copy={alt.copy} />}
             {onToggleSubmissionClaim && <OptionFooter copy={alt.copy} label={`Option 1${String.fromCharCode(66 + index)}`} selected={isSelected(alt.copy)} onToggle={onToggleSubmissionClaim} />}
           </article>;
         })}
@@ -177,7 +167,6 @@ export function DualTrackOptions({ track, graph, product = null, selectedSubmiss
         : "Review the official Nutrition Facts Panel and ingredient list against this claim. Confirm applicable FDA conditions and disclosures before use."}</p>
         : originalLabelClaim ? <p className="gp-copy-explanation">Confirm product facts and all applicable FDA conditions and disclosures before use.</p> : <>{graph ? doses.length > 0 ? <>
         {doseList(doses.slice(0, 3))}
-        {doses.length > 3 && <details className="gp-more-trials"><summary>Show {doses.length - 3} more matched trials</summary>{doseList(doses.slice(3))}</details>}
       </> : <p className="gp-copy-availability">No ingredient-matched human trials found.</p>
         : <p className="gp-copy-availability">Trial matches are unavailable until the graph is loaded.</p>}
       <p className="gp-copy-explanation">Academic Studies must compare the private formulation and ingredient forms with each trial dose.</p></>}

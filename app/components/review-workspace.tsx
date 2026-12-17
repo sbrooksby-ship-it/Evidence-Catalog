@@ -4,11 +4,13 @@ import { teamLabel } from "./team-label";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, ClipboardCheck, Download, FileText, FlaskConical, Leaf, Link2, Printer, RotateCcw, ShieldCheck, Upload, X } from "lucide-react";
 import PrintDossier, { claimIntentDescription, claimIntentSummary, type PrintableDossier } from "./print-dossier";
-import { parseStudySources, reportField } from "./dossier-utils";
+import { authoritativeEvidenceScore, isBlockedEvidenceSource, parseStudySources, reportField, splitStudySources } from "./dossier-utils";
 import { hasProductIdentity, pathCRulesFor, prohibitedCopyTerms } from "../../compliance-policy";
 import { formCompatibilityLabel, matchedTrialDoses, type SummaryEdge, type SummaryNode } from "./evidence-chain-summary";
 import { parseNutritionFacts } from "../../conventional-food";
 import { isConventionalFood } from "../../product-registry";
+import MarketReferences from "./market-references";
+import { isHumanRct } from "./study-design";
 
 export type Attachment = { id: string; kind: "file" | "link"; name: string; url?: string; content_type?: string; size?: number; note?: string; added_by: string; added_at: string };
 type Item = { id: string; item_code: string; path_type: string; assigned_team: string; proposed_copy: string; status: string; stage_entered_at: string; review_token?: string; substantiation_attachments?: Attachment[]; similar_to_claim_id?: string; channel_approval_only?: boolean };
@@ -110,18 +112,47 @@ export default function ReviewWorkspace({ data, onBack, onSibling, onNext, onDec
   const graph = isRecord(snapshot.graph) ? snapshot.graph : {};
   const report = typeof claim.ai_evaluation === "string" ? claim.ai_evaluation : "";
   const supporting = typeof claim.supporting_study === "string" ? claim.supporting_study : null;
-  const studies = uniqueBy(parseStudySources(supporting, null), (study) => [study.url, study.title]);
-  const excerpts = uniqueBy(records(snapshot.retrievedStudyExcerpts), (entry) => [entry.sourceUrl, entry.url, entry.title]);
+  const parsedStudies = splitStudySources(
+    uniqueBy(parseStudySources(supporting, null), (study) => [study.url, study.title]),
+  ).featured;
+  const excerpts = uniqueBy(records(snapshot.retrievedStudyExcerpts), (entry) => [entry.sourceUrl, entry.url, entry.title])
+    .filter((entry) => {
+      const url = sourceUrl(entry.sourceUrl || entry.url);
+      return url !== null && authoritativeEvidenceScore(url) !== null
+        && !isBlockedEvidenceSource(url, text(entry.title), text(entry.content));
+    });
   const nodes = records(graph.nodes).filter((node) => typeof node.id === "string" && typeof node.node_type === "string" && typeof node.label === "string" && isRecord(node.properties) && typeof node.review_status === "string") as SummaryNode[];
   const edges = records(graph.edges).filter((edge) => typeof edge.id === "string" && typeof edge.source_id === "string" && typeof edge.target_id === "string" && typeof edge.relation_type === "string" && isRecord(edge.properties) && typeof edge.review_status === "string") as SummaryEdge[];
   const doses = matchedTrialDoses(nodes, edges);
   const graphStudies = uniqueBy(nodes.filter((node) => node.node_type === "Study" && node.review_status !== "rejected"
-    && !studies.some((study) => node.source_url && study.url === node.source_url)
+    && !parsedStudies.some((study) => node.source_url && study.url === node.source_url)
     && !excerpts.some((entry) => node.source_url && (entry.sourceUrl === node.source_url || entry.url === node.source_url))), (node) => [node.source_url, node.label]);
+  const clinicalCandidates = [
+    ...parsedStudies.map((study) => ({ key: study.url, score: study.authoritativeScore ?? 0, humanRct: true })),
+    ...excerpts.map((entry) => {
+      const design = text(entry.design);
+      const human = String(entry.studyType).toLowerCase() === "human" || /\bhuman\b/i.test(design);
+      return { key: String(entry.sourceUrl || entry.url), score: authoritativeEvidenceScore(String(entry.sourceUrl || entry.url)) ?? 0,
+        humanRct: isHumanRct(design, human) };
+    }),
+    ...graphStudies.map((node) => {
+      const design = String(node.properties.design ?? "");
+      const human = String(node.properties.study_kind ?? "").toLowerCase() === "human" || /\bhuman\b/i.test(design);
+      return { key: String(node.source_url), score: authoritativeEvidenceScore(String(node.source_url)) ?? 0,
+        humanRct: isHumanRct(design, human) };
+    }),
+  ].sort((a, b) => Number(b.humanRct) - Number(a.humanRct) || b.score - a.score);
+  const clinicalKeys = new Set(clinicalCandidates.slice(0, 3).map((entry) => entry.key));
+  const studies = parsedStudies.filter((study) => clinicalKeys.has(study.url));
+  const visibleExcerpts = excerpts.filter((entry) => clinicalKeys.has(String(entry.sourceUrl || entry.url)));
+  const visibleGraphStudies = graphStudies.filter((node) => clinicalKeys.has(String(node.source_url)));
   const track = isRecord(claim.dual_track) ? claim.dual_track : {};
   const generalSources = uniqueBy(records(track.general_sources), (entry) => [entry.url, entry.title]).filter((entry) => sourceUrl(entry.url)
+    && authoritativeEvidenceScore(String(entry.url)) !== null && !isBlockedEvidenceSource(String(entry.url), text(entry.title))
     && !studies.some((study) => study.url === entry.url) && !excerpts.some((excerpt) => excerpt.sourceUrl === entry.url || excerpt.url === entry.url)
-    && !graphStudies.some((node) => node.source_url === entry.url));
+    && !visibleGraphStudies.some((node) => node.source_url === entry.url))
+    .sort((a, b) => (authoritativeEvidenceScore(String(b.url)) ?? 0) - (authoritativeEvidenceScore(String(a.url)) ?? 0))
+    .slice(0, 3);
   const labels = records(graph.labels);
   const panels = Array.from(labels.flatMap((label) => records(label.extracted_facts).map((panel) => ({ panel, label }))).reduce((unique, entry) => {
     const key = text(entry.panel.name).toLowerCase();
@@ -201,13 +232,13 @@ export default function ReviewWorkspace({ data, onBack, onSibling, onNext, onDec
           {report && <details className="rw-report"><summary>Read full assessment <ChevronDown size={15} /></summary><p>{report.replace(/\*\*/g, "")}</p></details>}</section>
         <section className="rw-card"><SectionTitle icon={FlaskConical} eyebrow="THE RESEARCH" title="Clinical studies & evidence" />
           <p className="rw-disclaimer">Source details are extracted from the saved dossier and require review.</p>
-          {studies.length || excerpts.length || graphStudies.length || generalSources.length ? <div className="rw-studies">{studies.map((study, index) => {
+          {studies.length || visibleExcerpts.length || visibleGraphStudies.length || generalSources.length ? <div className="rw-studies">{studies.map((study, index) => {
             const dose = doses.find((entry) => entry.sourceUrl === study.url);
             return <article className="rw-study" key={`${study.url}-${index}`}><div className="rw-study-head"><span className="rw-study-num">{String(index + 1).padStart(2, "0")}</span><div><h3>{study.title}</h3>{sourceUrl(study.url) && <a href={sourceUrl(study.url) || undefined} target="_blank" rel="noreferrer">View source <ArrowUpRight size={13} /></a>}</div></div>
               <p><strong>Design / n</strong> {study.design || "Not reported"} · {study.sampleSize || "Not reported"}</p><p><strong>Ingredient / dose</strong> {study.testedIngredients || dose?.ingredients.join(", ") || "Not reported"} · {study.dose || dose?.dose || "Not reported"}</p>
               <span className="rw-form-badge">{dose ? formCompatibilityLabel(dose.compatibility) : study.form ? `${study.form} · Form needs review` : "Form needs review"}</span></article>;
-          })}{excerpts.filter((entry) => !studies.some((study) => study.url === entry.url || study.url === entry.sourceUrl)).map((entry, index) => <article className="rw-study" key={`excerpt-${index}`}><h3>{text(entry.title)}</h3>{sourceUrl(entry.sourceUrl || entry.url) && <a href={sourceUrl(entry.sourceUrl || entry.url) || undefined} target="_blank" rel="noreferrer">View source <ArrowUpRight size={13} /></a>}<p>{text(entry.content)}</p></article>)}
-            {graphStudies.map((node) => { const dose = doses.find((entry) => entry.id === node.id); const url = sourceUrl(node.source_url); return <article className="rw-study" key={node.id}><h3>{node.label}</h3>{url && <a href={url} target="_blank" rel="noreferrer">View source <ArrowUpRight size={13} /></a>}
+          })}{visibleExcerpts.filter((entry) => !studies.some((study) => study.url === entry.url || study.url === entry.sourceUrl)).map((entry, index) => <article className="rw-study" key={`excerpt-${index}`}><h3>{text(entry.title)}</h3>{sourceUrl(entry.sourceUrl || entry.url) && <a href={sourceUrl(entry.sourceUrl || entry.url) || undefined} target="_blank" rel="noreferrer">View source <ArrowUpRight size={13} /></a>}<p>{text(entry.content)}</p></article>)}
+            {visibleGraphStudies.map((node) => { const dose = doses.find((entry) => entry.id === node.id); const url = sourceUrl(node.source_url); return <article className="rw-study" key={node.id}><h3>{node.label}</h3>{url && <a href={url} target="_blank" rel="noreferrer">View source <ArrowUpRight size={13} /></a>}
               <p><strong>Design / n</strong> {text(node.properties.design)} · {text(node.properties.sample_size)}</p><p><strong>Ingredient / dose</strong> {dose?.ingredients.join(", ") || "Not reported"} · {text(node.properties.dose)}</p><span className="rw-form-badge">{dose ? formCompatibilityLabel(dose.compatibility) : "Form needs review"}</span></article>; })}
             {generalSources.map((entry, index) => <article className="rw-study" key={`general-${index}`}><h3>{text(entry.title)}</h3><a href={sourceUrl(entry.url) || undefined} target="_blank" rel="noreferrer">View source <ArrowUpRight size={13} /></a><p>General study source · Details not reported</p></article>)}</div>
             : supporting ? <div className="rw-study"><h3>Supporting study notes</h3><p className="rw-supporting">{supporting}</p></div> : <div className="rw-empty"><FlaskConical size={18} /> No matching clinical studies retrieved — Academic Studies formulation review required.</div>}</section>
@@ -221,6 +252,10 @@ export default function ReviewWorkspace({ data, onBack, onSibling, onNext, onDec
             <div><dt>Prohibited-term check</dt><dd>{banned.length ? `Found: ${banned.join(", ")}` : "No prohibited terms found"}</dd></div>
             <div><dt>Claim type</dt><dd>{isConventionalFood(data.package.sku) ? "Food identity, process or label-based content — confirm all applicable requirements" : "Routine / identity claim — no clinical substantiation required"}</dd></div></dl>
           {screening.length ? screening.map((entry, index) => <p className="rw-screening" key={index}><strong>Path C screening{currentScreening ? "" : " of original copy"}:</strong> {text(entry.explanation)}</p>) : <p className="rw-screening"><strong>Path C screening:</strong> No saved screening rationale for this copy.</p>}</section>}
+        {!pathA && <section className="rw-card rw-market-references">
+          <SectionTitle icon={Link2} eyebrow="MARKET CONTEXT" title="Similar market wording" />
+          <MarketReferences references={track.market_references} copy={data.item.proposed_copy} brief />
+        </section>}
         <section className="rw-card"><SectionTitle icon={Leaf} eyebrow="PRODUCT FACTS" title="Label & blend breakdown" />
           <p className="rw-disclaimer">AI-extracted label information · confirm against the source label.</p>
           {nutrition && <div className="rw-label-body">
@@ -244,7 +279,7 @@ export default function ReviewWorkspace({ data, onBack, onSibling, onNext, onDec
         {!pathA && <details className="rw-technical rw-reference"><summary>Original Package Context (Path A Assessment &amp; Studies — Reference Only) <ChevronDown size={15} /></summary>
           <div className="rw-reference-body"><p className="rw-disclaimer">Path C routine claims do not rely on clinical studies. This Path A material is shown for context only.</p>
             <dl className="rw-facts">{[["Classification", classification], ["Substantiation risk", risk]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-            {studies.length || excerpts.length ? <ul>{studies.map((study, index) => <li key={`${study.url}-${index}`}>{study.title}{sourceUrl(study.url) && <> · <a href={sourceUrl(study.url) || undefined} target="_blank" rel="noreferrer">source</a></>}</li>)}{excerpts.filter((entry) => !studies.some((study) => study.url === entry.url || study.url === entry.sourceUrl)).map((entry, index) => <li key={`excerpt-${index}`}>{text(entry.title)}</li>)}</ul> : <p>No studies were retrieved.</p>}</div></details>}
+            {studies.length || visibleExcerpts.length ? <ul>{studies.map((study, index) => <li key={`${study.url}-${index}`}>{study.title}{sourceUrl(study.url) && <> · <a href={sourceUrl(study.url) || undefined} target="_blank" rel="noreferrer">source</a></>}</li>)}{visibleExcerpts.filter((entry) => !studies.some((study) => study.url === entry.url || study.url === entry.sourceUrl)).map((entry, index) => <li key={`excerpt-${index}`}>{text(entry.title)}</li>)}</ul> : <p>No studies were retrieved.</p>}</div></details>}
         <details className="rw-technical"><summary>Raw technical snapshot (JSON) <ChevronDown size={15} /></summary><pre>{JSON.stringify(snapshot, null, 2)}</pre></details>
       </main><aside className="rw-aside">
         <section className="rw-side-card"><span className="rw-eyebrow">IN THIS PACKAGE</span><h2>Sibling items</h2><p>Each claim moves independently.</p>
