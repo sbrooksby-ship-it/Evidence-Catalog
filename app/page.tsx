@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ClaimImport from "./components/claim-import";
 import { ApprovedClaimOptions, type ApprovedClaimOption } from "./components/approved-claim-options";
-import GuiltlessLabelEditor from "./components/guiltless-label-editor";
 import { grassOverlapClip } from "./components/grass-overlap";
 import IvyPrompt from "./components/ivy-prompt";
 import ClaimProductSelect, { CLAIM_PRODUCTS } from "./components/claim-product-select";
@@ -296,7 +295,6 @@ export default function MarketingWorkspace() {
   const [claimStudySearching, setClaimStudySearching] = useState(false);
   const [filedClaim, setFiledClaim] = useState<{ id: string; copy: string; product: string; status: ClaimStatus } | null>(null);
   const [claimProduct, setClaimProduct] = useState<string>("Fruits & Veggies");
-  const [missingGuiltlessLabel, setMissingGuiltlessLabel] = useState<string | null>(null);
   const [claimThreads, setClaimThreads] = useState<ClaimThread[]>([]);
   const [threadsLoading, setThreadsLoading] = useState(true);
   const [recentThreadIds, setRecentThreadIds] = useState<string[]>([]);
@@ -329,7 +327,6 @@ export default function MarketingWorkspace() {
   const [ivyExpanded, setIvyExpanded] = useState(false);
   const [rdPortalOpen, setRdPortalOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
-  const [labelEditorOpen, setLabelEditorOpen] = useState(false);
   const [signedInEmail, setSignedInEmail] = useState("");
   const [signedInName, setSignedInName] = useState("");
   const [signedInUserId, setSignedInUserId] = useState("");
@@ -993,7 +990,6 @@ export default function MarketingWorkspace() {
     }
 
     const userMessage: ChatMessage = { role: "user", content };
-    setMissingGuiltlessLabel(null);
     const conversation = [...chatMessages.slice(-19), userMessage];
     setChatMessages(conversation);
     setChatInput("");
@@ -1030,7 +1026,6 @@ export default function MarketingWorkspace() {
       if (typeof payload.reply !== "string") {
         throw new Error("The chat service did not return a reply.");
       }
-      setMissingGuiltlessLabel(typeof payload.missingGuiltlessLabel === "string" ? payload.missingGuiltlessLabel : null);
 
       const reply = payload.reply.trim();
       const auditReady = parseAuditReady(reply);
@@ -1348,11 +1343,9 @@ export default function MarketingWorkspace() {
             </div>}
             <div className="fd-section-head"><div><h2 id="draft-heading">Workshop a claim</h2><p>Talk through your idea, then prepare a claim for review.</p></div></div>
             <ClaimProductSelect value={claimProduct} disabled={chatLoading || claimStudySearching} onChange={(product) => {
-              setClaimProduct(product); setMissingGuiltlessLabel(null); setLabelEditorOpen(false);
+              setClaimProduct(product);
               setClaim(""); setIvyLoadedClaim(null); setFirstMarketingMessage(""); setChatMessages([INITIAL_CHAT_MESSAGE]);
             }} />
-            {claimProduct === "Guiltless Snacks" && rdAccess && missingGuiltlessLabel && <button className="gl-open" type="button" onClick={() => setLabelEditorOpen(true)}>Add / Edit {missingGuiltlessLabel} Label Fallback</button>}
-            {labelEditorOpen && missingGuiltlessLabel && <GuiltlessLabelEditor initialVariety={missingGuiltlessLabel} headers={authenticatedHeaders} onClose={() => setLabelEditorOpen(false)} />}
             <div className="fd-chat">
               <div className="fd-chat-log" role="log" aria-live="polite" aria-label="Claim workshop conversation">
                 {chatMessages.map((message, index) => {
