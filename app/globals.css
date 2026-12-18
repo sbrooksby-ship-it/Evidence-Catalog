@@ -1315,7 +1315,7 @@ h1 { font-family: var(--font-newsreader), Georgia, serif; font-size: clamp(36px,
 .stage-grass { position: absolute; z-index: 20; right: 0; bottom: -1px; left: 0; height: 32%; background: url('/hero-grass.png') center bottom / 100% 100% no-repeat; pointer-events: none; transition: transform 700ms cubic-bezier(.22, 1, .36, 1), opacity 700ms; }
 .workspace-stage.is-started .stage-grass { opacity: 0; transform: translateY(100%); }
 .workspace-stage.is-started.is-guide .stage-grass { opacity: 1; transform: none; }
-.workspace-stage.is-started.is-guide .stage-workspace { padding-top: 75px; }
+.workspace-stage.is-started.is-guide .stage-workspace { padding-top: 0; }
 .workspace-stage.is-started.is-guide .stage-intro { opacity: 0; pointer-events: none; }
 .stage-intro { position: absolute; inset: 0; z-index: 1; transition: opacity 700ms cubic-bezier(.22, 1, .36, 1), filter 700ms cubic-bezier(.22, 1, .36, 1), transform 700ms cubic-bezier(.22, 1, .36, 1); }
 .workspace-stage.is-started .stage-intro { opacity: 0; filter: blur(14px); transform: translateY(-64px); pointer-events: none; }
@@ -1356,7 +1356,8 @@ h1 { font-family: var(--font-newsreader), Georgia, serif; font-size: clamp(36px,
 .fd-sidebar .fd-thread-item:hover, .fd-sidebar .fd-thread-item.is-active { color: #1e1e1e; background: #e4ede1; }
 .fd-sidebar .fd-thread-remove { color: #627e4a; }
 .fd-workspace .fd-main { max-width: 1400px; padding: 0; }
-.fd-workspace .fd-topline { min-height: 0; margin-bottom: 12px; }
+.fd-workspace .fd-topline { min-height: 0; margin: 0 0 10px; }
+.fd-workspace .fd-topline .fd-breadcrumb { display: none; }
 .fd-workspace .fd-breadcrumb { color: #465e3c; font-family: var(--font-jetbrains-mono), monospace; font-size: 12px; font-weight: 600; letter-spacing: .01em; }
 .fd-workspace .fd-breadcrumb b, .fd-workspace .fd-breadcrumb strong { font-family: var(--font-jetbrains-mono), monospace; }
 .fd-workspace .stage-brand-text strong { font-weight: 600; }
@@ -1368,6 +1369,14 @@ h1 { font-family: var(--font-newsreader), Georgia, serif; font-size: clamp(36px,
 .fd-workspace .fd-featured-line { margin-top: 6px; font-size: 32px; }
 .fd-workspace .fd-stat-featured { background: #627e4a; }
 .fd-workspace .fd-content-grid { margin-top: 16px; }
+.fd-workspace .fd-content-grid {
+  height: calc(100vh - 175px);
+  min-height: 580px;
+  align-items: stretch;
+  margin-top: 0;
+}
+.fd-workspace .fd-content-grid > .fd-panel,
+.fd-workspace .fd-content-grid > .scenic-catalog { min-height: 0; }
 .fd-workspace .fd-panel { background: rgba(246, 248, 248, .85); backdrop-filter: blur(12px); }
 .fd-workspace .fd-section-head h2 { letter-spacing: -.05em; }
 .fd-workspace .fd-chat-log { min-height: 150px; }
@@ -1902,10 +1911,17 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .stage-preview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .stage-workspace, .fd-workspace.is-started .stage-workspace {
   position: relative; z-index: 2; inset: auto; width: auto; height: auto; overflow: visible;
-  padding: 75px clamp(18px, 3vw, 48px) 28px; transform: none;
+  width: min(1280px, 100%);
+  margin: 0 auto;
+  padding: 0 clamp(18px, 3vw, 28px) 32px; transform: none;
   transition: opacity 700ms cubic-bezier(.22, 1, .36, 1); transition-delay: 0s;
 }
-.fd-workspace.is-started .stage-workspace { min-height: calc(100dvh - 300px); padding-bottom: 100px; }
+.stage-workspace > .fd-main,
+.stage-workspace > .fd-main > .cp-panel,
+.stage-workspace > .fd-main > .rq-main {
+  min-height: 0;
+}
+.fd-workspace.is-started .stage-workspace { min-height: calc(100dvh - 300px); padding-bottom: 40px; }
 .stage-workspace { opacity: 0; pointer-events: none; }
 .fd-workspace.is-started .stage-workspace { opacity: 1; pointer-events: auto; }
 .fd-workspace-tabs-slot { scroll-margin-top: 85px; }
@@ -1956,8 +1972,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 @media (max-width: 900px) {
   .stage-nav { min-height: 100px; }
   .workspace-stage.is-started .stage-intro-content { top: 155px; }
-  .stage-workspace, .fd-workspace.is-started .stage-workspace { padding-top: 95px; }
-  .workspace-stage.is-started.is-guide .stage-workspace { padding-top: 95px; }
+  .stage-workspace, .fd-workspace.is-started .stage-workspace { padding-top: 0; }
+  .workspace-stage.is-started.is-guide .stage-workspace { padding-top: 16px; }
   .fd-workspace .fd-content-grid, .fd-workspace.is-started .fd-content-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 620px) {
