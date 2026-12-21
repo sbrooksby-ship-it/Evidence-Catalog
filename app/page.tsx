@@ -935,7 +935,7 @@ export default function MarketingWorkspace() {
   const selectedClaimStudySources = selectedClaim
     ? parseStudySources(selectedClaim.supporting_study, selectedClaim.ai_evaluation)
     : [];
-  const { featured: featuredStudies } = splitStudySources(selectedClaimStudySources);
+  const { featured: featuredStudies, remaining: otherStudySources } = splitStudySources(selectedClaimStudySources);
   const renderStudySource = (study: StudySourceDisplay) => <div className="fd-study-source" key={study.url}>
     <a href={study.url} target="_blank" rel="noreferrer">{study.title}</a>
     <span>Authoritative score: {study.authoritativeScore === null ? "Not available" : study.authoritativeScore.toFixed(2)}</span>
@@ -1584,15 +1584,17 @@ export default function MarketingWorkspace() {
                         .sort((a, b) => (b.authoritativeScore ?? 0) - (a.authoritativeScore ?? 0))
                         .slice(0, 3).map(renderStudySource)}
                       {selectedClaim.dual_track.general_search_status !== "completed" && <span>General evidence search unavailable; retry the claim audit.</span>}
-                      {selectedClaim.dual_track.general_search_status === "completed" && !selectedClaim.dual_track.general_sources.length && <span>No candidate sources were found.</span>}
+                      {selectedClaim.dual_track.general_search_status === "completed" && !selectedClaim.dual_track.general_sources.length && <span>No general-evidence sources were saved for this search; see targeted evidence below.</span>}
                     </>}
                   </dd></div>
-                  <div><dt>Targeted Structure/Function Clinical Trials (Path A)</dt><dd>
+                  <div><dt>Targeted Structure/Function Evidence (Path A)</dt><dd>
                     {selectedClaimStudyNotes && <p>{selectedClaimStudyNotes}</p>}
                     {selectedClaimStudySources.length === 0 && <span>No supporting study was linked directly.</span>}
                     {featuredStudies.map(renderStudySource)}
-                    {!featuredStudies.length && selectedClaimStudySources.length > 0 && <span>No human RCTs identified in the extracted study details.</span>}
+                    {!featuredStudies.length && selectedClaimStudySources.length > 0 && <span>No human RCTs identified in the extracted study details; other linked candidate sources are listed below.</span>}
+                    {otherStudySources.map(renderStudySource)}
                   </dd></div>
+                  <div><dt>AI assessment summary</dt><dd><span>AI-generated, not a source. Verify each study claim against the linked sources above.</span></dd></div>
                   <div><dt>Study design</dt><dd>{reportField(selectedClaim.ai_evaluation ?? "", ["Study design", "Study methodology"])}</dd></div>
                   <div><dt>Sample size (n)</dt><dd>{reportField(selectedClaim.ai_evaluation ?? "", ["Sample size", "Sample size (n)"])}</dd></div>
                   <div><dt>Documented clinical outcomes</dt><dd>{reportField(selectedClaim.ai_evaluation ?? "", ["Documented clinical outcomes", "Clinical outcomes"])}</dd></div>

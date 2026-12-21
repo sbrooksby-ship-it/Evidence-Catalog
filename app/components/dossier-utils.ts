@@ -330,5 +330,8 @@ export function splitStudySources(sources: StudySourceDisplay[]): { featured: St
     return isHumanRct(design, human);
   }).sort((a, b) => (b.authoritativeScore ?? -Infinity) - (a.authoritativeScore ?? -Infinity));
   const featured = rcts.slice(0, 3);
-  return { featured, remaining: [] };
+  const featuredUrls = new Set(featured.map((study) => study.url));
+  const remaining = sources.filter((study) => !featuredUrls.has(study.url))
+    .sort((a, b) => (b.authoritativeScore ?? -Infinity) - (a.authoritativeScore ?? -Infinity));
+  return { featured, remaining };
 }

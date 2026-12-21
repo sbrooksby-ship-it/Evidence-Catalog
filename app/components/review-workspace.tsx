@@ -114,7 +114,7 @@ export default function ReviewWorkspace({ data, onBack, onSibling, onNext, onDec
   const supporting = typeof claim.supporting_study === "string" ? claim.supporting_study : null;
   const parsedStudies = splitStudySources(
     uniqueBy(parseStudySources(supporting, null), (study) => [study.url, study.title]),
-  ).featured;
+  );
   const excerpts = uniqueBy(records(snapshot.retrievedStudyExcerpts), (entry) => [entry.sourceUrl, entry.url, entry.title])
     .filter((entry) => {
       const url = sourceUrl(entry.sourceUrl || entry.url);
@@ -125,10 +125,15 @@ export default function ReviewWorkspace({ data, onBack, onSibling, onNext, onDec
   const edges = records(graph.edges).filter((edge) => typeof edge.id === "string" && typeof edge.source_id === "string" && typeof edge.target_id === "string" && typeof edge.relation_type === "string" && isRecord(edge.properties) && typeof edge.review_status === "string") as SummaryEdge[];
   const doses = matchedTrialDoses(nodes, edges);
   const graphStudies = uniqueBy(nodes.filter((node) => node.node_type === "Study" && node.review_status !== "rejected"
-    && !parsedStudies.some((study) => node.source_url && study.url === node.source_url)
+    && ![...parsedStudies.featured, ...parsedStudies.remaining].some((study) => node.source_url && study.url === node.source_url)
     && !excerpts.some((entry) => node.source_url && (entry.sourceUrl === node.source_url || entry.url === node.source_url))), (node) => [node.source_url, node.label]);
   const clinicalCandidates = [
-    ...parsedStudies.map((study) => ({ key: study.url, score: study.authoritativeScore ?? 0, humanRct: true })),
+    ...[...parsedStudies.featured, ...parsedStudies.remaining].map((study) => {
+      const design = study.design || "";
+      const human = study.studyType?.toLowerCase() === "human"
+        || (/\bhuman\b/i.test(design) && !/\bnon[-\s]?human\b/i.test(design));
+      return { key: study.url, score: study.authoritativeScore ?? 0, humanRct: isHumanRct(design, human) };
+    }),
     ...excerpts.map((entry) => {
       const design = text(entry.design);
       const human = String(entry.studyType).toLowerCase() === "human" || /\bhuman\b/i.test(design);
@@ -143,7 +148,7 @@ export default function ReviewWorkspace({ data, onBack, onSibling, onNext, onDec
     }),
   ].sort((a, b) => Number(b.humanRct) - Number(a.humanRct) || b.score - a.score);
   const clinicalKeys = new Set(clinicalCandidates.slice(0, 3).map((entry) => entry.key));
-  const studies = parsedStudies.filter((study) => clinicalKeys.has(study.url));
+  const studies = [...parsedStudies.featured, ...parsedStudies.remaining].filter((study) => clinicalKeys.has(study.url));
   const visibleExcerpts = excerpts.filter((entry) => clinicalKeys.has(String(entry.sourceUrl || entry.url)));
   const visibleGraphStudies = graphStudies.filter((node) => clinicalKeys.has(String(node.source_url)));
   const track = isRecord(claim.dual_track) ? claim.dual_track : {};

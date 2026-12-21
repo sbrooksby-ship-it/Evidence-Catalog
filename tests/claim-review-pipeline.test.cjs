@@ -304,7 +304,8 @@ test("print dossier includes all studies and chronologically interleaved feedbac
     stages: [{ changed_at: "2026-01-02T12:00:00Z", from_status: "revisions_requested", to_status: "rd_review" }],
   } }));
   for (const text of ["PKG-1", "CLM-1-A1", "Fruits", "Web", "Path A", "Alex", stage, "Study one", "Study two", "Study three", "Suggested copy", "Dose issue"]) assert.ok(html.includes(text), text);
-  assert.doesNotMatch(html, /Study four|Unbounded excerpt|Unbounded graph study/);
+  assert.ok(html.includes("Study four"));
+  assert.doesNotMatch(html, /Unbounded excerpt|Unbounded graph study/);
   assert.ok(html.indexOf("revisions requested") < html.indexOf("resubmitted"));
   assert.ok(html.indexOf("resubmitted") < html.indexOf("approved"));
   assert.ok(html.indexOf("resubmitted") < html.indexOf("revisions requested → rd review"));
@@ -980,6 +981,9 @@ test("Guiltless Snacks is a conventional food isolated from supplement rules", (
   const registry = require("../product-registry.ts");
   const food = require("../conventional-food.ts");
   const policy = require("../compliance-policy.ts");
+  assert.match(food.CONVENTIONAL_FOOD_INSTRUCTIONS, /21 CFR 101\.93 addresses structure\/function statements on dietary supplement labels/);
+  assert.match(food.CONVENTIONAL_FOOD_INSTRUCTIONS, /conventional-food structure\/function claims focus on effects derived from nutritive value/);
+  assert.doesNotMatch(food.CONVENTIONAL_FOOD_INSTRUCTIONS, /Do not claim supplement-style structure\/function effects/);
   assert.equal(registry.productCategory("Guiltless Snacks"), "conventional_food");
   for (const name of ["Fruits & Veggies", "Fiber & Spice", "Whole Health System"]) assert.equal(registry.productCategory(name), "dietary_supplement");
   assert.equal(policy.pathCRulesFor("Guiltless Snacks"), null);

@@ -52,7 +52,7 @@ export function DossierContent({ data }: { data: PrintableDossier }) {
   const track = isRecord(claim.dual_track) ? claim.dual_track : {};
   const supportingStudies = splitStudySources(parseStudySources(
     typeof claim.supporting_study === "string" ? claim.supporting_study : null, null,
-  )).featured;
+  ));
   const generalSources = Array.isArray(track.general_sources) ? track.general_sources.filter(isRecord).flatMap((entry) => {
     const url = typeof entry.url === "string" ? entry.url : "";
     const title = typeof entry.title === "string" ? entry.title : url;
@@ -88,7 +88,7 @@ export function DossierContent({ data }: { data: PrintableDossier }) {
     {data.package.original_marketing_input && <><h3>Original submission theme</h3><p>{data.package.original_marketing_input}</p></>}
     <h2>Evidence chain and studies</h2>
     <h3>Audit report</h3><EvidenceValue value={claim.ai_evaluation} />
-    {data.item.path_type === "Path A" && <><h3>Top matched clinical studies</h3><EvidenceValue value={supportingStudies} /></>}
+    {data.item.path_type === "Path A" && <><h3>Retrieved studies and evidence</h3><EvidenceValue value={[...supportingStudies.featured, ...supportingStudies.remaining]} /></>}
     {data.item.path_type === "Path C" && <>
       <h3>Market references</h3>
       <MarketReferences references={track.market_references} copy={data.item.proposed_copy} brief />

@@ -1331,7 +1331,7 @@ test("dossier selects highest-scoring human RCTs and reads substantiation risk",
   const sources = parseStudySources(blocks, null);
   const { featured, remaining } = splitStudySources(sources);
   assert.deepEqual(featured.map((study) => study.title), ["RCT high", "RCT middle", "RCT extra"]);
-  assert.equal(remaining.length, 0);
+  assert.deepEqual(remaining.map((study) => study.title), ["Animal", "Review", "Uncertain", "RCT low"]);
   assert.equal(reportField("### Regulatory & Evidence Summary\n- **Substantiation Risk:** Moderate risk due to dose", ["Substantiation Risk", "Regulatory risk"]), "Moderate risk due to dose");
   assert.equal(reportField("- **Regulatory risk:** High\n- **Substantiation Risk:** Moderate", ["Substantiation Risk", "Regulatory risk"]), "Moderate");
   assert.equal(reportField("### Summary", ["Substantiation Risk"]), "Not specified in audit report");
