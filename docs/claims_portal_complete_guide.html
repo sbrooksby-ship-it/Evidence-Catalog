@@ -442,6 +442,7 @@ Marketing claim
   <p>A blend total is the total for the blend, not proof of each ingredient’s dose. The graph and UI keep ingredient form/dose fields separate and warn when a study’s tested amount cannot be matched to the label. <code>Fruits &amp; Veggies</code>, <code>Fruits</code>, and <code>Veggies</code> have known blend counts/totals used by deterministic headline checks; if copy invents an unsupported number, it is rejected.</p>
 
   <h2>Guiltless Snacks: Nutrition Facts cache</h2>
+  <p>Initial Ivy workshopping does not fetch or judge Nutrition Facts. The filed audit looks up the selected variety; nutrient and ingredient claims still require Compliance review. Cholesterol-free wording is treated as a nutrient-content claim rather than a structure/function claim, and is not automatically verified by routing it to Compliance.</p>
   <ol>
     <li>The code queries official Shopify <code>/products.json</code>, 250 products per page, at most 20 pages.</li>
     <li>It filters for <code>Freeze-Dried Snacks</code>, excludes pack/bundle/box products, and canonicalizes varieties.</li>
@@ -980,7 +981,7 @@ Marketing claim
       <tr><td>RPC</td><td>A database function called through an API, usually to combine multiple permission-sensitive actions safely.</td></tr>
       <tr><td>Service role</td><td>A powerful Supabase server credential used only by the Worker, not by the browser.</td></tr>
       <tr><td>Path A</td><td>Targeted physiological/structure-function or other substantiation-required wording.</td></tr>
-      <tr><td>Path C</td><td>Routine/identity/process/lifestyle or valid label-threshold wording that skips Academic Studies.</td></tr>
+      <tr><td>Path C</td><td>Routine/identity/process/lifestyle, label-threshold wording, or cholesterol-free food claims routed to Compliance rather than Academic Studies. Routing is not label verification or approval.</td></tr>
       <tr><td>Authority score</td><td>A fixed ranking value based on verified source domains/internal approvals; not an approval conclusion.</td></tr>
       <tr><td>Market reference</td><td>An example of similar non-academic brand wording, explicitly not a study and not substantiation.</td></tr>
       <tr><td>Approved &amp; Locked</td><td>Final IA-approved status and wording lock.</td></tr>

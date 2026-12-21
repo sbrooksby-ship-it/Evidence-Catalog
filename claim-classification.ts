@@ -6,7 +6,8 @@ export type ClaimType = "Nutrient Content Claim" | "Structure/Function Claim" | 
 export type ClaimClassification = { claim_type: ClaimType; path: "A" | "C" };
 export type ClaimFacts = NutritionFacts | { nutrients: LabelNutrient[] };
 
-const functional = /\b(?:supports?|promotes?|maintains?|aids?|boosts?|helps?\s+(?:with|support|maintain|improve)|regularity|digestion|digestive|immune|immunity|energy|mental\s+clarity|focus|cardiovascular|joint|gut|sleep|stress|metaboli\w*|blood\s+(?:pressure|sugar)|cholesterol|inflammation|treats?|cures?|prevents?)\b/i;
+const functional = /\b(?:supports?|promotes?|maintains?|aids?|boosts?|helps?\s+(?:with|support|maintain|improve)|regularity|digestion|digestive|immune|immunity|energy|mental\s+clarity|focus|cardiovascular|heart\s+(?:health|disease|attack)|stroke|diabetes|cancer|joint|gut|sleep|stress|metaboli\w*|blood\s+(?:pressure|sugar)|cholesterol|inflammation|treats?|cures?|prevents?)\b/i;
+export const cholesterolFreeClaim = /\b(?:cholesterol[-\s]+free|free\s+of\s+cholesterol|(?:no|zero|0(?:\.0+)?\s*(?:mg|milligrams?))\s+(?:of\s+)?cholesterol)\b/i;
 const nutrient = /\b(?:good\s+source|excellent\s+source|high\s+in|rich\s+in|source\s+of|%[\s-]*d(?:aily)?\.?\s*v(?:alue)?\.?|(?:no|zero|0\s*g(?:rams?)?(?:\s+of)?)\s+added\s+sugars?|low[-\s]+(?:calorie|sodium)|fat[-\s]*free|sugar[-\s]*free)\b|%[\s-]*dv\b/i;
 const identity = /\b(?:100\s*%\s+real|whole[-\s]+(?:fruit|food)|freeze[-\s]*dried|vacuum[-\s]*cold|phytonutrients?|no\s+added\s+sweeteners?|single[-\s]*ingredient|encapsulat\w*|botanicals?)\b/i;
 const nutrientNames = /\b(?:dietary\s+fib(?:er|re)|fib(?:er|re)|vitamin\s+[a-z](?:-?\d+)?|potassium|calcium|iron|magnesium|manganese|folate|protein|selenium|zinc|sodium|sugars?|fat|calories?|antioxidants?)\b/gi;
@@ -48,10 +49,13 @@ export function classifyClaimOption({ claimText, productCategory, storedNutritio
   storedNutritionFacts?: ClaimFacts | null;
   explicitType?: ClaimType | null;
 }): ClaimClassification {
-  const type: ClaimType = functional.test(claimText) ? "Structure/Function Claim"
-    : nutrient.test(claimText) || (/\bantioxidants?\b/i.test(claimText) && /\bvitamin\s+[a-z]/i.test(claimText)) ? "Nutrient Content Claim"
+  const withoutCholesterolFree = claimText.replace(new RegExp(cholesterolFreeClaim.source, "gi"), "");
+  const cholesterolEffect = /\b(?:lowers?|reduces?|improves?)\b[^.!?;]{0,50}\b(?:ldl|lipids?)\b/i.test(withoutCholesterolFree);
+  const type: ClaimType = functional.test(withoutCholesterolFree) || cholesterolEffect ? "Structure/Function Claim"
+    : cholesterolFreeClaim.test(claimText) || nutrient.test(claimText) || (/\bantioxidants?\b/i.test(claimText) && /\bvitamin\s+[a-z]/i.test(claimText)) ? "Nutrient Content Claim"
     : identity.test(claimText) ? "Whole-Food / Process Identity"
     : explicitType ?? "General Wellness / Puffery";
   return { claim_type: type, path: type === "Structure/Function Claim" ? "A"
-    : type === "Nutrient Content Claim" ? supportsNutrient(claimText, productCategory, storedNutritionFacts ?? null) ? "C" : "A" : "C" };
+    : type === "Nutrient Content Claim" ? (productCategory === "conventional_food" && cholesterolFreeClaim.test(claimText) && !nutrient.test(withoutCholesterolFree))
+      || supportsNutrient(claimText, productCategory, storedNutritionFacts ?? null) ? "C" : "A" : "C" };
 }

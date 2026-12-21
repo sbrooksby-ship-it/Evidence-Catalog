@@ -1051,26 +1051,16 @@ test("stored food label rows produce threshold candidates and conservative route
   assert.equal(parseNutritionFacts({ added_sugars_g: 0 }, "Mango").added_sugars_g, 0);
 });
 
-test("Ivy proactively surfaces stored label candidates only for the selected variety", async () => {
+test("Ivy workshops conventional-food claims without fetching or judging labels", async () => {
   const worker = require("../worker.ts").default;
   const originalFetch = global.fetch;
   let prompt = "";
-  let missing = false;
-  const loaded = [];
+  const calls = [];
   const ragVarieties = [];
   global.fetch = async (url, init = {}) => {
     const target = String(url);
+    calls.push(target);
     if (target.includes("/auth/v1/user")) return Response.json({ email: "alex@example.test", email_confirmed_at: stage, app_metadata: { provider: "google", providers: ["google"] } });
-    if (target.startsWith("https://balanceofnature.com/products.json")) return Response.json({ products: [
-      { title: "Kiwis", handle: "kiwis", product_type: "Freeze-Dried Snacks", updated_at: stage, images: [] },
-    ] });
-    if (target.includes("/guiltless_snack_varieties?")) return Response.json([{ variety: "Kiwis" }]);
-    if (target.includes("/guiltless_nutrition_facts?")) {
-      loaded.push(target);
-      return Response.json(missing ? [] : [{ facts: { dv: { "vitamin c": 20, "dietary fiber": 11 }, added_sugars_g: 0 },
-        source_url: "https://example.test/mango", scraped_at: stage }]);
-    }
-    if (target.includes("/manual_guiltless_labels?")) return Response.json([]);
     if (target.includes("batchEmbedContents")) return Response.json({ embeddings: [{ values: Array(768).fill(1) }] });
     if (target.includes("/rpc/match_private_review_decisions")) {
       const request = JSON.parse(init.body);
@@ -1080,7 +1070,7 @@ test("Ivy proactively surfaces stored label candidates only for the selected var
     }
     if (target.includes("generateContent")) {
       prompt = JSON.parse(init.body).systemInstruction.parts[0].text;
-      return Response.json({ candidates: [{ content: { parts: [{ text: "Try a fruit-forward idea.\n[AUDIT_READY: Real freeze-dried fruit]" }] } }] });
+      return Response.json({ candidates: [{ content: { parts: [{ text: "Let's review this draft.\n[AUDIT_READY: Fat-free Mango]" }] } }] });
     }
     throw new Error(`Unexpected request: ${target}`);
   };
@@ -1089,33 +1079,21 @@ test("Ivy proactively surfaces stored label candidates only for the selected var
       method: "POST", headers: { authorization: `Bearer ${token("oauth")}`, "content-type": "application/json" },
       body: JSON.stringify({ workshopProduct: "Guiltless Snacks", messages: [{ role: "user", content }] }),
     }), { ...env, GEMINI_API_KEY: "test", ALLOWED_REVIEWER_EMAILS: "alex@example.test" }, { waitUntil() {} });
-    const response = await send("Let's brainstorm Mango.");
+    const response = await send("Fat-free Mango");
     assert.equal(response.status, 200);
     const result = await response.json();
-    assert.match(result.reply, /vitamin c \(20% DV\): Excellent source of vitamin C \/ High in vitamin C/i);
-    assert.match(result.reply, /dietary fiber \(11% DV\): Good source of fiber/i);
-    assert.match(result.reply, /added sugars \(0 g\)/i);
-    assert.match(result.reply, /101\.60\(c\)\(2\)/);
-    assert.match(prompt, /Label-threshold candidates/);
-    assert.equal(loaded.length, 1);
+    assert.equal(result.workshoppedClaim, "Fat-free Mango");
+    assert.doesNotMatch(result.reply, /Compliance check|stored Mango label/i);
+    assert.match(prompt, /label has not been checked/);
+    assert.match(prompt, /without.*blocking an audit-ready draft/);
+    assert.equal(ragVarieties.at(-1), "Mango");
     const banana = await send("Let's try bannana.");
     assert.equal(banana.status, 200);
-    assert.match(loaded[1], /variety=eq.Bananas/);
     assert.equal(ragVarieties.at(-1), "Bananas");
     const ambiguous = await send("Mango or Bananas?");
     assert.equal(ambiguous.status, 200);
-    assert.doesNotMatch((await ambiguous.json()).reply, /stored Mango label suggests/);
-    assert.equal(loaded.length, 2);
     assert.equal(ragVarieties.at(-1), null);
-    const kiwi = await send("Let's try Kiwi.");
-    assert.equal(kiwi.status, 200);
-    assert.match(loaded[2], /variety=eq.Kiwis/);
-    assert.equal(ragVarieties.at(-1), "Kiwis");
-    missing = true;
-    const missingResponse = await send("Let's try Banana.");
-    const missingResult = await missingResponse.json();
-    assert.equal(missingResult.missingGuiltlessLabel, "Bananas");
-    assert.match(missingResult.reply, /automatic label lookup for Bananas failed/i);
+    assert.equal(calls.some((url) => /guiltless_(?:snack_varieties|nutrition_facts)|manual_guiltless_labels|balanceofnature\.com\/products\.json/.test(url)), false);
   } finally { global.fetch = originalFetch; }
 });
 
@@ -1129,6 +1107,7 @@ test("conventional review submission assigns paths from each variety and saves l
     { path: "C", copy: "Mango supports digestive regularity" },
     { path: "A", copy: "100% real freeze-dried fruit" },
     { path: "A", copy: "Mango: 0g added sugar" },
+    { path: "A", copy: "Cholesterol free freeze-dried strawberries with no added sweeteners" },
   ];
   let created;
   global.fetch = async (url, init = {}) => {
@@ -1150,7 +1129,7 @@ test("conventional review submission assigns paths from each variety and saves l
       const request = JSON.parse(init.body);
       assert.match(request.contents[0].parts[0].text, /claim_kind/);
       return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ results:
-        ["nutrient", "nutrient", "physiological", "identity", "nutrient"].map((kind, index) => ({ index, claim_kind: kind, verdict: "related", explanation: "Human review required." })) }) }] } }] });
+        ["nutrient", "nutrient", "physiological", "identity", "nutrient", "nutrient"].map((kind, index) => ({ index, claim_kind: kind, verdict: "related", explanation: "Human review required." })) }) }] } }] });
     }
     if (target.includes("/rpc/submit_review_package_deduplicated")) { created = JSON.parse(init.body); return Response.json({ linked: [], package_id: packageId }); }
     if (target.includes("/review_packages?")) return Response.json([{ id: packageId, package_code: "PKG-1", source_submission_id: itemId,
@@ -1165,14 +1144,15 @@ test("conventional review submission assigns paths from each variety and saves l
       body: JSON.stringify({ requestId, submissionId: itemId, name: "Alex", department: "Marketing", channel: "Web", rawInput: "", variations }),
     }), { ...env, GEMINI_API_KEY: "test" }, { waitUntil() {} });
     assert.equal(response.status, 200, await response.clone().text());
-    assert.deepEqual(created.p_variations.map((entry) => entry.path), ["C", "A", "A", "C", "C"]);
+    assert.deepEqual(created.p_variations.map((entry) => entry.path), ["C", "A", "A", "C", "C", "C"]);
+    assert.equal(created.p_variations[5].claim_type, "Nutrient Content Claim");
     const saved = created.p_data.dossier_snapshot.conventional_nutrition;
     assert.equal(saved[0].variety, "Mango");
     assert.equal(saved[0].label.facts.dv["dietary fiber"], 10);
     assert.equal(saved[1].label, null);
     assert.equal(saved[4].label.facts.added_sugars_g, 0);
     const result = await response.json();
-    assert.deepEqual(result.screening.map((entry) => entry.path), ["C", "A", "A", "C", "C"]);
+    assert.deepEqual(result.screening.map((entry) => entry.path), ["C", "A", "A", "C", "C", "C"]);
     const detail = {
       item: { ...item, proposed_copy: "Good source of fiber" },
       package: { package_code: "PKG-1", sku: "Guiltless Snacks", channel: "Web", department: "Marketing", submitter_name: "Alex", original_marketing_input: "", created_at: stage, dossier_snapshot: created.p_data.dossier_snapshot },

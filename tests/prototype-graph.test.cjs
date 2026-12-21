@@ -179,6 +179,16 @@ test("claim classification routes whole food, lifestyle, function and verified n
   check("Low calorie", "conventional_food", mango, "Nutrient Content Claim", "A");
   check("Low sodium", "conventional_food", mango, "Nutrient Content Claim", "A");
   check("29% DV dietary fiber", "dietary_supplement", supplement, "Nutrient Content Claim", "C");
+  check("Cholesterol free freeze-dried strawberries with no added sweeteners", "conventional_food", null, "Nutrient Content Claim", "C");
+  check("Cholesterol-free strawberries", "conventional_food", mango, "Nutrient Content Claim", "C");
+  check("Strawberries with no cholesterol", "conventional_food", null, "Nutrient Content Claim", "C");
+  check("Strawberries free of cholesterol", "conventional_food", null, "Nutrient Content Claim", "C");
+  check("0 mg cholesterol in strawberries", "conventional_food", null, "Nutrient Content Claim", "C");
+  check("Cholesterol-free strawberries support heart health", "conventional_food", null, "Structure/Function Claim", "A");
+  check("Cholesterol-free strawberries reduce risk of heart disease", "conventional_food", null, "Structure/Function Claim", "A");
+  check("Cholesterol-free strawberries lower LDL", "conventional_food", null, "Structure/Function Claim", "A");
+  check("Helps lower cholesterol", "conventional_food", null, "Structure/Function Claim", "A");
+  check("Cholesterol-free and high in fiber", "conventional_food", null, "Nutrient Content Claim", "A");
 });
 
 test("product aliases resolve without conflating individual products", () => {
@@ -207,6 +217,14 @@ test("nutrient claims use label review instead of trial dose advice", () => {
   assert.doesNotMatch(render(banana, null), /Label-verified/);
   assert.doesNotMatch(render({ ...banana, ingredients: ["Bananas", "Sugar"] }), /Label-verified/);
   assert.doesNotMatch(render({ ...banana, added_sugars_g: 1 }), /Label-verified/);
+  const cholesterol = renderToStaticMarkup(React.createElement(DualTrackOptions, {
+    track: { ...track, path_a: { copy: "Cholesterol free freeze-dried strawberries with no added sweeteners", why: "Old incorrect rationale." },
+      conventional_nutrition: { facts: { ...banana, variety: "Strawberries", ingredients: ["Strawberries"] }, source_kind: "manual" } },
+    graph: null, product: "Guiltless Snacks",
+  }));
+  assert.match(cholesterol, /Option 2 · Path C.*Nutrient Content Claim/);
+  assert.match(cholesterol, /Label review needed/);
+  assert.doesNotMatch(cholesterol, /Label-verified|Old incorrect rationale|No ingredient-matched human trials|compare the private formulation/);
 });
 
 test("legacy label extractions preserve quantified top-panel nutrients", () => {
@@ -2004,26 +2022,6 @@ test("duplicate official products enable manual fallback without selecting eithe
     assert.equal(result.status, "missing");
     assert.deepEqual(registration.body, { variety: "Kiwis" });
     assert.match(registration.prefer, /ignore-duplicates/);
-  } finally { global.fetch = originalFetch; }
-});
-
-test("Guiltless chat reports a catalog outage instead of guessing a flavor", async () => {
-  const originalFetch = global.fetch;
-  global.fetch = async (url) => {
-    const target = String(url);
-    if (target.includes("/auth/v1/user")) return Response.json({
-      email: "r@balanceofnature.com", email_confirmed_at: "yes", app_metadata: { provider: "google", providers: ["google"] },
-    });
-    if (target.includes("/guiltless_snack_varieties?")) return new Response("unavailable", { status: 503 });
-    throw new Error(`Unexpected request: ${target}`);
-  };
-  try {
-    const response = await worker.fetch(new Request("https://portal.test/api/chat", {
-      method: "POST", headers: { authorization: `Bearer ${oauthToken}` },
-      body: JSON.stringify({ workshopProduct: "Guiltless Snacks", messages: [{ role: "user", content: "Kiwis with no added sugar" }] }),
-    }), { SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "test", GEMINI_API_KEY: "test" }, { waitUntil() {} });
-    assert.equal(response.status, 503);
-    assert.match((await response.json()).error, /Guiltless varieties could not be loaded/);
   } finally { global.fetch = originalFetch; }
 });
 

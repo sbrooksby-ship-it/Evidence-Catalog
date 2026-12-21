@@ -5,7 +5,7 @@ import type { Session, SupabaseClient } from "@supabase/supabase-js";
 import { formCompatibilityLabel, groupLabelConnections, matchedTrialDoses, summarizeEvidenceChain } from "./evidence-chain-summary";
 import { claimFacts, marketingPathCOptions, type DualTrack } from "./dossier-utils";
 import { isConventionalFood, productCategory } from "../../product-registry";
-import { classifyClaimOption } from "../../claim-classification";
+import { cholesterolFreeClaim, classifyClaimOption } from "../../claim-classification";
 import { nutrientsFromLabelExtractions, type LabelNutrient } from "../../supplement-nutrients";
 import SubmissionClaimButton from "./submission-claim-button";
 import MarketReferences from "./market-references";
@@ -94,7 +94,7 @@ export function DualTrackOptions({ track, graph, product = null, selectedSubmiss
   const nutrition = track.conventional_nutrition?.facts;
   const ingredients = nutrition?.ingredients ?? [];
   const addedSugarClaim = /\b(?:no|zero|0\s*g(?:rams?)?(?:\s+of)?)\s+added\s+sugars?\b/i.test(track.path_a.copy);
-  const labelVerified = nutrientClaim && originalLabelClaim && track.conventional_nutrition?.source_kind === "manual" && ingredients.length > 0
+  const labelVerified = nutrientClaim && originalLabelClaim && !cholesterolFreeClaim.test(track.path_a.copy) && track.conventional_nutrition?.source_kind === "manual" && ingredients.length > 0
     && (!addedSugarClaim || (nutrition?.variety === "Bananas" && ingredients.length === 1 && /^bananas?$/i.test(ingredients[0])));
   const doses = graph && targeted.claim_type === "Structure/Function Claim" ? matchedTrialDoses(graph.nodes, graph.edges) : [];
   const { allowedCopy, alternatives, withheld, primaryAvailable, showAlternatives } = marketingPathCOptions(track, product);
