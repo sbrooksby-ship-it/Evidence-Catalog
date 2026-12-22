@@ -1,10 +1,11 @@
-import { dedupeImportClaims, importSummary, MAX_IMPORT_CLAIMS, parseCsvClaims, parsePastedClaims, type ImportClaim } from "./claim-import";
+import { dedupeImportClaims, importSummary, MAX_IMPORT_BYTES, MAX_IMPORT_CLAIMS, MAX_IMPORT_STUDIES, MAX_STUDIES_PER_CLAIM, parseCsvClaims, parsePastedClaims, type ImportClaim } from "./claim-import";
 import { isConventionalFood } from "./product-registry";
 import { hasProductIdentity, pathCRulesFor, prohibitedCopyTerms, REVIEW_CHANNELS } from "./compliance-policy";
 import { parseStudySources } from "./app/components/dossier-utils";
 import { REVIEW_HEADERS } from "./review-package";
 import { conventionalClaimPath, detectVarieties, parseNutritionFacts, resolveCatalogVariety } from "./conventional-food";
 import { classifyConventionalCopy, listGuiltlessVarieties } from "./guiltless-nutrition";
+import { decodeStudyFile, extractDocx, extractPdf, fetchStudyUrl, studyUrl, type ImportedStudy, type PreparedStudy } from "./approved-study-import";
 
 type Team = "Marketing" | "R&D" | "Compliance" | "IA" | "Admin";
 type Attachment = { id: string; kind: "file" | "link"; name: string; url?: string; path?: string; content_type?: string; size?: number; note?: string; added_by: string; added_at: string };
@@ -18,6 +19,7 @@ type Environment = {
   RD_SHEET_ID?: string;
   PORTAL_ORIGIN?: string;
   GEMINI_API_KEY?: string;
+  FIRECRAWL_API_KEY?: string;
 };
 type Dependencies = {
   googleToken(email: string, key: string): Promise<string>;
@@ -67,7 +69,14 @@ async function db(env: Environment, path: string, init: RequestInit = {}): Promi
   });
   if (!response.ok) {
     const detail = (await response.text()).slice(0, 1000);
-    console.error("Review pipeline database request failed.", { path: path.split("?")[0], status: response.status, detail });
+    if (path === "rpc/import_legacy_approved_claims") {
+      console.error("Approved claim import database request failed.", { status: response.status });
+      if (detail.includes("IMPORT_METADATA_CONFLICT")) {
+        throw new PipelineError("A claim already exists. Its approval metadata or studies were not updated; nothing was imported.", 409);
+      }
+    } else {
+      console.error("Review pipeline database request failed.", { path: path.split("?")[0], status: response.status, detail });
+    }
     throw new PipelineError(response.status === 409 || response.status === 400
       ? "The item changed or this action is not permitted. Refresh and try again."
       : "The review pipeline database is unavailable.", response.status === 409 || response.status === 400 ? 409 : 502);
@@ -379,8 +388,23 @@ export async function handleClaimImport(request: Request, env: Environment, deps
     const actor = await pipelineActor(request, env);
     if (!actor.teams.includes("Admin")) throw new PipelineError("Only Admin users can import claims.", 403);
     if (!env.GEMINI_API_KEY) throw new PipelineError("GEMINI_API_KEY is not configured.", 503);
-    const text = await request.text();
-    if (new TextEncoder().encode(text).length > 600_000) throw new PipelineError("The import is too large.", 413);
+    if (Number(request.headers.get("content-length")) > MAX_IMPORT_BYTES) throw new PipelineError("The import body exceeds 8 MiB.", 413);
+    const reader = request.body?.getReader();
+    const chunks: Uint8Array[] = [];
+    let length = 0;
+    if (reader) {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        length += value.byteLength;
+        if (length > MAX_IMPORT_BYTES) { await reader.cancel(); throw new PipelineError("The import body exceeds 8 MiB.", 413); }
+        chunks.push(value);
+      }
+    }
+    const bytes = new Uint8Array(length);
+    let position = 0;
+    for (const chunk of chunks) { bytes.set(chunk, position); position += chunk.length; }
+    const text = new TextDecoder().decode(bytes);
     let body: unknown;
     if (request.headers.get("content-type")?.includes("text/csv")) {
       const parsed = parseCsvClaims(text, { productLine: "", variety: "All", path: "" });
@@ -394,7 +418,8 @@ export async function handleClaimImport(request: Request, env: Environment, deps
       throw new PipelineError(`Import between 1 and ${MAX_IMPORT_CLAIMS} claims.`, 400);
     }
     const errors: string[] = [];
-    const claims = dedupeImportClaims(body.claims.flatMap((entry: unknown, index: number): ImportClaim[] => {
+    let studyCount = 0;
+    const parsedClaims = body.claims.flatMap((entry: unknown, index: number): ImportClaim[] => {
       if (!record(entry)) { errors.push(`Claim ${index + 1} is invalid.`); return []; }
       const parsed = parsePastedClaims(String(entry.claim_text ?? entry.copy ?? ""), { productLine: String(entry.product ?? entry.sku ?? ""), variety: String(entry.variety ?? ""), path: String(entry.path ?? "") });
       errors.push(...parsed.errors.map((error) => `Claim ${index + 1}: ${error}`));
@@ -402,32 +427,125 @@ export async function handleClaimImport(request: Request, env: Environment, deps
       const validText = (value: unknown, max: number) => value === undefined || value === null || typeof value === "string" && value.length <= max;
       const date = entry.approved_date;
       const channels = entry.approved_channels;
+      const studies = entry.studies;
       if (!validText(entry.claim_type, 150) || !validText(entry.legacy_notes, 3000)
         || !validText(date, 10) || typeof date === "string" && date !== "" && (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`)) || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date)
         || !(channels === undefined || channels === null || Array.isArray(channels) && channels.length > 0
           && channels.every((channel: unknown) => typeof channel === "string" && (REVIEW_CHANNELS as readonly string[]).includes(channel)))) {
         errors.push(`Claim ${index + 1} has invalid approval metadata.`); return [];
       }
+      if (studies !== undefined && (!Array.isArray(studies) || !studies.length || studies.length > MAX_STUDIES_PER_CLAIM)) {
+        errors.push(`Claim ${index + 1}: studies must contain 1–${MAX_STUDIES_PER_CLAIM} entries when provided.`); return [];
+      }
+      const validatedStudies: ImportedStudy[] = [];
+      if (Array.isArray(studies)) {
+        studyCount += studies.length;
+        studies.forEach((study, studyIndex) => {
+          const label = `Claim ${index + 1}, study ${studyIndex + 1}`;
+          if (!record(study) || typeof study.citation !== "string" || study.citation.length > 2000
+            || (study.fileBase64 !== undefined && typeof study.fileBase64 !== "string")
+            || (study.fileName !== undefined && typeof study.fileName !== "string")
+            || (study.fileMimeType !== undefined && typeof study.fileMimeType !== "string")) {
+            errors.push(`${label}: invalid study fields.`); return;
+          }
+          const citation = study.citation.trim();
+          const hasFile = typeof study.fileBase64 === "string" && study.fileBase64.length > 0;
+          if (!citation && !hasFile) { errors.push(`${label}: provide a citation, URL, or file.`); return; }
+          try {
+            studyUrl(citation);
+            if (hasFile) {
+              const filename = study.fileName;
+              const mime = study.fileMimeType;
+              if (typeof filename !== "string" || filename.length > 255 || /[/\\\u0000-\u001f]/.test(filename)
+                || !((/\.pdf$/i.test(filename) && mime === "application/pdf")
+                  || (/\.docx$/i.test(filename) && mime === "application/vnd.openxmlformats-officedocument.wordprocessingml.document"))) {
+                throw new Error("Provide a PDF or modern DOCX with its matching MIME type.");
+              }
+              decodeStudyFile(study.fileBase64 as string);
+            } else if (study.fileName !== undefined || study.fileMimeType !== undefined || study.fileBase64 !== undefined) {
+              throw new Error("Provide all file fields together.");
+            }
+            validatedStudies.push({ citation, ...(hasFile ? { fileName: study.fileName as string,
+              fileMimeType: study.fileMimeType as string, fileBase64: study.fileBase64 as string } : {}) });
+          } catch (error) { errors.push(`${label}: ${error instanceof Error ? error.message : "Invalid study."}`); }
+        });
+      }
       return [{ ...parsed.claims[0], ...(typeof entry.claim_type === "string" && entry.claim_type.trim() ? { claim_type: entry.claim_type.trim() } : {}),
         ...(typeof date === "string" && date ? { approved_date: date } : {}),
         ...(typeof entry.legacy_notes === "string" && entry.legacy_notes.trim() ? { legacy_notes: entry.legacy_notes.trim() } : {}),
-        ...(Array.isArray(channels) ? { approved_channels: channels } : {}) }];
-    }));
+        ...(Array.isArray(channels) ? { approved_channels: channels } : {}),
+        ...(validatedStudies.length ? { studies: validatedStudies } : {}) }];
+    });
+    if (studyCount > MAX_IMPORT_STUDIES) errors.push(`Import at most ${MAX_IMPORT_STUDIES} studies per request.`);
+    if (studyCount && body.evidence_confirmed !== true) errors.push("Confirm the studies are approved evidence using evidence_confirmed: true.");
     if (errors.length) throw new PipelineError(errors.slice(0, 3).join(" "), 400);
-    const items: Array<ImportClaim & { embedding: number[] }> = [];
+    const keyOf = (claim: ImportClaim) => [claim.sku, claim.variety, claim.path, claim.copy.toLowerCase()].join("|");
+    const first = new Map<string, ImportClaim>();
+    for (const claim of parsedClaims) {
+      const previous = first.get(keyOf(claim));
+      if (previous && [previous, claim].some((entry) => entry.studies?.length || entry.approved_channels?.length || entry.claim_type || entry.approved_date || entry.legacy_notes)) {
+        throw new PipelineError("Duplicate claims with approval metadata or studies cannot be imported. Remove the duplicate; nothing was imported.", 409);
+      }
+      if (!previous) first.set(keyOf(claim), claim);
+    }
+    const claims = dedupeImportClaims(parsedClaims);
+    const items: Array<Omit<ImportClaim, "studies"> & { embedding: number[]; studies?: PreparedStudy[] }> = [];
     for (let start = 0; start < claims.length; start += 10) {
       const chunk = claims.slice(start, start + 10);
       const vectors = await Promise.all(chunk.map((claim) => deps.embedding(JSON.stringify({ sku: claim.sku, variety: claim.variety,
         path_type: `Path ${claim.path}`, decision: "approved", proposed_copy: claim.copy }), env.GEMINI_API_KEY as string)));
       vectors.forEach((vector, index) => {
-        if (!vector || vector.length !== 768 || !vector.every(Number.isFinite)) throw new PipelineError("A claim embedding could not be generated. Nothing was imported.", 502);
-        items.push({ ...chunk[index], embedding: vector });
+        if (!vector || vector.length !== 768 || !vector.every(Number.isFinite) || !vector.some((value) => value !== 0)) throw new PipelineError("A claim embedding could not be generated. Nothing was imported.", 502);
+        const { studies: _studies, ...claim } = chunk[index];
+        items.push({ ...claim, embedding: vector });
       });
     }
-    const result = await db(env, "rpc/import_legacy_approved_claims", { method: "POST", body: JSON.stringify({ p_email: actor.email, p_items: items }) });
+    const counts = { documents: 0, urls: 0, citations: 0 };
+    for (let index = 0; index < claims.length; index++) {
+      const prepared: PreparedStudy[] = [];
+      for (const [studyIndex, study] of Array.from((claims[index].studies ?? []).entries())) {
+        try {
+          const url = studyUrl(study.citation);
+          let extracted: string | null = null;
+          let kind: PreparedStudy["kind"] = "citation";
+          if (study.fileBase64) {
+            const file = decodeStudyFile(study.fileBase64);
+            if (study.fileMimeType === "application/pdf") {
+              if (file.length < 100 || new TextDecoder().decode(file.subarray(0, 5)) !== "%PDF-"
+                || !new TextDecoder().decode(file.subarray(Math.max(0, file.length - 2048))).includes("%%EOF")) {
+                throw new Error("The file is not a valid PDF.");
+              }
+              extracted = await extractPdf(study.fileBase64, env.GEMINI_API_KEY as string);
+            } else extracted = extractDocx(file);
+            kind = "document"; counts.documents++;
+          } else if (url) {
+            extracted = await fetchStudyUrl(url, env.FIRECRAWL_API_KEY);
+            kind = "url"; counts.urls++;
+          } else counts.citations++;
+          const vector = await deps.embedding(`${claims[index].copy}\n${study.citation}\n${extracted || ""}`.slice(0, 12000), env.GEMINI_API_KEY as string);
+          if (!vector || vector.length !== 768 || !vector.every(Number.isFinite) || !vector.some((value) => value !== 0)) throw new Error("The study embedding could not be generated.");
+          prepared.push({ citation: study.citation, text: extracted, kind, file_name: study.fileName || null,
+            file_mime_type: study.fileMimeType || null, file_base64: study.fileBase64 || null, embedding: vector });
+        } catch (error) {
+          throw new PipelineError(`Claim ${index + 1}, study ${studyIndex + 1}: ${error instanceof Error ? error.message : "Study ingestion failed."} Nothing was imported.`, 400);
+        }
+      }
+      if (prepared.length) items[index].studies = prepared;
+    }
+    let result: unknown;
+    try {
+      result = await db(env, "rpc/import_legacy_approved_claims", { method: "POST", body: JSON.stringify({ p_email: actor.email, p_items: items }) });
+    } catch (error) {
+      if (error instanceof PipelineError && error.status !== 502) throw error;
+      throw new PipelineError("The import outcome could not be confirmed. Check the catalog before retrying.", 502);
+    }
     if (!record(result) || typeof result.imported !== "number" || typeof result.duplicates !== "number") throw new PipelineError("The import could not be confirmed.", 502);
     const duplicates = result.duplicates + (body.claims.length - claims.length);
-    return json({ imported: result.imported, duplicates, message: importSummary(result.imported, duplicates) });
+    return json({ imported: result.imported, duplicates, message: importSummary(result.imported, duplicates),
+      study_counts: counts, warnings: [
+        ...(counts.citations ? ["Citation-only studies contain no study text; upload a document for AI to read it."] : []),
+        ...(counts.urls ? ["URL page text may be an abstract or incomplete; upload the full document if needed."] : []),
+      ] });
   } catch (error) {
     if (error instanceof PipelineError) return json({ error: error.message }, error.status);
     console.error("Approved claim import failed.", error);

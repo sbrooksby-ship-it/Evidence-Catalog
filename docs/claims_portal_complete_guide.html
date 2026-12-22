@@ -633,6 +633,7 @@ Marketing claim
 
   <h2>Legacy approved claims</h2>
   <p>Legacy items use <code>source = 'legacy_approved'</code>. Admins can import them with approved channels, metadata, and embeddings. Approved wording may appear as an Ivy shortcut, but channel eligibility is still checked. Missing channel history causes a channel-approval warning rather than silent reuse.</p>
+  <p>Admins can enter individual claims with their approved channels and supporting studies, and confirm the studies are approved evidence. Studies may be identified by a citation or public link, or supplied as a PDF or DOCX. Uploaded documents are private and are not available to users for browsing or downloading; AI searches can use their contents and cite them. A citation alone does not provide study text, and a linked page may contain only an abstract. Files are limited to 2 MiB each, with up to 8 studies per claim and 24 per import. Duplicate claims with metadata or studies are rejected rather than silently updated. Bulk paste and CSV import remain available.</p>
 
   <h2>Channel-only approvals</h2>
   <p>If the exact wording is approved but lacks every requested channel, the system creates a Path C item in <code>compliance_review</code>, bypasses Academic Studies, and cannot alter the approved wording. After approval, the new channels are unioned into the original approved claim’s channel list.</p>
@@ -870,7 +871,7 @@ Marketing claim
     <tbody>
       <tr><td><code>approved-claim-options.tsx</code></td><td>Displays an approved/locked shortcut and “Use Approved Claim” behavior.</td></tr>
       <tr><td><code>audit-ready.ts</code></td><td>Parses Ivy’s <code>[AUDIT_READY: ...]</code> handoff marker.</td></tr>
-      <tr><td><code>claim-import.tsx</code></td><td>Admin paste/CSV legacy approved claim importer UI.</td></tr>
+      <tr><td><code>claim-import.tsx</code></td><td>Admin legacy approved claim importer with claim, channel, and study rows and paste/CSV options.</td></tr>
       <tr><td><code>claim-pipeline.tsx</code></td><td>Pipeline board, stage columns, filters, age warnings, Admin routing/moves, team queue, My Submitted Claims, and review drawer.</td></tr>
       <tr><td><code>claim-product-select.tsx</code></td><td>Product dropdown and supported options.</td></tr>
       <tr><td><code>dossier-utils.ts</code></td><td>Dual-track parsing, source parsing, domain scores/blocklists, duplicate/cart helpers, report-field parsing, Path C option filtering.</td></tr>
