@@ -2,9 +2,14 @@ export const IMPORT_PRODUCT_LINES = ["Guiltless Snacks", "Fruits & Veggies", "Fi
 export const IMPORT_VARIETIES = ["All", "Mangos", "Strawberries", "Pineapple", "Bananas", "Apples", "Peaches", "Mixed Berry"] as const;
 export const IMPORT_PATHS = ["Path C", "Path A"] as const;
 export const MAX_IMPORT_CLAIMS = 500;
+export const MAX_IMPORT_BYTES = 8 * 1024 * 1024;
+export const MAX_STUDY_FILE_BYTES = 2 * 1024 * 1024;
+export const MAX_STUDIES_PER_CLAIM = 8;
+export const MAX_IMPORT_STUDIES = 24;
 
 export type ImportClaim = { sku: string; variety: string; path: "A" | "C"; copy: string;
-  claim_type?: string; approved_date?: string; legacy_notes?: string; approved_channels?: string[] };
+  claim_type?: string; approved_date?: string; legacy_notes?: string; approved_channels?: string[];
+  studies?: import("./approved-study-import").ImportedStudy[] };
 export type ImportDefaults = { productLine: string; variety: string; path: string };
 
 const VARIETY_ALIASES: Record<string, string> = {

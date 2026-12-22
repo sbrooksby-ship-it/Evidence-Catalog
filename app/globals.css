@@ -1137,9 +1137,17 @@ h1 { font-family: var(--font-newsreader), Georgia, serif; font-size: clamp(36px,
 .ci-modal header { display: flex; justify-content: space-between; align-items: start; }
 .ci-modal header small { font: 9px var(--font-jetbrains-mono), monospace; letter-spacing: .08em; text-transform: uppercase; color: #627760; }
 .ci-modal h2 { margin: 2px 0 0; font-size: 22px; color: #153226; }
+.ci-form { min-width: 0; margin: 0; padding: 0; border: 0; display: grid; gap: 14px; }
 .ci-defaults { display: flex; gap: 10px; flex-wrap: wrap; }
 .ci-defaults label, .ci-field { display: grid; gap: 4px; font-size: 11px; color: #4b5a50; flex: 1 1 160px; }
-.ci-modal select, .ci-modal textarea { width: 100%; padding: 8px 10px; border: 1px solid #cfd9cf; border-radius: 9px; background: rgba(255, 255, 255, .9); font: 13px inherit; color: #153226; }
+.ci-modal select, .ci-modal textarea, .ci-study-row input[type="text"] { width: 100%; padding: 8px 10px; border: 1px solid #cfd9cf; border-radius: 9px; background: rgba(255, 255, 255, .9); font: 13px inherit; color: #153226; }
+.ci-rows, .ci-claim-row, .ci-study-row { display: grid; gap: 10px; }
+.ci-claim-row, .ci-channels { margin: 0; padding: 10px; border: 1px solid #cfd9cf; border-radius: 9px; }
+.ci-claim-row legend, .ci-channels legend { padding: 0 4px; color: #153226; font-size: 12px; }
+.ci-channels { display: flex; flex-wrap: wrap; gap: 8px 12px; }
+.ci-channels label, .ci-confirm { font-size: 12px; color: #4b5a50; }
+.ci-rows button { justify-self: start; padding: 6px 10px; border: 1px solid #cfd9cf; border-radius: 9px; background: #fff; color: #153226; cursor: pointer; }
+.ci-row-actions { display: flex; gap: 8px; }
 .ci-csv { display: flex; align-items: center; gap: 10px; font-size: 11px; color: #627760; }
 .ci-csv button, .ci-modal footer button { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border: 1px solid #cfd9cf; border-radius: 999px; background: rgba(255, 255, 255, .9); color: #153226; cursor: pointer; font-size: 12px; }
 .ci-csv svg { width: 14px; height: 14px; }

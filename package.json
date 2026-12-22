@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.1",
+    "fflate": "0.8.4",
     "lucide-react": "^0.468.0",
     "next": "^16.4.5",
     "react": "^19.3.1",
